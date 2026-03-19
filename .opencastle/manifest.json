@@ -1,0 +1,60 @@
+{
+  "version": "0.32.10",
+  "ide": "vscode",
+  "ides": [
+    "vscode"
+  ],
+  "installedAt": "2026-03-19T06:10:54.888Z",
+  "updatedAt": "2026-03-19T06:10:54.889Z",
+  "managedPaths": {
+    "framework": [
+      ".github/copilot-instructions.md",
+      ".github/agents/",
+      ".github/instructions/",
+      ".github/skills/",
+      ".github/agent-workflows/",
+      ".github/prompts/"
+    ],
+    "customizable": [
+      ".opencastle/",
+      ".vscode/mcp.json"
+    ]
+  },
+  "stack": {
+    "ides": [
+      "vscode"
+    ],
+    "techTools": [
+      "playwright",
+      "vitest",
+      "resend",
+      "nextjs",
+      "supabase",
+      "convex",
+      "nx",
+      "chrome-devtools"
+    ],
+    "teamTools": []
+  },
+  "repoInfo": {
+    "packageManager": "npm",
+    "language": "typescript",
+    "testing": [
+      "vitest"
+    ],
+    "cicd": [
+      "github-actions"
+    ],
+    "configFiles": [
+      "package-lock.json",
+      "package.json",
+      "tsconfig.json",
+      "vitest.config.ts"
+    ],
+    "databases": [
+      "convex",
+      "supabase"
+    ],
+    "monorepo": "nx"
+  }
+}
