@@ -30,7 +30,7 @@ async function copyInterpolated(src, dest, projectName) {
  * Generates a Convex backend at `outDir/convex/` and injects the Convex
  * client shim into `outDir/apps/web/src/lib/backend.ts`.
  *
- * Also adds `convex` to `outDir/apps/web/package.json` dependencies.
+ * Also adds `convex` to `outDir/package.json` dependencies.
  */
 export async function generateConvex(projectName, outDir) {
     const templateStat = await stat(TEMPLATE_DIR).catch(() => null);
@@ -42,7 +42,7 @@ export async function generateConvex(projectName, outDir) {
     const libDir = join(outDir, 'apps', 'web', 'src', 'lib');
     await mkdir(libDir, { recursive: true });
     await writeFile(join(libDir, 'backend.ts'), CONVEX_SHIM, 'utf8');
-    const pkgPath = join(outDir, 'apps', 'web', 'package.json');
+    const pkgPath = join(outDir, 'package.json');
     const pkgRaw = await readFile(pkgPath, 'utf8');
     const pkg = JSON.parse(pkgRaw);
     pkg.dependencies = { ...pkg.dependencies, convex: 'latest' };
