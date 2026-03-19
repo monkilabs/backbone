@@ -1,0 +1,11 @@
+{
+  "name": "email",
+  "$schema": "../../node_modules/nx/schemas/project-schema.json",
+  "sourceRoot": "packages/email/src",
+  "projectType": "library",
+  "targets": {
+    "build": { "executor": "@nx/js:tsc", "options": { "outputPath": "dist/packages/email", "main": "packages/email/src/index.ts", "tsConfig": "packages/email/tsconfig.json" } },
+    "test": { "executor": "@nx/jest:jest", "options": { "jestConfig": "packages/email/jest.config.ts" } },
+    "lint": { "executor": "@nx/eslint:lint", "options": { "lintFilePatterns": ["packages/email/**/*.{ts,tsx}"] } }
+  }
+}

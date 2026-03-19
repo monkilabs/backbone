@@ -5,9 +5,11 @@ import { generateNextjsApp } from './generators/nextjs.js';
 import { generateIonicApp } from './generators/ionic.js';
 import { generateUiLib } from './generators/ui-lib.js';
 import { generateLlmLib } from './generators/llm-lib.js';
+import { generateEmailLib } from './generators/email-lib.js';
 import { generateConvex } from './generators/convex.js';
 import { generateSupabase } from './generators/supabase.js';
 import { generateGithubActions } from './generators/github-actions.js';
+import { generateReadme } from './generators/readme.js';
 import type { CliOptions } from './prompts.js';
 
 export async function create(options: CliOptions): Promise<void> {
@@ -35,6 +37,10 @@ export async function create(options: CliOptions): Promise<void> {
     await generateLlmLib(options.projectName, outDir);
     spinner.stop('LLM library created');
 
+    spinner.start('Generating Email library…');
+    await generateEmailLib(options.projectName, outDir);
+    spinner.stop('Email library created');
+
     if (options.backend === 'convex') {
       spinner.start('Generating Convex backend…');
       await generateConvex(options.projectName, outDir);
@@ -46,8 +52,12 @@ export async function create(options: CliOptions): Promise<void> {
     }
 
     spinner.start('Generating GitHub Actions workflows…');
-    await generateGithubActions(options.projectName, outDir);
+    await generateGithubActions(options.projectName, outDir, options.backend);
     spinner.stop('GitHub Actions workflows created');
+
+    spinner.start('Generating README…');
+    await generateReadme(options.projectName, outDir, options.backend);
+    spinner.stop('README created');
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
     clack.log.error(message);

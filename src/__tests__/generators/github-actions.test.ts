@@ -1,7 +1,6 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { vol } from 'memfs';
-import { join, dirname, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { join } from 'node:path';
 
 vi.mock('node:fs', async () => {
   const { fs } = await import('memfs');
@@ -12,40 +11,7 @@ vi.mock('node:fs/promises', async () => {
   return { ...fs.promises, default: fs.promises };
 });
 
-const __filename = fileURLToPath(import.meta.url);
-const TEMPLATE_PATH = resolve(
-  dirname(__filename),
-  '../../../templates/.github/workflows/deploy.yml',
-);
 const OUT_DIR = '/test-output';
-
-const WORKFLOW_CONTENT = `name: Deploy
-
-on:
-  push:
-    branches:
-      - main
-
-jobs:
-  deploy:
-    name: Deploy {{projectName}} to Coolify
-    runs-on: ubuntu-latest
-
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: 20
-
-      - name: Trigger Coolify deployment
-        run: |
-          curl --silent --fail --show-error \\
-            -X GET \\
-            "\${{ secrets.COOLIFY_WEBHOOK_URL }}"
-`;
 
 describe('generateGithubActions', () => {
   beforeEach(() => {
@@ -53,24 +19,21 @@ describe('generateGithubActions', () => {
   });
 
   it('resolves without throwing on happy path', async () => {
-    vol.fromJSON({ [TEMPLATE_PATH]: WORKFLOW_CONTENT });
     const { generateGithubActions } = await import('../../cli/generators/github-actions.js');
-    await expect(generateGithubActions('my-project', OUT_DIR)).resolves.toBeUndefined();
+    await expect(generateGithubActions('my-project', OUT_DIR, 'convex')).resolves.toBeUndefined();
   });
 
   it('creates deploy.yml under .github/workflows/', async () => {
-    vol.fromJSON({ [TEMPLATE_PATH]: WORKFLOW_CONTENT });
     const { generateGithubActions } = await import('../../cli/generators/github-actions.js');
-    await generateGithubActions('my-project', OUT_DIR);
+    await generateGithubActions('my-project', OUT_DIR, 'convex');
 
     const destFile = join(OUT_DIR, '.github', 'workflows', 'deploy.yml');
     expect(vol.existsSync(destFile)).toBe(true);
   });
 
   it('workflow file contains actions/checkout@v4', async () => {
-    vol.fromJSON({ [TEMPLATE_PATH]: WORKFLOW_CONTENT });
     const { generateGithubActions } = await import('../../cli/generators/github-actions.js');
-    await generateGithubActions('my-project', OUT_DIR);
+    await generateGithubActions('my-project', OUT_DIR, 'convex');
 
     const content = vol.readFileSync(
       join(OUT_DIR, '.github', 'workflows', 'deploy.yml'),
@@ -80,9 +43,8 @@ describe('generateGithubActions', () => {
   });
 
   it('workflow file contains actions/setup-node@v4', async () => {
-    vol.fromJSON({ [TEMPLATE_PATH]: WORKFLOW_CONTENT });
     const { generateGithubActions } = await import('../../cli/generators/github-actions.js');
-    await generateGithubActions('my-project', OUT_DIR);
+    await generateGithubActions('my-project', OUT_DIR, 'convex');
 
     const content = vol.readFileSync(
       join(OUT_DIR, '.github', 'workflows', 'deploy.yml'),
@@ -91,28 +53,62 @@ describe('generateGithubActions', () => {
     expect(content).toContain('actions/setup-node@v4');
   });
 
-  it('interpolates {{projectName}} in workflow file', async () => {
-    vol.fromJSON({ [TEMPLATE_PATH]: WORKFLOW_CONTENT });
+  it('interpolates project name in workflow file', async () => {
     const { generateGithubActions } = await import('../../cli/generators/github-actions.js');
-    await generateGithubActions('my-project', OUT_DIR);
+    await generateGithubActions('my-project', OUT_DIR, 'convex');
 
     const content = vol.readFileSync(
       join(OUT_DIR, '.github', 'workflows', 'deploy.yml'),
       'utf8',
     ) as string;
     expect(content).toContain('my-project');
-    expect(content).not.toContain('{{projectName}}');
   });
 
-  it('does not create any other backend-specific config files', async () => {
-    vol.fromJSON({ [TEMPLATE_PATH]: WORKFLOW_CONTENT });
+  it('does not create any other files', async () => {
     const { generateGithubActions } = await import('../../cli/generators/github-actions.js');
-    await generateGithubActions('my-project', OUT_DIR);
+    await generateGithubActions('my-project', OUT_DIR, 'convex');
 
     const files = vol.toJSON();
     const outFiles = Object.keys(files).filter((p) => p.startsWith(OUT_DIR));
-    // Only the deploy.yml should be in the output
     expect(outFiles).toHaveLength(1);
     expect(outFiles[0]).toBe(join(OUT_DIR, '.github', 'workflows', 'deploy.yml'));
+  });
+
+  it('includes Convex deploy step when backend is convex', async () => {
+    const { generateGithubActions } = await import('../../cli/generators/github-actions.js');
+    await generateGithubActions('my-project', OUT_DIR, 'convex');
+
+    const content = vol.readFileSync(
+      join(OUT_DIR, '.github', 'workflows', 'deploy.yml'),
+      'utf8',
+    ) as string;
+    expect(content).toContain('Deploy Convex functions');
+    expect(content).toContain('npx convex deploy');
+    expect(content).toContain('CONVEX_DEPLOY_KEY');
+  });
+
+  it('does NOT include Convex deploy step when backend is supabase', async () => {
+    const { generateGithubActions } = await import('../../cli/generators/github-actions.js');
+    await generateGithubActions('my-project', OUT_DIR, 'supabase');
+
+    const content = vol.readFileSync(
+      join(OUT_DIR, '.github', 'workflows', 'deploy.yml'),
+      'utf8',
+    ) as string;
+    expect(content).not.toContain('Deploy Convex functions');
+    expect(content).not.toContain('npx convex deploy');
+    expect(content).not.toContain('CONVEX_DEPLOY_KEY');
+  });
+
+  it('always includes Coolify deployment step', async () => {
+    const { generateGithubActions } = await import('../../cli/generators/github-actions.js');
+    await generateGithubActions('my-project', OUT_DIR, 'supabase');
+
+    const content = vol.readFileSync(
+      join(OUT_DIR, '.github', 'workflows', 'deploy.yml'),
+      'utf8',
+    ) as string;
+    expect(content).toContain('Trigger Coolify deployment');
+    expect(content).toContain('COOLIFY_WEBHOOK_URL');
   });
 });

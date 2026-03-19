@@ -14,7 +14,10 @@
     "module": "ESNext",
     "lib": ["ES2022", "dom"],
     "baseUrl": ".",
-    "paths": {}
+    "paths": {
+      "@ui": ["packages/ui/src/index.ts"],
+      "@ui/*": ["packages/ui/src/*"]
+    }
   },
   "exclude": ["node_modules", "tmp"]
 }

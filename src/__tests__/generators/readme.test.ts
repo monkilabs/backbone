@@ -1,0 +1,91 @@
+import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { vol } from 'memfs';
+
+vi.mock('node:fs', async () => {
+  const { fs } = await import('memfs');
+  return { ...fs, default: fs };
+});
+vi.mock('node:fs/promises', async () => {
+  const { fs } = await import('memfs');
+  return { ...fs.promises, default: fs.promises };
+});
+
+const OUT_DIR = '/test-output';
+
+import { generateReadme } from '../../cli/generators/readme.js';
+
+describe('generateReadme()', () => {
+  beforeEach(() => {
+    vol.reset();
+  });
+
+  describe('convex backend', () => {
+    beforeEach(async () => {
+      await generateReadme('my-app', OUT_DIR, 'convex');
+    });
+
+    it('creates README.md', () => {
+      const readme = vol.readFileSync(`${OUT_DIR}/README.md`, 'utf8') as string;
+      expect(readme).toContain('# my-app');
+    });
+
+    it('creates .env.example', () => {
+      const env = vol.readFileSync(`${OUT_DIR}/.env.example`, 'utf8') as string;
+      expect(env).toContain('CONVEX_DEPLOYMENT');
+    });
+
+    it('documents Convex setup steps', () => {
+      const readme = vol.readFileSync(`${OUT_DIR}/README.md`, 'utf8') as string;
+      expect(readme).toContain('npx convex dev');
+      expect(readme).toContain('npx @convex-dev/auth');
+      expect(readme).toContain('AUTH_RESEND_KEY');
+      expect(readme).toContain('AUTH_EMAIL_FROM');
+    });
+
+    it('documents CONVEX_DEPLOY_KEY secret', () => {
+      const readme = vol.readFileSync(`${OUT_DIR}/README.md`, 'utf8') as string;
+      expect(readme).toContain('CONVEX_DEPLOY_KEY');
+    });
+
+    it('does not mention Supabase', () => {
+      const readme = vol.readFileSync(`${OUT_DIR}/README.md`, 'utf8') as string;
+      expect(readme).not.toContain('SUPABASE');
+    });
+
+    it('.env.example lists Convex env vars as comments', () => {
+      const env = vol.readFileSync(`${OUT_DIR}/.env.example`, 'utf8') as string;
+      expect(env).toContain('AUTH_RESEND_KEY');
+      expect(env).toContain('JWT_PRIVATE_KEY');
+      expect(env).toContain('NEXT_PUBLIC_CONVEX_URL');
+    });
+  });
+
+  describe('supabase backend', () => {
+    beforeEach(async () => {
+      await generateReadme('my-app', OUT_DIR, 'supabase');
+    });
+
+    it('creates README.md with project name', () => {
+      const readme = vol.readFileSync(`${OUT_DIR}/README.md`, 'utf8') as string;
+      expect(readme).toContain('# my-app');
+    });
+
+    it('documents Supabase setup', () => {
+      const readme = vol.readFileSync(`${OUT_DIR}/README.md`, 'utf8') as string;
+      expect(readme).toContain('NEXT_PUBLIC_SUPABASE_URL');
+      expect(readme).toContain('NEXT_PUBLIC_SUPABASE_ANON_KEY');
+    });
+
+    it('does not mention Convex', () => {
+      const readme = vol.readFileSync(`${OUT_DIR}/README.md`, 'utf8') as string;
+      expect(readme).not.toContain('npx convex');
+      expect(readme).not.toContain('CONVEX_DEPLOY_KEY');
+    });
+
+    it('.env.example lists Supabase vars', () => {
+      const env = vol.readFileSync(`${OUT_DIR}/.env.example`, 'utf8') as string;
+      expect(env).toContain('NEXT_PUBLIC_SUPABASE_URL');
+      expect(env).toContain('RESEND_API_KEY');
+    });
+  });
+});

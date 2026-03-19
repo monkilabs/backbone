@@ -39,8 +39,11 @@ async function copyInterpolated(
     if (entry.isDirectory()) {
       await copyInterpolated(srcPath, destPath, projectName);
     } else {
+      const finalDest = entry.name === '_gitignore'
+        ? join(dest, '.gitignore')
+        : destPath;
       const raw = await readFile(srcPath, 'utf8');
-      await writeFile(destPath, interpolate(raw, projectName), 'utf8');
+      await writeFile(finalDest, interpolate(raw, projectName), 'utf8');
     }
   }
 }
