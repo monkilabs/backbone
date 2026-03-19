@@ -1,6 +1,6 @@
 {
   "name": "@monkilabs/backbone",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "Scaffold a production-ready Nx monorepo for MonkiLabs projects",
   "type": "module",
   "bin": {
@@ -44,5 +44,4 @@
     "url": "https://github.com/MonkiLabs/backbone.git"
   },
   "author": "MonkiLabs <hello@monkilabs.com>"
-
 }
