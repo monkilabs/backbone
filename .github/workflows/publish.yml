@@ -133,7 +133,7 @@ jobs:
       - name: Summary
         run: |
           if [ "${{ steps.bump.outputs.type }}" != "none" ]; then
-            echo "📦 Published @monkilab/backbone@${{ steps.version.outputs.new }} (${{ steps.bump.outputs.type }} bump)" >> "$GITHUB_STEP_SUMMARY"
+            echo "📦 Published @monkilabs/backbone@${{ steps.version.outputs.new }} (${{ steps.bump.outputs.type }} bump)" >> "$GITHUB_STEP_SUMMARY"
           else
             echo "⏭️ No new commits since last release — skipped" >> "$GITHUB_STEP_SUMMARY"
           fi

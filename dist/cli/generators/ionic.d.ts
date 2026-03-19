@@ -4,7 +4,7 @@
  *
  * Token substitutions applied to all file contents:
  *   - `{{projectName}}` → `projectName`
- *   - `{{scope}}`       → `@monkilab`
+ *   - `{{scope}}`       → `@monkilabs`
  *
  * The resulting `capacitor.config.ts` will have:
  *   `appId: 'com.monkilab.<projectName>'`

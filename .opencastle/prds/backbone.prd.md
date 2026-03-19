@@ -2,11 +2,11 @@
 
 ## Overview
 
-BACKBONE is an npx-invocable project scaffolding CLI (`npx @monkilab/backbone`) that generates a fully-configured Nx monorepo under the `@monkilab` scope containing a Next.js web app, an Ionic+Capacitor mobile app, a shared UI component library, and an LLM prompts/tools library. It targets MonkiLabs developers who need a production-ready, deployment-wired starting point without repeating the same monorepo boilerplate across projects. It matters now because every new project currently requires manual integration of the same technology decisions, delaying time-to-first-commit.
+BACKBONE is an npx-invocable project scaffolding CLI (`npx @monkilabs/backbone`) that generates a fully-configured Nx monorepo under the `@monkilabs` scope containing a Next.js web app, an Ionic+Capacitor mobile app, a shared UI component library, and an LLM prompts/tools library. It targets MonkiLabs developers who need a production-ready, deployment-wired starting point without repeating the same monorepo boilerplate across projects. It matters now because every new project currently requires manual integration of the same technology decisions, delaying time-to-first-commit.
 
 ## Goals
 
-1. Running `npx @monkilab/backbone <project-name>` must produce a fully initialised Nx monorepo at `<project-name>/` in under 60 seconds on a machine with Node.js ≥ 22.5.0 and an active internet connection.
+1. Running `npx @monkilabs/backbone <project-name>` must produce a fully initialised Nx monorepo at `<project-name>/` in under 60 seconds on a machine with Node.js ≥ 22.5.0 and an active internet connection.
 2. The generated monorepo must pass `nx run-many --target=build --all` with zero errors immediately after scaffolding, with no manual configuration required.
 3. The CLI must prompt the user to choose either Convex or Supabase as the backend, and the generated project must contain configuration files for exactly the selected backend and none of the other.
 4. The generated project must include a GitHub Actions workflow that triggers a Coolify deployment via webhook on every push to the `main` branch.
@@ -23,10 +23,10 @@ BACKBONE is an npx-invocable project scaffolding CLI (`npx @monkilab/backbone`) 
 ## User Stories & Acceptance Criteria
 
 **US-1: Scaffold a new project interactively**
-As a MonkiLabs developer, I want to run `npx @monkilab/backbone my-app` so that a fully wired Nx monorepo is created in a new `my-app/` directory.
+As a MonkiLabs developer, I want to run `npx @monkilabs/backbone my-app` so that a fully wired Nx monorepo is created in a new `my-app/` directory.
 
 Acceptance criteria:
-- [ ] Running `npx @monkilab/backbone my-app` must create a directory named `my-app` in the current working directory.
+- [ ] Running `npx @monkilabs/backbone my-app` must create a directory named `my-app` in the current working directory.
 - [ ] The created directory must contain a valid `package.json` with `name` set to `my-app`.
 - [ ] The created directory must contain `nx.json` at its root.
 - [ ] The created `nx.json` must include a `workspaceLayout` with `appsDir` set to `"apps"` and `libsDir` set to `"packages"`.
@@ -233,8 +233,8 @@ Phase 4 — Tests and documentation (depends on Phase 3):
 - [ ] TypeScript compiles the BACKBONE CLI with zero errors (`tsc --noEmit`).
 - [ ] ESLint passes with zero warnings across all `src/` files.
 - [ ] Vitest unit test coverage ≥ 95% on all files in `src/cli/`.
-- [ ] Running `npx @monkilab/backbone test-project` (with `Convex` selected) creates a `test-project/` directory, and `cd test-project && npm install && npx nx run-many --target=build --all` exits with code `0`.
-- [ ] Running `npx @monkilab/backbone test-project` (with `Supabase` selected) creates a `test-project/` directory, and `cd test-project && npm install && npx nx run-many --target=build --all` exits with code `0`.
+- [ ] Running `npx @monkilabs/backbone test-project` (with `Convex` selected) creates a `test-project/` directory, and `cd test-project && npm install && npx nx run-many --target=build --all` exits with code `0`.
+- [ ] Running `npx @monkilabs/backbone test-project` (with `Supabase` selected) creates a `test-project/` directory, and `cd test-project && npm install && npx nx run-many --target=build --all` exits with code `0`.
 - [ ] The generated `apps/web/src/app/globals.css` contains exactly and only the three Tailwind directives (`@tailwind base;`, `@tailwind components;`, `@tailwind utilities;`) with no additional rules.
 - [ ] The generated `.github/workflows/deploy.yml` is valid YAML that passes `actions/workflows` schema validation.
 - [ ] No generated file in `apps/` contains a hardcoded hex colour value, RGB value, or named CSS colour.

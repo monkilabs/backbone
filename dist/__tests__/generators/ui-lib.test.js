@@ -45,14 +45,14 @@ describe('generateUiLib', () => {
         const { generateUiLib } = await import('../../cli/generators/ui-lib.js');
         await generateUiLib('my-project', OUT_DIR);
         const pkg = JSON.parse(vol.readFileSync(join(OUT_DIR, 'packages', 'ui', 'package.json'), 'utf8'));
-        expect(pkg.name).toBe('@monkilab/my-project-ui');
+        expect(pkg.name).toBe('@monkilabs/my-project-ui');
     });
     it('interpolates tokens in src/index.ts', async () => {
         vol.fromJSON(TEMPLATE_FILES);
         const { generateUiLib } = await import('../../cli/generators/ui-lib.js');
         await generateUiLib('my-project', OUT_DIR);
         const src = vol.readFileSync(join(OUT_DIR, 'packages', 'ui', 'src', 'index.ts'), 'utf8');
-        expect(src).toContain('@monkilab/my-project-ui');
+        expect(src).toContain('@monkilabs/my-project-ui');
         expect(src).not.toContain('{{projectName}}');
         expect(src).not.toContain('{{scope}}');
     });

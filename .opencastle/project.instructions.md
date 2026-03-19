@@ -6,7 +6,7 @@
 
 ## Overview
 
-**Project:** @monkilab/backbone
+**Project:** @monkilabs/backbone
 
 **Description:** Scaffold a production-ready Nx monorepo for MonkiLabs projects
 

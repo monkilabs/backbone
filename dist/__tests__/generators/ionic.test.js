@@ -74,7 +74,7 @@ describe('generateIonicApp', () => {
         const { generateIonicApp } = await import('../../cli/generators/ionic.js');
         await generateIonicApp('my-project', OUT_DIR);
         const pkg = JSON.parse(vol.readFileSync(join(OUT_DIR, 'apps', 'mobile', 'package.json'), 'utf8'));
-        expect(pkg.name).toBe('@monkilab/my-project-mobile');
+        expect(pkg.name).toBe('@monkilabs/my-project-mobile');
     });
     it('copies nested src/ files and strips .tpl', async () => {
         vol.fromJSON(TEMPLATE_FILES);

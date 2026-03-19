@@ -2,7 +2,7 @@ import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 const TEMPLATE_DIR = join(dirname(fileURLToPath(import.meta.url)), '..', 'templates', 'packages', 'ui');
-const SCOPE = '@monkilab';
+const SCOPE = '@monkilabs';
 function interpolate(content, projectName) {
     return content
         .replaceAll('{{projectName}}', projectName)
@@ -29,7 +29,7 @@ async function copyInterpolated(src, dest, projectName) {
  * Copies templates from `src/cli/templates/packages/ui/`, replacing
  * `{{projectName}}` and `{{scope}}` tokens in all file contents.
  * The output `package.json` will declare `tailwindcss@^4.0.0` and use the
- * scoped name `@monkilab/<projectName>-ui`.
+ * scoped name `@monkilabs/<projectName>-ui`.
  */
 export async function generateUiLib(projectName, outDir) {
     const dest = join(outDir, 'packages', 'ui');

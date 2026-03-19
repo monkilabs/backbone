@@ -78,7 +78,7 @@ describe('generateNextjsApp', () => {
 
     const webDir = join(OUT_DIR, 'apps', 'web');
     const pkg = JSON.parse(vol.readFileSync(join(webDir, 'package.json'), 'utf8') as string);
-    expect(pkg.name).toBe('@monkilab/my-project-web');
+    expect(pkg.name).toBe('@monkilabs/my-project-web');
   });
 
   it('creates nested directories (app/)', async () => {

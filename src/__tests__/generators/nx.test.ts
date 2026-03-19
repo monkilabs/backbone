@@ -19,7 +19,7 @@ const OUT_DIR = '/test-output/my-project';
 // Pre-built template fixture
 const TEMPLATE_FILES = {
   [join(TEMPLATE_DIR, 'package.json')]: JSON.stringify({
-    name: '@monkilab/{{projectName}}',
+    name: '@monkilabs/{{projectName}}',
     version: '0.0.1',
     private: true,
     devDependencies: { nx: '^19.0.0' },
@@ -59,7 +59,7 @@ describe('generateNxWorkspace', () => {
     await generateNxWorkspace('my-project', OUT_DIR);
 
     const pkg = JSON.parse(vol.readFileSync(join(OUT_DIR, 'package.json'), 'utf8') as string);
-    expect(pkg.name).toBe('@monkilab/my-project');
+    expect(pkg.name).toBe('@monkilabs/my-project');
 
     const readme = vol.readFileSync(join(OUT_DIR, 'README.md'), 'utf8') as string;
     expect(readme).toContain('my-project');
@@ -102,6 +102,6 @@ describe('generateNxWorkspace', () => {
     const pkg = JSON.parse(
       vol.readFileSync(join(`${OUT_DIR}-other`, 'package.json'), 'utf8') as string,
     );
-    expect(pkg.name).toBe('@monkilab/awesome-app');
+    expect(pkg.name).toBe('@monkilabs/awesome-app');
   });
 });

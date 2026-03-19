@@ -2,7 +2,7 @@ import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 const TEMPLATE_DIR = join(dirname(fileURLToPath(import.meta.url)), '..', 'templates', 'packages', 'llm');
-const SCOPE = '@monkilab';
+const SCOPE = '@monkilabs';
 function interpolate(content, projectName) {
     return content
         .replaceAll('{{projectName}}', projectName)
@@ -29,7 +29,7 @@ async function copyInterpolated(src, dest, projectName) {
  * Copies templates from `src/cli/templates/packages/llm/`, replacing
  * `{{projectName}}` and `{{scope}}` tokens in all file contents.
  * The output `package.json` will use the scoped name
- * `@monkilab/<projectName>-llm`.
+ * `@monkilabs/<projectName>-llm`.
  */
 export async function generateLlmLib(projectName, outDir) {
     const dest = join(outDir, 'packages', 'llm');

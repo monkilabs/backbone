@@ -4,7 +4,7 @@
  *
  * Token substitutions applied to all file contents:
  *   - `{{projectName}}` → `projectName`
- *   - `{{scope}}`       → `@monkilab`
+ *   - `{{scope}}`       → `@monkilabs`
  *
  * The generated `apps/web/package.json` declares:
  *   - `next@^15.0.0`, `tailwindcss@^4.0.0`, `jest` with `ts-jest`, `@playwright/test`

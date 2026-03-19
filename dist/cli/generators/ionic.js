@@ -2,7 +2,7 @@ import { mkdir, readdir, readFile, writeFile, stat } from 'node:fs/promises';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 const TEMPLATE_DIR = join(dirname(fileURLToPath(import.meta.url)), '..', 'templates', 'apps', 'mobile');
-const SCOPE = '@monkilab';
+const SCOPE = '@monkilabs';
 /**
  * Replaces `{{projectName}}` and `{{scope}}` placeholders in a string.
  */
@@ -41,7 +41,7 @@ async function copyInterpolated(src, dest, projectName) {
  *
  * Token substitutions applied to all file contents:
  *   - `{{projectName}}` → `projectName`
- *   - `{{scope}}`       → `@monkilab`
+ *   - `{{scope}}`       → `@monkilabs`
  *
  * The resulting `capacitor.config.ts` will have:
  *   `appId: 'com.monkilab.<projectName>'`

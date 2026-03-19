@@ -4,7 +4,7 @@ It should be easy to install via npx, similar way how opencastle is.
 
 ## It should scaffold:
 - nx monorepo with:
-  - @monkilab scope (@monkilab/backbone)
+  - @monkilabs scope (@monkilabs/backbone)
   - nextjs app
   - ionic app for mobile version
     - https://github.com/nxext/nx-extensions

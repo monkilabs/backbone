@@ -10,7 +10,7 @@ const TEMPLATE_DIR = join(
   'mobile',
 );
 
-const SCOPE = '@monkilab';
+const SCOPE = '@monkilabs';
 
 /**
  * Replaces `{{projectName}}` and `{{scope}}` placeholders in a string.
@@ -58,7 +58,7 @@ async function copyInterpolated(
  *
  * Token substitutions applied to all file contents:
  *   - `{{projectName}}` → `projectName`
- *   - `{{scope}}`       → `@monkilab`
+ *   - `{{scope}}`       → `@monkilabs`
  *
  * The resulting `capacitor.config.ts` will have:
  *   `appId: 'com.monkilab.<projectName>'`

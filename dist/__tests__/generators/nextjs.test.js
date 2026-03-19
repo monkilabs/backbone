@@ -67,7 +67,7 @@ describe('generateNextjsApp', () => {
         await generateNextjsApp('my-project', OUT_DIR);
         const webDir = join(OUT_DIR, 'apps', 'web');
         const pkg = JSON.parse(vol.readFileSync(join(webDir, 'package.json'), 'utf8'));
-        expect(pkg.name).toBe('@monkilab/my-project-web');
+        expect(pkg.name).toBe('@monkilabs/my-project-web');
     });
     it('creates nested directories (app/)', async () => {
         vol.fromJSON(TEMPLATE_FILES);

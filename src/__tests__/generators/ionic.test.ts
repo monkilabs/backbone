@@ -90,7 +90,7 @@ describe('generateIonicApp', () => {
     const pkg = JSON.parse(
       vol.readFileSync(join(OUT_DIR, 'apps', 'mobile', 'package.json'), 'utf8') as string,
     );
-    expect(pkg.name).toBe('@monkilab/my-project-mobile');
+    expect(pkg.name).toBe('@monkilabs/my-project-mobile');
   });
 
   it('copies nested src/ files and strips .tpl', async () => {

@@ -18,7 +18,7 @@ Running the CLI generates an Nx monorepo with:
 ## Quickstart
 
 ```bash
-npx @monkilab/backbone my-app
+npx @monkilabs/backbone my-app
 ```
 
 The CLI will prompt you to select a backend (Convex or Supabase), then scaffold the project:

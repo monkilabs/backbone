@@ -65,7 +65,7 @@ tasks:
       4. `tsconfig.base.json` must contain `"strict": true` and `"moduleResolution": "bundler"`.
 
       5. `package.json` at the workspace root must include `resend@^4.0.0` as a dependency and use the
-      `@monkilab/{{projectName}}` scope.
+      `@monkilabs/{{projectName}}` scope.
 
       6. Use only Node.js built-ins (`fs/promises`, `path`, `url`) — no third-party deps.
 
@@ -124,7 +124,7 @@ tasks:
 
       2. Replace all `{{projectName}}` tokens in file contents with `projectName`.
 
-      3. Replace all `{{scope}}` tokens with `@monkilab`.
+      3. Replace all `{{scope}}` tokens with `@monkilabs`.
 
       4. The generated `apps/web/package.json` must declare `next@^15.0.0`, `tailwindcss@^4.0.0`, `jest` with `ts-jest`,
       and `@playwright/test`.
@@ -185,7 +185,7 @@ tasks:
 
       1. Recursively copy `src/cli/templates/apps/mobile/` into `outDir/apps/mobile/`.
 
-      2. Replace `{{projectName}}` with `projectName` and `{{scope}}` with `@monkilab` in all file contents.
+      2. Replace `{{projectName}}` with `projectName` and `{{scope}}` with `@monkilabs` in all file contents.
 
       3. The generated `apps/mobile/capacitor.config.ts` (or `.json`) must set `appId` to `com.monkilab.{{projectName}}`
       (resolved).
@@ -250,10 +250,10 @@ tasks:
 
       - Recursively copy `src/cli/templates/packages/ui/` into `outDir/packages/ui/`.
 
-      - Replace `{{projectName}}` and `{{scope}}` (`@monkilab`) tokens in file contents.
+      - Replace `{{projectName}}` and `{{scope}}` (`@monkilabs`) tokens in file contents.
 
       - `packages/ui/package.json` must declare `tailwindcss@^4.0.0` and set the package name to
-      `@monkilab/{{projectName}}-ui`.
+      `@monkilabs/{{projectName}}-ui`.
 
 
       ### llm-lib.ts
@@ -270,7 +270,7 @@ tasks:
 
       - Replace `{{projectName}}` and `{{scope}}` tokens.
 
-      - `packages/llm/package.json` must set the package name to `@monkilab/{{projectName}}-llm`.
+      - `packages/llm/package.json` must set the package name to `@monkilabs/{{projectName}}-llm`.
 
 
       ## Constraints

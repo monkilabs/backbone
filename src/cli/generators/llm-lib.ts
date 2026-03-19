@@ -10,7 +10,7 @@ const TEMPLATE_DIR = join(
   'llm',
 );
 
-const SCOPE = '@monkilab';
+const SCOPE = '@monkilabs';
 
 function interpolate(content: string, projectName: string): string {
   return content
@@ -46,7 +46,7 @@ async function copyInterpolated(
  * Copies templates from `src/cli/templates/packages/llm/`, replacing
  * `{{projectName}}` and `{{scope}}` tokens in all file contents.
  * The output `package.json` will use the scoped name
- * `@monkilab/<projectName>-llm`.
+ * `@monkilabs/<projectName>-llm`.
  */
 export async function generateLlmLib(
   projectName: string,

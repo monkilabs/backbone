@@ -39,7 +39,7 @@ tasks:
     review: fast
     prompt: >-
       Create the BACKBONE CLI package skeleton in the current directory. This is an npx-invocable scaffolding CLI (`npx
-      @monkilab/backbone`) that generates Nx monorepos.
+      @monkilabs/backbone`) that generates Nx monorepos.
 
 
       ## Files to create
@@ -50,7 +50,7 @@ tasks:
       ```json
 
       {
-        "name": "@monkilab/backbone",
+        "name": "@monkilabs/backbone",
         "version": "0.1.0",
         "description": "Scaffold a production-ready Nx monorepo for MonkiLabs projects",
         "type": "module",

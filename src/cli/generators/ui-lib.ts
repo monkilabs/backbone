@@ -10,7 +10,7 @@ const TEMPLATE_DIR = join(
   'ui',
 );
 
-const SCOPE = '@monkilab';
+const SCOPE = '@monkilabs';
 
 function interpolate(content: string, projectName: string): string {
   return content
@@ -46,7 +46,7 @@ async function copyInterpolated(
  * Copies templates from `src/cli/templates/packages/ui/`, replacing
  * `{{projectName}}` and `{{scope}}` tokens in all file contents.
  * The output `package.json` will declare `tailwindcss@^4.0.0` and use the
- * scoped name `@monkilab/<projectName>-ui`.
+ * scoped name `@monkilabs/<projectName>-ui`.
  */
 export async function generateUiLib(
   projectName: string,

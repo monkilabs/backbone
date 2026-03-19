@@ -45,14 +45,14 @@ describe('generateLlmLib', () => {
         const { generateLlmLib } = await import('../../cli/generators/llm-lib.js');
         await generateLlmLib('my-project', OUT_DIR);
         const pkg = JSON.parse(vol.readFileSync(join(OUT_DIR, 'packages', 'llm', 'package.json'), 'utf8'));
-        expect(pkg.name).toBe('@monkilab/my-project-llm');
+        expect(pkg.name).toBe('@monkilabs/my-project-llm');
     });
     it('interpolates tokens in src/index.ts', async () => {
         vol.fromJSON(TEMPLATE_FILES);
         const { generateLlmLib } = await import('../../cli/generators/llm-lib.js');
         await generateLlmLib('my-project', OUT_DIR);
         const src = vol.readFileSync(join(OUT_DIR, 'packages', 'llm', 'src', 'index.ts'), 'utf8');
-        expect(src).toContain('@monkilab/my-project-llm');
+        expect(src).toContain('@monkilabs/my-project-llm');
         expect(src).not.toContain('{{projectName}}');
         expect(src).not.toContain('{{scope}}');
     });
@@ -61,7 +61,7 @@ describe('generateLlmLib', () => {
         const { generateLlmLib } = await import('../../cli/generators/llm-lib.js');
         await generateLlmLib('cool-startup', OUT_DIR);
         const pkg = JSON.parse(vol.readFileSync(join(OUT_DIR, 'packages', 'llm', 'package.json'), 'utf8'));
-        expect(pkg.name).toBe('@monkilab/cool-startup-llm');
+        expect(pkg.name).toBe('@monkilabs/cool-startup-llm');
     });
 });
 //# sourceMappingURL=llm-lib.test.js.map

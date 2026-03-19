@@ -56,7 +56,7 @@ describe('generateLlmLib', () => {
     const pkg = JSON.parse(
       vol.readFileSync(join(OUT_DIR, 'packages', 'llm', 'package.json'), 'utf8') as string,
     );
-    expect(pkg.name).toBe('@monkilab/my-project-llm');
+    expect(pkg.name).toBe('@monkilabs/my-project-llm');
   });
 
   it('interpolates tokens in src/index.ts', async () => {
@@ -68,7 +68,7 @@ describe('generateLlmLib', () => {
       join(OUT_DIR, 'packages', 'llm', 'src', 'index.ts'),
       'utf8',
     ) as string;
-    expect(src).toContain('@monkilab/my-project-llm');
+    expect(src).toContain('@monkilabs/my-project-llm');
     expect(src).not.toContain('{{projectName}}');
     expect(src).not.toContain('{{scope}}');
   });
@@ -81,6 +81,6 @@ describe('generateLlmLib', () => {
     const pkg = JSON.parse(
       vol.readFileSync(join(OUT_DIR, 'packages', 'llm', 'package.json'), 'utf8') as string,
     );
-    expect(pkg.name).toBe('@monkilab/cool-startup-llm');
+    expect(pkg.name).toBe('@monkilabs/cool-startup-llm');
   });
 });

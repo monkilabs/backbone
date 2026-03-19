@@ -16,7 +16,7 @@ const OUT_DIR = '/test-output/my-project';
 // Pre-built template fixture
 const TEMPLATE_FILES = {
     [join(TEMPLATE_DIR, 'package.json')]: JSON.stringify({
-        name: '@monkilab/{{projectName}}',
+        name: '@monkilabs/{{projectName}}',
         version: '0.0.1',
         private: true,
         devDependencies: { nx: '^19.0.0' },
@@ -50,7 +50,7 @@ describe('generateNxWorkspace', () => {
         const { generateNxWorkspace } = await import('../../cli/generators/nx.js');
         await generateNxWorkspace('my-project', OUT_DIR);
         const pkg = JSON.parse(vol.readFileSync(join(OUT_DIR, 'package.json'), 'utf8'));
-        expect(pkg.name).toBe('@monkilab/my-project');
+        expect(pkg.name).toBe('@monkilabs/my-project');
         const readme = vol.readFileSync(join(OUT_DIR, 'README.md'), 'utf8');
         expect(readme).toContain('my-project');
         expect(readme).not.toContain('{{projectName}}');
@@ -81,7 +81,7 @@ describe('generateNxWorkspace', () => {
         const { generateNxWorkspace } = await import('../../cli/generators/nx.js');
         await generateNxWorkspace('awesome-app', `${OUT_DIR}-other`);
         const pkg = JSON.parse(vol.readFileSync(join(`${OUT_DIR}-other`, 'package.json'), 'utf8'));
-        expect(pkg.name).toBe('@monkilab/awesome-app');
+        expect(pkg.name).toBe('@monkilabs/awesome-app');
     });
 });
 //# sourceMappingURL=nx.test.js.map
