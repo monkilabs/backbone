@@ -1,0 +1,13 @@
+{
+  "name": "mobile",
+  "$schema": "../../node_modules/nx/schemas/project-schema.json",
+  "sourceRoot": "apps/mobile/src",
+  "projectType": "application",
+  "targets": {
+    "build": { "executor": "@nxext/ionic-react:build", "options": { "outputPath": "dist/apps/mobile" } },
+    "serve": { "executor": "@nxext/ionic-react:serve", "options": {} },
+    "cap-sync": { "executor": "@nxext/ionic-react:cap-sync", "options": {} },
+    "test": { "executor": "@nx/jest:jest", "options": { "jestConfig": "apps/mobile/jest.config.ts" } },
+    "lint": { "executor": "@nx/eslint:lint", "options": { "lintFilePatterns": ["apps/mobile/**/*.{ts,tsx}"] } }
+  }
+}

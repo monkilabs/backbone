@@ -1,0 +1,152 @@
+{
+  "original_prompt": "# BACKBONE\nI would like the backbone repo to be an application scaffoding for different projects.\nIt should be easy to install via npx, similar way how opencastle is.\n\n## It should scaffold:\n- nx monorepo with:\n  - @monkilab scope (@monkilab/backbone)\n  - nextjs app\n  - ionic app for mobile version\n    - https://github.com/nxext/nx-extensions\n    - https://github.com/mlynch/nextjs-tailwind-ionic-capacitor-starter\n  - ui library for components\n  - library for llm prompts and tools\n  - templates folder placeholder\n  - docs folder placeholder\n\n## The tech stack should be:\n- nx\n- nextjs\n- jest\n- playwright\n- ionic with capacitor\n- tailwind\n- convex/supabase (let user to select one)\n- resend\n- setup for deployments to coolify (https://coolify.io/docs/) via github actions (when merged to main, the deployment should be triggered)\n\nThe app should not be styled, the whole bootstrap should be project agnostic, but ready to go",
+  "total_tasks": 17,
+  "total_phases": 4,
+  "domains": [
+    "cli",
+    "scaffolding",
+    "templates",
+    "testing",
+    "deployment",
+    "documentation"
+  ],
+  "estimated_duration_minutes": 120,
+  "complexity": "high",
+  "recommended_strategy": "chain",
+  "chain_rationale": "17 tasks across 4 phases with natural domain boundaries: static template authoring (Phase 1) is fully parallelisable and produces no runnable code, generator implementation (Phase 2) consumes those templates and can be verified in isolation, while CLI orchestration + tests (Phases 3–4) depend on every generator being correct. Splitting at these seams maximises failure isolation — a broken template is caught before any generator code is written — and enables retry of only the failing convoy group rather than re-running the entire build.",
+  "convoy_groups": [
+    {
+      "name": "foundation-and-templates",
+      "description": "Author the CLI package skeleton and all static template files that generators will later copy into scaffolded projects.",
+      "phases": [
+        1
+      ],
+      "depends_on": []
+    },
+    {
+      "name": "generators",
+      "description": "Implement all generator functions that read the Phase 1 templates and write them into a new project directory with name interpolation and conditional backend logic.",
+      "phases": [
+        2
+      ],
+      "depends_on": [
+        "foundation-and-templates"
+      ]
+    },
+    {
+      "name": "cli-orchestration-tests-docs",
+      "description": "Wire the prompt flow, create orchestrator, and CLI entry point, then write the full Vitest test suite and root README.",
+      "phases": [
+        3,
+        4
+      ],
+      "depends_on": [
+        "generators"
+      ]
+    }
+  ],
+  "task_complexity": [
+    {
+      "workstream": "CLI package skeleton",
+      "phase": 1,
+      "complexity": 3,
+      "rationale": "Multiple config files (package.json, tsconfig.json, bin entry, vitest.config.ts) with ESM and strict TypeScript constraints requiring careful coordination."
+    },
+    {
+      "workstream": "Templates — Nx workspace",
+      "phase": 1,
+      "complexity": 3,
+      "rationale": "Seven template files including nx.json workspace layout, tsconfig.base.json with strict settings, and playwright.config.ts — each with precise content requirements."
+    },
+    {
+      "workstream": "Templates — Next.js app",
+      "phase": 1,
+      "complexity": 5,
+      "rationale": "Nine files spanning config, TSX components, and a globals.css that must contain exactly three Tailwind directives and nothing else — leaves no room for drift."
+    },
+    {
+      "workstream": "Templates — Ionic mobile app",
+      "phase": 1,
+      "complexity": 5,
+      "rationale": "Nine files mirroring the Next.js template but adding Capacitor-specific config and requiring output: 'export' in next.config.ts, distinct from the web app variant."
+    },
+    {
+      "workstream": "Templates — Libraries",
+      "phase": 1,
+      "complexity": 3,
+      "rationale": "Two libraries (ui, llm) with standard structure plus the Resend client shim that must export a correctly-typed constant — moderate effort across nine files."
+    },
+    {
+      "workstream": "Templates — Backend",
+      "phase": 1,
+      "complexity": 3,
+      "rationale": "Two mutually-exclusive backend variants (Convex and Supabase) each requiring config files and a typed backend.ts client shim — straightforward but must stay strictly separated."
+    },
+    {
+      "workstream": "Templates — Deployment and placeholders",
+      "phase": 1,
+      "complexity": 2,
+      "rationale": "Three files: a YAML GitHub Actions workflow and two placeholder READMEs — content is well-specified and low in complexity."
+    },
+    {
+      "workstream": "Generator — Nx workspace",
+      "phase": 2,
+      "complexity": 5,
+      "rationale": "Must create the project directory, copy and interpolate all nx-level templates, and handle project-name substitution across multiple files."
+    },
+    {
+      "workstream": "Generator — Next.js app",
+      "phase": 2,
+      "complexity": 3,
+      "rationale": "Copies the web template tree into apps/web with package-name substitution — well-scoped with a clear input/output contract."
+    },
+    {
+      "workstream": "Generator — Ionic/Capacitor app",
+      "phase": 2,
+      "complexity": 3,
+      "rationale": "Mirrors the Next.js generator for apps/mobile; the main added concern is verifying the Capacitor config receives the correct app ID."
+    },
+    {
+      "workstream": "Generator — Libraries",
+      "phase": 2,
+      "complexity": 3,
+      "rationale": "Two generator functions (ui-lib, llm-lib) sharing the same copy-and-substitute pattern — low novelty once the Nx generator pattern is established."
+    },
+    {
+      "workstream": "Generator — Backend",
+      "phase": 2,
+      "complexity": 5,
+      "rationale": "Conditional branching between Convex and Supabase paths, writing different dependency sets, directory structures, and backend.ts shims based on user selection."
+    },
+    {
+      "workstream": "Generator — Deployment",
+      "phase": 2,
+      "complexity": 2,
+      "rationale": "Single file copy of the GitHub Actions workflow with optional project-name interpolation in the job name — minimal logic."
+    },
+    {
+      "workstream": "Prompts and create",
+      "phase": 3,
+      "complexity": 8,
+      "rationale": "Orchestrates all generators in sequence, integrates @clack/prompts for the backend selection prompt, and must handle errors from any generator gracefully — cross-cutting coordinator."
+    },
+    {
+      "workstream": "CLI entry",
+      "phase": 3,
+      "complexity": 3,
+      "rationale": "Parses process.argv for the project name, delegates to prompts and create(), and wires bin/cli.mjs — bounded scope with clear inputs."
+    },
+    {
+      "workstream": "Unit tests",
+      "phase": 4,
+      "complexity": 8,
+      "rationale": "Nine test files targeting ≥ 95% line coverage across all generators using memfs mocking — requires careful virtual-FS setup and comprehensive assertion breadth."
+    },
+    {
+      "workstream": "Documentation",
+      "phase": 4,
+      "complexity": 2,
+      "rationale": "Single README.md with usage instructions, project structure overview, and the Deployment secrets section — content is fully specified in the PRD."
+    }
+  ]
+}

@@ -1,0 +1,432 @@
+# .opencastle/convoys/cli-orchestration-tests-docs.convoy.yml
+name: CLI Orchestration, Tests & Docs
+version: 1
+concurrency: 2
+on_failure: stop
+branch: feat/backbone-cli
+defaults:
+  timeout: 30m
+  max_retries: 1
+  review: fast
+  inject_lessons: true
+  track_discovered_issues: true
+  avoid_weak_agents: true
+  circuit_breaker:
+    threshold: 2
+    cooldown_ms: 300000
+  detect_drift: true
+  built_in_gates:
+    secret_scan: true
+    blast_radius: true
+    regression_test: auto
+  max_concurrent_reviews: 3
+guard:
+  enabled: true
+tasks:
+  - id: prompts-and-create
+    agent: developer
+    description: Implement prompt flow and create() orchestrator
+    timeout: 45m
+    files:
+      - src/cli/prompts.ts
+      - src/cli/create.ts
+    max_retries: 2
+    review: fast
+    prompt: >-
+      Implement the interactive prompt flow and create() orchestrator for the BACKBONE CLI.
+
+
+      ## Context
+
+      BACKBONE is an npx-invocable scaffolding CLI (`npx @monkilab/backbone <project-name>`) that generates an Nx
+      monorepo. The generators already exist in `src/cli/generators/` (nx, nextjs, ionic, ui-lib, llm-lib, convex,
+      supabase, github-actions). Your job is to wire them together.
+
+
+      ## Files to create
+
+
+      ### `src/cli/prompts.ts`
+
+      Export an async function `collectOptions(projectName: string): Promise<CliOptions>` that:
+
+      - Uses `@clack/prompts` (≥ 0.9.0) — no other prompt library.
+
+      - Displays a welcome intro via `clack.intro()`.
+
+      - Asks the user to select a backend: `'convex' | 'supabase'` using `clack.select()`.
+
+      - Calls `clack.outro()` before returning.
+
+      - Returns a `CliOptions` object: `{ projectName: string; backend: 'convex' | 'supabase' }`.
+
+      - If the user cancels (clack returns a symbol), print a cancellation message and call `process.exit(0)`.
+
+
+      Export the `CliOptions` type.
+
+
+      ### `src/cli/create.ts`
+
+      Export an async function `create(options: CliOptions): Promise<void>` that:
+
+      - Calls all generators in this order using a `clack.spinner()`:
+        1. `generateNxWorkspace(options.projectName)` from `./generators/nx.js`
+        2. `generateNextjsApp(options.projectName)` from `./generators/nextjs.js`
+        3. `generateIonicApp(options.projectName)` from `./generators/ionic.js`
+        4. `generateUiLib(options.projectName)` from `./generators/ui-lib.js`
+        5. `generateLlmLib(options.projectName)` from `./generators/llm-lib.js`
+        6. If `options.backend === 'convex'`: `generateConvex(options.projectName)` from `./generators/convex.js`
+        7. If `options.backend === 'supabase'`: `generateSupabase(options.projectName)` from `./generators/supabase.js`
+        8. `generateGithubActions(options.projectName)` from `./generators/github-actions.js`
+      - Uses `spinner.start(message)` / `spinner.stop(message)` around each generator call.
+
+      - Wraps the whole sequence in try/catch; on error, calls `clack.log.error(err.message)` and rethrows.
+
+      - After all generators succeed, prints a success message with next steps (cd into project, run `npm install`, then
+      `nx run-many --target=build --all`).
+
+
+      ## Constraints
+
+      - TypeScript strict mode, ESM (`import`/`export`), no CommonJS.
+
+      - No runtime dependencies beyond `@clack/prompts` and Node.js built-ins.
+
+      - All generator imports must use `.js` extensions (ESM interop).
+
+      - The `CliOptions` type must be exported from `prompts.ts` and imported in `create.ts`.
+
+
+      ## Acceptance criteria
+
+      - `prompts.ts` compiles with zero TypeScript errors under `"strict": true`.
+
+      - `create.ts` compiles with zero TypeScript errors under `"strict": true`.
+
+      - Both files use only `@clack/prompts` for UI — no `console.log` spinner replacements.
+
+      - The correct backend generator (and only that one) is called based on `options.backend`.
+  - id: cli-entry
+    agent: developer
+    description: Implement CLI entry point and wire bin/cli.mjs
+    timeout: 20m
+    files:
+      - src/cli/index.ts
+      - bin/cli.mjs
+      - package.json
+    depends_on:
+      - prompts-and-create
+    max_retries: 2
+    review: fast
+    prompt: >-
+      Implement the CLI entry point for the BACKBONE CLI.
+
+
+      ## Context
+
+      BACKBONE is invoked as `npx @monkilab/backbone <project-name>`. The prompt flow lives in `src/cli/prompts.ts`
+      (exports `collectOptions`) and the orchestrator in `src/cli/create.ts` (exports `create`).
+
+
+      ## Files to create/update
+
+
+      ### `src/cli/index.ts`
+
+      Export an async function `main(): Promise<void>` that:
+
+      1. Reads `process.argv[2]` as the project name.
+
+      2. If no project name is provided, prints a usage error (`Usage: npx @monkilab/backbone <project-name>`) and calls
+      `process.exit(1)`.
+
+      3. Validates the project name matches `/^[a-z0-9-]+$/`; if not, prints an error and exits with code 1.
+
+      4. Calls `await collectOptions(projectName)` (from `./prompts.js`).
+
+      5. Calls `await create(options)` (from `./create.js`).
+
+      6. On unhandled error, prints the error message and exits with code 1.
+
+
+      Also call `main()` at the bottom of the file (top-level await / IIFE pattern).
+
+
+      ### `bin/cli.mjs`
+
+      A minimal ESM shebang wrapper:
+
+      ```
+
+      #!/usr/bin/env node
+
+      import '../dist/cli/index.js';
+
+      ```
+
+      This file must already be referenced as `"bin": { "backbone": "bin/cli.mjs" }` in `package.json` — verify that
+      entry exists and add it if missing.
+
+
+      ## Constraints
+
+      - TypeScript strict mode, ESM, no CommonJS.
+
+      - `bin/cli.mjs` is plain JavaScript (not compiled) — it simply imports the compiled output.
+
+      - All imports in `src/cli/index.ts` must use `.js` extensions.
+
+
+      ## Acceptance criteria
+
+      - `src/cli/index.ts` compiles with zero TypeScript errors.
+
+      - Running `node bin/cli.mjs` without arguments exits with code 1 and prints usage.
+
+      - The `bin` field in `package.json` points to `bin/cli.mjs`.
+  - id: unit-tests
+    agent: testing-expert
+    description: Write Vitest unit tests for all generators and create orchestrator
+    timeout: 60m
+    files:
+      - src/__tests__/generators/nx.test.ts
+      - src/__tests__/generators/nextjs.test.ts
+      - src/__tests__/generators/ionic.test.ts
+      - src/__tests__/generators/ui-lib.test.ts
+      - src/__tests__/generators/llm-lib.test.ts
+      - src/__tests__/generators/convex.test.ts
+      - src/__tests__/generators/supabase.test.ts
+      - src/__tests__/generators/github-actions.test.ts
+      - src/__tests__/create.test.ts
+      - src/__tests__/prompts.test.ts
+      - src/__tests__/index.test.ts
+    depends_on:
+      - cli-entry
+    max_retries: 2
+    review: fast
+    prompt: >-
+      Write a comprehensive Vitest unit test suite for the BACKBONE CLI.
+
+
+      ## Context
+
+      The CLI lives in `src/cli/`. Generators are in `src/cli/generators/` (nx, nextjs, ionic, ui-lib, llm-lib, convex,
+      supabase, github-actions). The orchestrator is `src/cli/create.ts`. The prompt flow is `src/cli/prompts.ts`. The
+      entry point is `src/cli/index.ts`. All tests must use Vitest `^4.0.0` and mock the file system using `memfs`.
+
+
+      ## Test files to create
+
+
+      ### Generator tests — `src/__tests__/generators/<name>.test.ts` (one per generator)
+
+      For each generator (`nx`, `nextjs`, `ionic`, `ui-lib`, `llm-lib`, `convex`, `supabase`, `github-actions`):
+
+      - Mock `node:fs` and `node:fs/promises` with `memfs` using `vi.mock`.
+
+      - Call the generator with a test project name (e.g. `'my-project'`).
+
+      - Assert that every file the generator is expected to create **exists** in the virtual FS.
+
+      - Assert key file contents (e.g., correct package name, correct version strings, correct backend-specific config).
+
+      - Assert that the generator resolves without throwing.
+
+      - For `github-actions`: assert the generated workflow file contains `actions/checkout@v4` and
+      `actions/setup-node@v4`.
+
+      - For `convex`/`supabase`: assert only the correct backend config files are written.
+
+
+      ### `src/__tests__/create.test.ts`
+
+      - Mock all eight generator modules with `vi.mock`.
+
+      - Mock `@clack/prompts` to suppress UI output.
+
+      - Test `create({ projectName: 'test-app', backend: 'convex' })`: verify all generators except `generateSupabase`
+      are called exactly once, and `generateConvex` is called.
+
+      - Test `create({ projectName: 'test-app', backend: 'supabase' })`: verify `generateSupabase` is called and
+      `generateConvex` is not.
+
+      - Test error propagation: make one generator throw; assert `create()` rethrows the error.
+
+
+      ### `src/__tests__/prompts.test.ts`
+
+      - Mock `@clack/prompts` with `vi.mock`.
+
+      - Test happy path: mock `clack.select()` returning `'convex'`; assert `collectOptions('my-app')` resolves to `{
+      projectName: 'my-app', backend: 'convex' }`.
+
+      - Test happy path with `'supabase'`: mock `clack.select()` returning `'supabase'`; assert resolved value has
+      `backend: 'supabase'`.
+
+      - Test cancellation: mock `clack.select()` returning a symbol (i.e., `Symbol('cancel')`); spy on `process.exit`
+      and assert it is called with `0`.
+
+      - Assert `clack.intro()` and `clack.outro()` are each called exactly once per invocation.
+
+
+      ### `src/__tests__/index.test.ts`
+
+      - Mock `./prompts.js` and `./create.js` with `vi.mock`.
+
+      - Spy on `process.exit`.
+
+      - Test missing project name: set `process.argv` to `['node', 'cli']` (no third element); import and call `main()`;
+      assert `process.exit` is called with `1`.
+
+      - Test invalid project name: set `process.argv` to `['node', 'cli', 'My_Invalid Name']`; call `main()`; assert
+      `process.exit(1)` is called.
+
+      - Test valid flow: set `process.argv` to `['node', 'cli', 'valid-app']`; mock `collectOptions` to resolve with `{
+      projectName: 'valid-app', backend: 'convex' }`; mock `create` to resolve; call `main()`; assert both
+      `collectOptions` and `create` are called with correct arguments and `process.exit` is not called with `1`.
+
+      - Test unhandled error: make `create` throw; assert `process.exit(1)` is called.
+
+
+      ## Constraints
+
+      - Use `vi.mock('node:fs', ...)` and `vi.mock('node:fs/promises', ...)` with `memfs` for all FS operations.
+
+      - Use `vi.mock` for generator modules in `create.test.ts`.
+
+      - Use `vi.mock('@clack/prompts')` to silence UI in all tests.
+
+      - Test file imports must use `.js` extensions for local modules.
+
+      - Each test file must use `beforeEach(() => vol.reset())` to clear the virtual FS where applicable.
+
+      - Target **≥ 95% line coverage** on all `src/cli/` files.
+
+
+      ## Acceptance criteria
+
+      - Run `npx vitest run --coverage`; all tests pass and line coverage for `src/cli/` is ≥ 95%.
+
+      - No test imports real file system — all FS operations go through `memfs`.
+
+      - Each generator test file contains at minimum: one happy-path test, one file-existence assertion, and one
+      file-content assertion.
+
+      - `prompts.test.ts` covers the cancellation flow and both backend selections.
+
+      - `index.test.ts` covers missing project name, invalid project name, successful invocation, and error propagation
+      paths.
+  - id: documentation
+    agent: documentation-writer
+    description: Write root README.md with usage, structure, and deployment secrets
+    timeout: 15m
+    files:
+      - README.md
+    depends_on:
+      - cli-entry
+    max_retries: 1
+    review: auto
+    prompt: >-
+      Write the root `README.md` for the BACKBONE CLI package.
+
+
+      ## Context
+
+      BACKBONE is an npx-invocable scaffolding CLI (`npx @monkilab/backbone <project-name>`) that generates a
+      production-ready Nx monorepo. It is published as `@monkilab/backbone`.
+
+
+      ## README must contain these sections
+
+
+      ### 1. Header
+
+      - Package name (`@monkilab/backbone`), one-line description, npm badge.
+
+
+      ### 2. Requirements
+
+      - Node.js ≥ 22.5.0
+
+
+      ### 3. Usage
+
+      ```bash
+
+      npx @monkilab/backbone <project-name>
+
+      ```
+
+      - Explain the interactive backend prompt (Convex or Supabase).
+
+      - Show example output after scaffolding.
+
+
+      ### 4. Generated project structure
+
+      Show a directory tree of the scaffolded output:
+
+      ```
+
+      <project-name>/
+        apps/
+          web/          # Next.js 15 app
+          mobile/       # Ionic + Capacitor app
+        libs/
+          ui/           # Shared React component library
+          llm/          # LLM prompts and tools library
+        templates/      # (placeholder)
+        docs/           # (placeholder)
+        .github/
+          workflows/
+            deploy.yml  # Coolify deployment on push to main
+        package.json
+        nx.json
+        tsconfig.base.json
+      ```
+
+
+      ### 5. Tech stack
+
+      Bullet list: Nx ^20, Next.js ^15, Ionic/Capacitor ^8/^7, Tailwind ^4, Convex or Supabase, Resend ^4, Jest +
+      Playwright (in generated project).
+
+
+      ### 6. Deployment secrets
+
+      Explain that the generated `.github/workflows/deploy.yml` requires two GitHub Actions secrets to be set in the
+      repository:
+
+      - `COOLIFY_WEBHOOK_URL` — the full Coolify webhook URL for your application.
+
+      - `COOLIFY_TOKEN` — the Coolify API token with deploy permissions.
+
+      Include a note pointing to https://coolify.io/docs/ for how to obtain these values.
+
+
+      ### 7. Contributing / License
+
+      Short placeholder section.
+
+
+      ## Constraints
+
+      - Markdown only, no HTML.
+
+      - Do not invent features not described above.
+
+      - Keep the tone technical and concise.
+
+
+      ## Acceptance criteria
+
+      - All six sections above are present.
+
+      - The deployment secrets section names both `COOLIFY_WEBHOOK_URL` and `COOLIFY_TOKEN` explicitly.
+
+      - The generated project structure tree is accurate to the PRD.
+gates:
+  - npx tsc --noEmit
+  - npx vitest run --coverage
+gate_retries: 1

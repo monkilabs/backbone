@@ -1,0 +1,22 @@
+# Node
+node_modules/
+dist/
+.cache/
+.nx/
+
+# Env
+.env
+.env.local
+.env.*.local
+
+# Editor
+.vscode/
+.idea/
+*.suo
+*.ntvs*
+*.njsproj
+*.sln
+
+# OS
+.DS_Store
+Thumbs.db

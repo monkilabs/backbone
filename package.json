@@ -1,0 +1,30 @@
+{
+  "name": "@monkilab/backbone",
+  "version": "0.1.0",
+  "description": "Scaffold a production-ready Nx monorepo for MonkiLabs projects",
+  "type": "module",
+  "bin": { "backbone": "bin/cli.mjs" },
+  "exports": { ".": "./dist/index.js" },
+  "scripts": {
+    "build": "tsc",
+    "dev": "tsc --watch",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "prepublishOnly": "npm run build"
+  },
+  "dependencies": { "@clack/prompts": "^0.9.0" },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "memfs": "^4.56.11",
+    "typescript": "^5.0.0",
+    "vitest": "^4.0.0"
+  },
+  "engines": { "node": ">=22.5.0" },
+  "files": [
+    "bin/",
+    "dist/",
+    "src/cli/templates/",
+    "templates/",
+    "README.md"
+  ]
+}

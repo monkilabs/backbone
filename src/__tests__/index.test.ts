@@ -1,0 +1,143 @@
+/**
+ * NOTE: This test file depends on `src/cli/index.ts` which was expected to be
+ * created by the `cli-entry` agent task but was not found on disk.
+ * Tests will fail with "module not found" until that file is created.
+ *
+ * Expected contract for src/cli/index.ts:
+ *   - exports `main(): Promise<void>`
+ *   - reads project name from process.argv[2]
+ *   - calls process.exit(1) if argv[2] is missing
+ *   - calls process.exit(1) if argv[2] doesn't match /^[a-z][a-z0-9-]*$/
+ *   - calls collectOptions(projectName) then create(options) on valid input
+ *   - calls process.exit(1) on unhandled error
+ */
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+
+vi.mock('../cli/prompts.js', () => ({
+  collectOptions: vi.fn(),
+}));
+vi.mock('../cli/create.js', () => ({
+  create: vi.fn(),
+}));
+
+import { main } from '../cli/index.js';
+import { collectOptions } from '../cli/prompts.js';
+import { create } from '../cli/create.js';
+
+describe('main()', () => {
+  let exitSpy: ReturnType<typeof vi.spyOn>;
+  const originalArgv = process.argv;
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    exitSpy = vi.spyOn(process, 'exit').mockImplementation(((code: number) => {
+      throw new Error(`PROCESS_EXIT_${code}`);
+    }) as never);
+  });
+
+  afterEach(() => {
+    process.argv = originalArgv;
+    vi.restoreAllMocks();
+  });
+
+  describe('missing project name', () => {
+    it('calls process.exit(1) when argv[2] is absent', async () => {
+      process.argv = ['node', 'cli'];
+
+      await expect(main()).rejects.toThrow();
+      expect(exitSpy).toHaveBeenCalledWith(1);
+    });
+
+    it('does not call collectOptions or create', async () => {
+      process.argv = ['node', 'cli'];
+
+      await expect(main()).rejects.toThrow();
+      expect(collectOptions).not.toHaveBeenCalled();
+      expect(create).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('invalid project name', () => {
+    it('calls process.exit(1) for names with uppercase letters', async () => {
+      process.argv = ['node', 'cli', 'My_Invalid Name'];
+
+      await expect(main()).rejects.toThrow();
+      expect(exitSpy).toHaveBeenCalledWith(1);
+    });
+
+    it('calls process.exit(1) for names starting with a digit', async () => {
+      process.argv = ['node', 'cli', '1bad-name'];
+
+      await expect(main()).rejects.toThrow();
+      expect(exitSpy).toHaveBeenCalledWith(1);
+    });
+
+    it('calls process.exit(1) for names with spaces', async () => {
+      process.argv = ['node', 'cli', 'bad name'];
+
+      await expect(main()).rejects.toThrow();
+      expect(exitSpy).toHaveBeenCalledWith(1);
+    });
+
+    it('does not call collectOptions or create', async () => {
+      process.argv = ['node', 'cli', 'InvalidName'];
+
+      await expect(main()).rejects.toThrow();
+      expect(collectOptions).not.toHaveBeenCalled();
+      expect(create).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('valid project name', () => {
+    const options = { projectName: 'valid-app', backend: 'convex' as const };
+
+    beforeEach(() => {
+      process.argv = ['node', 'cli', 'valid-app'];
+      vi.mocked(collectOptions).mockResolvedValue(options);
+      vi.mocked(create).mockResolvedValue(undefined);
+      // Valid flow should not call exit — override spy to not throw
+      exitSpy.mockImplementation((() => undefined) as never);
+    });
+
+    it('calls collectOptions with the project name', async () => {
+      await main();
+      expect(collectOptions).toHaveBeenCalledWith('valid-app');
+    });
+
+    it('calls create with the options returned by collectOptions', async () => {
+      await main();
+      expect(create).toHaveBeenCalledWith(options);
+    });
+
+    it('does NOT call process.exit(1)', async () => {
+      await main();
+      expect(exitSpy).not.toHaveBeenCalledWith(1);
+    });
+
+    it('resolves without throwing', async () => {
+      await expect(main()).resolves.toBeUndefined();
+    });
+  });
+
+  describe('error propagation', () => {
+    it('calls process.exit(1) when create() throws', async () => {
+      process.argv = ['node', 'cli', 'valid-app'];
+      vi.mocked(collectOptions).mockResolvedValue({
+        projectName: 'valid-app',
+        backend: 'convex',
+      });
+      vi.mocked(create).mockRejectedValue(new Error('scaffold failed'));
+
+      await expect(main()).rejects.toThrow();
+      expect(exitSpy).toHaveBeenCalledWith(1);
+    });
+
+    it('calls process.exit(1) when collectOptions() throws', async () => {
+      process.argv = ['node', 'cli', 'valid-app'];
+      vi.mocked(collectOptions).mockRejectedValue(new Error('prompt failed'));
+
+      await expect(main()).rejects.toThrow();
+      expect(exitSpy).toHaveBeenCalledWith(1);
+    });
+  });
+});
