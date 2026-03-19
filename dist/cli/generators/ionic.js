@@ -1,7 +1,7 @@
 import { mkdir, readdir, readFile, writeFile, stat } from 'node:fs/promises';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
-const TEMPLATE_DIR = join(dirname(fileURLToPath(import.meta.url)), '..', 'templates', 'apps', 'mobile');
+const TEMPLATE_DIR = join(dirname(fileURLToPath(import.meta.url)), '../../..', 'templates', 'apps', 'mobile');
 const SCOPE = '@monkilabs';
 /**
  * Replaces `{{projectName}}` and `{{scope}}` placeholders in a string.

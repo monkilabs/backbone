@@ -13,7 +13,7 @@ vi.mock('node:fs/promises', async () => {
 });
 
 const __filename = fileURLToPath(import.meta.url);
-const TEMPLATE_DIR = resolve(dirname(__filename), '../../cli/templates/packages/llm');
+const TEMPLATE_DIR = resolve(dirname(__filename), '../../../templates/packages/llm');
 const OUT_DIR = '/test-output';
 
 const TEMPLATE_FILES = {

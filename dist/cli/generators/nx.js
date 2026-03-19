@@ -2,7 +2,7 @@ import { mkdir, readdir, readFile, writeFile, stat } from 'node:fs/promises';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { existsSync } from 'node:fs';
-const TEMPLATE_DIR = join(dirname(fileURLToPath(import.meta.url)), '..', 'templates', 'nx');
+const TEMPLATE_DIR = join(dirname(fileURLToPath(import.meta.url)), '../../..', 'templates', 'nx');
 const EMPTY_STUBS = ['apps', 'packages', 'templates', 'docs'];
 /**
  * Interpolates `{{projectName}}` placeholders in a string.

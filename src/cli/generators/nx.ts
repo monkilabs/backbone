@@ -5,7 +5,7 @@ import { existsSync } from 'node:fs';
 
 const TEMPLATE_DIR = join(
   dirname(fileURLToPath(import.meta.url)),
-  '..',
+  '../../..',
   'templates',
   'nx',
 );

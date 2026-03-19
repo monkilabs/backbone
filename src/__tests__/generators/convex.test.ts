@@ -14,8 +14,8 @@ vi.mock('node:fs/promises', async () => {
 
 const __filename = fileURLToPath(import.meta.url);
 // The convex generator computes TEMPLATE_DIR relative to its own file:
-// src/cli/generators/convex.ts → src/cli/templates/backend/convex
-const TEMPLATE_DIR = resolve(dirname(__filename), '../../cli/templates/backend/convex');
+// src/cli/generators/convex.ts → templates/backend/convex
+const TEMPLATE_DIR = resolve(dirname(__filename), '../../../templates/backend/convex');
 const OUT_DIR = '/test-output';
 
 /** Fake Convex template files — the real ones don't exist on disk. */

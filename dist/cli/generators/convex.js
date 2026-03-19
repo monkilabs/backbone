@@ -1,7 +1,7 @@
 import { mkdir, readdir, readFile, stat, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-const TEMPLATE_DIR = join(dirname(fileURLToPath(import.meta.url)), '..', 'templates', 'backend', 'convex');
+const TEMPLATE_DIR = join(dirname(fileURLToPath(import.meta.url)), '../../..', 'templates', 'backend', 'convex');
 const CONVEX_SHIM = `// Auto-generated — do not edit
 export { ConvexProvider, useConvex, useQuery, useMutation } from 'convex/react';
 `;
