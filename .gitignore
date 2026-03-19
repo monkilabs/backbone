@@ -34,3 +34,15 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+# >>> OpenCastle managed (do not edit) >>>
+.github/copilot-instructions.md
+.github/agents/
+.github/instructions/
+.github/skills/
+.github/agent-workflows/
+.github/prompts/
+.env
+!.opencastle/
+!.vscode/mcp.json
+# <<< OpenCastle managed <<<
