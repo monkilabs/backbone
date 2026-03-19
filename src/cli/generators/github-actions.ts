@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url';
 
 const TEMPLATE_PATH = join(
   dirname(fileURLToPath(import.meta.url)),
-  '..',
+  '../../..',
   'templates',
   '.github',
   'workflows',

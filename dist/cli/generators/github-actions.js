@@ -1,7 +1,7 @@
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
-const TEMPLATE_PATH = join(dirname(fileURLToPath(import.meta.url)), '..', 'templates', '.github', 'workflows', 'deploy.yml');
+const TEMPLATE_PATH = join(dirname(fileURLToPath(import.meta.url)), '../../..', 'templates', '.github', 'workflows', 'deploy.yml');
 /**
  * Generate a GitHub Actions workflow at `outDir/.github/workflows/deploy.yml`.
  * Replaces `{{projectName}}` in the workflow template with the given project name.

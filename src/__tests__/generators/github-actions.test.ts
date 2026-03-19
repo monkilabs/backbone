@@ -15,7 +15,7 @@ vi.mock('node:fs/promises', async () => {
 const __filename = fileURLToPath(import.meta.url);
 const TEMPLATE_PATH = resolve(
   dirname(__filename),
-  '../../cli/templates/.github/workflows/deploy.yml',
+  '../../../templates/.github/workflows/deploy.yml',
 );
 const OUT_DIR = '/test-output';
 

@@ -13,7 +13,7 @@ vi.mock('node:fs/promises', async () => {
 });
 
 const __filename = fileURLToPath(import.meta.url);
-const TEMPLATE_DIR = resolve(dirname(__filename), '../../cli/templates/nx');
+const TEMPLATE_DIR = resolve(dirname(__filename), '../../../templates/nx');
 const OUT_DIR = '/test-output/my-project';
 
 // Pre-built template fixture

@@ -14,8 +14,8 @@ vi.mock('node:fs/promises', async () => {
 
 const __filename = fileURLToPath(import.meta.url);
 // The supabase generator computes TEMPLATE_DIR relative to its own file:
-// src/cli/generators/supabase.ts → src/cli/templates/backend/supabase
-const TEMPLATE_DIR = resolve(dirname(__filename), '../../cli/templates/backend/supabase');
+// src/cli/generators/supabase.ts → templates/backend/supabase
+const TEMPLATE_DIR = resolve(dirname(__filename), '../../../templates/backend/supabase');
 const OUT_DIR = '/test-output';
 
 /** Fake Supabase template files — the real ones don't exist on disk. */
