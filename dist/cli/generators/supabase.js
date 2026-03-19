@@ -30,7 +30,7 @@ async function copyInterpolated(src, dest, projectName) {
  * Generates a Supabase backend at `outDir/supabase/` and injects the Supabase
  * client shim into `outDir/apps/web/src/lib/backend.ts`.
  *
- * Also adds `@supabase/supabase-js` to `outDir/apps/web/package.json` dependencies.
+ * Also adds `@supabase/supabase-js` to `outDir/package.json` dependencies.
  */
 export async function generateSupabase(projectName, outDir) {
     const templateStat = await stat(TEMPLATE_DIR).catch(() => null);
@@ -42,7 +42,7 @@ export async function generateSupabase(projectName, outDir) {
     const libDir = join(outDir, 'apps', 'web', 'src', 'lib');
     await mkdir(libDir, { recursive: true });
     await writeFile(join(libDir, 'backend.ts'), SUPABASE_SHIM, 'utf8');
-    const pkgPath = join(outDir, 'apps', 'web', 'package.json');
+    const pkgPath = join(outDir, 'package.json');
     const pkgRaw = await readFile(pkgPath, 'utf8');
     const pkg = JSON.parse(pkgRaw);
     pkg.dependencies = {

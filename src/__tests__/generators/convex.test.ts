@@ -25,8 +25,8 @@ const TEMPLATE_FILES = {
   [join(TEMPLATE_DIR, '_generated', 'api.d.ts.tpl')]: '// generated for {{projectName}}',
 };
 
-/** Pre-existing apps/web/package.json that convex generator reads and mutates. */
-const INITIAL_WEB_PKG = JSON.stringify({ name: 'test-web', dependencies: {} }, null, 2);
+/** Pre-existing root package.json that convex generator reads and mutates. */
+const INITIAL_ROOT_PKG = JSON.stringify({ name: 'test-web', dependencies: {} }, null, 2);
 
 describe('generateConvex', () => {
   beforeEach(() => {
@@ -36,7 +36,7 @@ describe('generateConvex', () => {
   it('resolves without throwing on happy path', async () => {
     vol.fromJSON({
       ...TEMPLATE_FILES,
-      [join(OUT_DIR, 'apps', 'web', 'package.json')]: INITIAL_WEB_PKG,
+      [join(OUT_DIR, 'package.json')]: INITIAL_ROOT_PKG,
     });
     const { generateConvex } = await import('../../cli/generators/convex.js');
     await expect(generateConvex('my-project', OUT_DIR)).resolves.toBeUndefined();
@@ -45,7 +45,7 @@ describe('generateConvex', () => {
   it('creates convex/ directory with template files', async () => {
     vol.fromJSON({
       ...TEMPLATE_FILES,
-      [join(OUT_DIR, 'apps', 'web', 'package.json')]: INITIAL_WEB_PKG,
+      [join(OUT_DIR, 'package.json')]: INITIAL_ROOT_PKG,
     });
     const { generateConvex } = await import('../../cli/generators/convex.js');
     await generateConvex('my-project', OUT_DIR);
@@ -58,7 +58,7 @@ describe('generateConvex', () => {
   it('creates apps/web/src/lib/backend.ts with Convex shim', async () => {
     vol.fromJSON({
       ...TEMPLATE_FILES,
-      [join(OUT_DIR, 'apps', 'web', 'package.json')]: INITIAL_WEB_PKG,
+      [join(OUT_DIR, 'package.json')]: INITIAL_ROOT_PKG,
     });
     const { generateConvex } = await import('../../cli/generators/convex.js');
     await generateConvex('my-project', OUT_DIR);
@@ -72,16 +72,16 @@ describe('generateConvex', () => {
     expect(content).toContain('useMutation');
   });
 
-  it('adds convex to apps/web/package.json dependencies', async () => {
+  it('adds convex to root package.json dependencies', async () => {
     vol.fromJSON({
       ...TEMPLATE_FILES,
-      [join(OUT_DIR, 'apps', 'web', 'package.json')]: INITIAL_WEB_PKG,
+      [join(OUT_DIR, 'package.json')]: INITIAL_ROOT_PKG,
     });
     const { generateConvex } = await import('../../cli/generators/convex.js');
     await generateConvex('my-project', OUT_DIR);
 
     const pkg = JSON.parse(
-      vol.readFileSync(join(OUT_DIR, 'apps', 'web', 'package.json'), 'utf8') as string,
+      vol.readFileSync(join(OUT_DIR, 'package.json'), 'utf8') as string,
     );
     expect(pkg.dependencies?.convex).toBe('latest');
   });
@@ -89,7 +89,7 @@ describe('generateConvex', () => {
   it('does NOT write supabase config files', async () => {
     vol.fromJSON({
       ...TEMPLATE_FILES,
-      [join(OUT_DIR, 'apps', 'web', 'package.json')]: INITIAL_WEB_PKG,
+      [join(OUT_DIR, 'package.json')]: INITIAL_ROOT_PKG,
     });
     const { generateConvex } = await import('../../cli/generators/convex.js');
     await generateConvex('my-project', OUT_DIR);
@@ -102,7 +102,7 @@ describe('generateConvex', () => {
   it('interpolates {{projectName}} in convex template files', async () => {
     vol.fromJSON({
       ...TEMPLATE_FILES,
-      [join(OUT_DIR, 'apps', 'web', 'package.json')]: INITIAL_WEB_PKG,
+      [join(OUT_DIR, 'package.json')]: INITIAL_ROOT_PKG,
     });
     const { generateConvex } = await import('../../cli/generators/convex.js');
     await generateConvex('my-project', OUT_DIR);
@@ -114,7 +114,7 @@ describe('generateConvex', () => {
 
   it('throws when template directory does not exist', async () => {
     // Only web package.json — no template dir in vol
-    vol.fromJSON({ [join(OUT_DIR, 'apps', 'web', 'package.json')]: INITIAL_WEB_PKG });
+    vol.fromJSON({ [join(OUT_DIR, 'package.json')]: INITIAL_ROOT_PKG });
     const { generateConvex } = await import('../../cli/generators/convex.js');
     await expect(generateConvex('my-project', OUT_DIR)).rejects.toThrow(
       'Convex backend template directory not found',

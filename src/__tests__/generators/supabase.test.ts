@@ -25,8 +25,8 @@ const TEMPLATE_FILES = {
   [join(TEMPLATE_DIR, 'migrations', '.gitkeep')]: '',
 };
 
-/** Pre-existing apps/web/package.json that supabase generator reads and mutates. */
-const INITIAL_WEB_PKG = JSON.stringify({ name: 'test-web', dependencies: {} }, null, 2);
+/** Pre-existing root package.json that supabase generator reads and mutates. */
+const INITIAL_ROOT_PKG = JSON.stringify({ name: 'test-web', dependencies: {} }, null, 2);
 
 describe('generateSupabase', () => {
   beforeEach(() => {
@@ -36,7 +36,7 @@ describe('generateSupabase', () => {
   it('resolves without throwing on happy path', async () => {
     vol.fromJSON({
       ...TEMPLATE_FILES,
-      [join(OUT_DIR, 'apps', 'web', 'package.json')]: INITIAL_WEB_PKG,
+      [join(OUT_DIR, 'package.json')]: INITIAL_ROOT_PKG,
     });
     const { generateSupabase } = await import('../../cli/generators/supabase.js');
     await expect(generateSupabase('my-project', OUT_DIR)).resolves.toBeUndefined();
@@ -45,7 +45,7 @@ describe('generateSupabase', () => {
   it('creates supabase/ directory with template files', async () => {
     vol.fromJSON({
       ...TEMPLATE_FILES,
-      [join(OUT_DIR, 'apps', 'web', 'package.json')]: INITIAL_WEB_PKG,
+      [join(OUT_DIR, 'package.json')]: INITIAL_ROOT_PKG,
     });
     const { generateSupabase } = await import('../../cli/generators/supabase.js');
     await generateSupabase('my-project', OUT_DIR);
@@ -57,7 +57,7 @@ describe('generateSupabase', () => {
   it('creates apps/web/src/lib/backend.ts with Supabase shim', async () => {
     vol.fromJSON({
       ...TEMPLATE_FILES,
-      [join(OUT_DIR, 'apps', 'web', 'package.json')]: INITIAL_WEB_PKG,
+      [join(OUT_DIR, 'package.json')]: INITIAL_ROOT_PKG,
     });
     const { generateSupabase } = await import('../../cli/generators/supabase.js');
     await generateSupabase('my-project', OUT_DIR);
@@ -70,16 +70,16 @@ describe('generateSupabase', () => {
     expect(content).toContain('createClient');
   });
 
-  it('adds @supabase/supabase-js to apps/web/package.json dependencies', async () => {
+  it('adds @supabase/supabase-js to root package.json dependencies', async () => {
     vol.fromJSON({
       ...TEMPLATE_FILES,
-      [join(OUT_DIR, 'apps', 'web', 'package.json')]: INITIAL_WEB_PKG,
+      [join(OUT_DIR, 'package.json')]: INITIAL_ROOT_PKG,
     });
     const { generateSupabase } = await import('../../cli/generators/supabase.js');
     await generateSupabase('my-project', OUT_DIR);
 
     const pkg = JSON.parse(
-      vol.readFileSync(join(OUT_DIR, 'apps', 'web', 'package.json'), 'utf8') as string,
+      vol.readFileSync(join(OUT_DIR, 'package.json'), 'utf8') as string,
     );
     expect(pkg.dependencies?.['@supabase/supabase-js']).toBe('latest');
   });
@@ -87,7 +87,7 @@ describe('generateSupabase', () => {
   it('does NOT write convex config files', async () => {
     vol.fromJSON({
       ...TEMPLATE_FILES,
-      [join(OUT_DIR, 'apps', 'web', 'package.json')]: INITIAL_WEB_PKG,
+      [join(OUT_DIR, 'package.json')]: INITIAL_ROOT_PKG,
     });
     const { generateSupabase } = await import('../../cli/generators/supabase.js');
     await generateSupabase('my-project', OUT_DIR);
@@ -100,7 +100,7 @@ describe('generateSupabase', () => {
   it('interpolates {{projectName}} in supabase template files', async () => {
     vol.fromJSON({
       ...TEMPLATE_FILES,
-      [join(OUT_DIR, 'apps', 'web', 'package.json')]: INITIAL_WEB_PKG,
+      [join(OUT_DIR, 'package.json')]: INITIAL_ROOT_PKG,
     });
     const { generateSupabase } = await import('../../cli/generators/supabase.js');
     await generateSupabase('my-project', OUT_DIR);
@@ -111,7 +111,7 @@ describe('generateSupabase', () => {
   });
 
   it('throws when template directory does not exist', async () => {
-    vol.fromJSON({ [join(OUT_DIR, 'apps', 'web', 'package.json')]: INITIAL_WEB_PKG });
+    vol.fromJSON({ [join(OUT_DIR, 'package.json')]: INITIAL_ROOT_PKG });
     const { generateSupabase } = await import('../../cli/generators/supabase.js');
     await expect(generateSupabase('my-project', OUT_DIR)).rejects.toThrow(
       'Supabase backend template directory not found',
