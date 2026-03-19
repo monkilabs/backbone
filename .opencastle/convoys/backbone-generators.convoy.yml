@@ -1,0 +1,442 @@
+# .opencastle/convoys/generators.convoy.yml
+name: Generators
+version: 1
+concurrency: 3
+on_failure: stop
+branch: feat/backbone-cli
+defaults:
+  timeout: 30m
+  max_retries: 1
+  review: fast
+  inject_lessons: true
+  track_discovered_issues: true
+  avoid_weak_agents: true
+  circuit_breaker:
+    threshold: 2
+    cooldown_ms: 300000
+  detect_drift: true
+  built_in_gates:
+    secret_scan: true
+    blast_radius: true
+    regression_test: auto
+  max_concurrent_reviews: 3
+guard:
+  enabled: true
+tasks:
+  - id: gen-nx-workspace
+    agent: developer
+    description: Generator — Nx workspace
+    timeout: 30m
+    files:
+      - src/cli/generators/nx.ts
+    max_retries: 2
+    review: fast
+    prompt: >-
+      Implement `src/cli/generators/nx.ts` for the BACKBONE CLI project.
+
+
+      ## Context
+
+      Phase 1 (foundation-and-templates) has already created all template files under `src/cli/templates/`. This
+      generator reads those nx-level templates and writes them into the new project directory.
+
+
+      ## What to implement
+
+      Export an async function:
+
+      ```ts
+
+      export async function generateNxWorkspace(projectName: string, outDir: string): Promise<void>
+
+      ```
+
+
+      This function must:
+
+      1. Create the output directory at `outDir` (throw if it already exists).
+
+      2. Copy and interpolate all nx-level template files from `src/cli/templates/nx/` into `outDir/`. Interpolation
+      replaces `{{projectName}}` with the provided `projectName` value in file contents.
+
+      3. Files that must be written at the workspace root: `nx.json`, `package.json`, `tsconfig.base.json`,
+      `.gitignore`, `README.md`, and the `apps/`, `packages/`, `templates/`, `docs/` directory stubs.
+
+      4. `tsconfig.base.json` must contain `"strict": true` and `"moduleResolution": "bundler"`.
+
+      5. `package.json` at the workspace root must include `resend@^4.0.0` as a dependency and use the
+      `@monkilab/{{projectName}}` scope.
+
+      6. Use only Node.js built-ins (`fs/promises`, `path`, `url`) — no third-party deps.
+
+
+      ## Constraints
+
+      - TypeScript ESM (`"type": "module"` in the BACKBONE CLI's own `package.json`).
+
+      - Strict TypeScript — zero type errors.
+
+      - Use recursive directory copy with text interpolation; do not shell out.
+
+
+      ## Acceptance criteria
+
+      - `generateNxWorkspace('my-app', '/tmp/my-app')` creates `/tmp/my-app/` with `nx.json`, root `package.json`,
+      `tsconfig.base.json`, `.gitignore`, and empty `apps/`, `packages/`, `templates/`, `docs/` stubs.
+
+      - All occurrences of `{{projectName}}` in written files are replaced with `my-app`.
+
+      - Running `npx tsc --noEmit` on the BACKBONE CLI passes with zero errors.
+  - id: gen-nextjs
+    agent: developer
+    description: Generator — Next.js app
+    timeout: 30m
+    files:
+      - src/cli/generators/nextjs.ts
+    depends_on:
+      - gen-nx-workspace
+    max_retries: 2
+    review: fast
+    prompt: >-
+      Implement `src/cli/generators/nextjs.ts` for the BACKBONE CLI project.
+
+
+      ## Context
+
+      Phase 1 templates live under `src/cli/templates/apps/web/`. The Nx workspace has already been created by
+      `gen-nx-workspace`. This generator copies the Next.js app template into the output project.
+
+
+      ## What to implement
+
+      Export an async function:
+
+      ```ts
+
+      export async function generateNextjsApp(projectName: string, outDir: string): Promise<void>
+
+      ```
+
+
+      This function must:
+
+      1. Recursively copy `src/cli/templates/apps/web/` into `outDir/apps/web/`.
+
+      2. Replace all `{{projectName}}` tokens in file contents with `projectName`.
+
+      3. Replace all `{{scope}}` tokens with `@monkilab`.
+
+      4. The generated `apps/web/package.json` must declare `next@^15.0.0`, `tailwindcss@^4.0.0`, `jest` with `ts-jest`,
+      and `@playwright/test`.
+
+      5. No styling beyond Tailwind's base reset — do not add any color values, design tokens, or layout CSS.
+
+      6. Use only Node.js built-ins.
+
+
+      ## Constraints
+
+      - TypeScript ESM, strict mode, zero type errors.
+
+      - Do not shell out to external processes.
+
+
+      ## Acceptance criteria
+
+      - `outDir/apps/web/` is populated with all files from the template.
+
+      - All `{{projectName}}` and `{{scope}}` tokens are replaced.
+
+      - `apps/web/package.json` contains correct dependency versions.
+
+      - `npx tsc --noEmit` passes on the BACKBONE CLI.
+  - id: gen-ionic
+    agent: developer
+    description: Generator — Ionic/Capacitor app
+    timeout: 30m
+    files:
+      - src/cli/generators/ionic.ts
+    depends_on:
+      - gen-nx-workspace
+    max_retries: 2
+    review: fast
+    prompt: >-
+      Implement `src/cli/generators/ionic.ts` for the BACKBONE CLI project.
+
+
+      ## Context
+
+      Phase 1 templates live under `src/cli/templates/apps/mobile/`. The Nx workspace has been created by
+      `gen-nx-workspace`. This generator copies the Ionic+Capacitor mobile template into the output project.
+
+
+      ## What to implement
+
+      Export an async function:
+
+      ```ts
+
+      export async function generateIonicApp(projectName: string, outDir: string): Promise<void>
+
+      ```
+
+
+      This function must:
+
+      1. Recursively copy `src/cli/templates/apps/mobile/` into `outDir/apps/mobile/`.
+
+      2. Replace `{{projectName}}` with `projectName` and `{{scope}}` with `@monkilab` in all file contents.
+
+      3. The generated `apps/mobile/capacitor.config.ts` (or `.json`) must set `appId` to `com.monkilab.{{projectName}}`
+      (resolved).
+
+      4. `apps/mobile/package.json` must declare `@ionic/react@^8.0.0`, `@capacitor/core@^7.0.0`,
+      `@nxext/ionic-react@^20.0.0`, and `tailwindcss@^4.0.0`.
+
+      5. No styling beyond Tailwind's base reset.
+
+      6. Use only Node.js built-ins.
+
+
+      ## Constraints
+
+      - TypeScript ESM, strict mode, zero type errors.
+
+      - Do not shell out to external processes.
+
+
+      ## Acceptance criteria
+
+      - `outDir/apps/mobile/` is populated with all template files.
+
+      - `capacitor.config` has the correct `appId` with `projectName` substituted.
+
+      - All tokens replaced, correct dependency versions present.
+
+      - `npx tsc --noEmit` passes on the BACKBONE CLI.
+  - id: gen-libraries
+    agent: developer
+    description: Generator — UI and LLM libraries
+    timeout: 30m
+    files:
+      - src/cli/generators/ui-lib.ts
+      - src/cli/generators/llm-lib.ts
+    depends_on:
+      - gen-nx-workspace
+    max_retries: 2
+    review: fast
+    prompt: >-
+      Implement `src/cli/generators/ui-lib.ts` and `src/cli/generators/llm-lib.ts` for the BACKBONE CLI project.
+
+
+      ## Context
+
+      Phase 1 templates live under `src/cli/templates/packages/ui/` and `src/cli/templates/packages/llm/`. The Nx
+      workspace has been created by `gen-nx-workspace`.
+
+
+      ## What to implement
+
+
+      ### ui-lib.ts
+
+      Export:
+
+      ```ts
+
+      export async function generateUiLib(projectName: string, outDir: string): Promise<void>
+
+      ```
+
+      - Recursively copy `src/cli/templates/packages/ui/` into `outDir/packages/ui/`.
+
+      - Replace `{{projectName}}` and `{{scope}}` (`@monkilab`) tokens in file contents.
+
+      - `packages/ui/package.json` must declare `tailwindcss@^4.0.0` and set the package name to
+      `@monkilab/{{projectName}}-ui`.
+
+
+      ### llm-lib.ts
+
+      Export:
+
+      ```ts
+
+      export async function generateLlmLib(projectName: string, outDir: string): Promise<void>
+
+      ```
+
+      - Recursively copy `src/cli/templates/packages/llm/` into `outDir/packages/llm/`.
+
+      - Replace `{{projectName}}` and `{{scope}}` tokens.
+
+      - `packages/llm/package.json` must set the package name to `@monkilab/{{projectName}}-llm`.
+
+
+      ## Constraints
+
+      - TypeScript ESM, strict mode, zero type errors.
+
+      - Use only Node.js built-ins.
+
+
+      ## Acceptance criteria
+
+      - Both output directories are populated from templates with tokens resolved.
+
+      - Correct scoped package names in each `package.json`.
+
+      - `npx tsc --noEmit` passes on the BACKBONE CLI.
+  - id: gen-backend
+    agent: developer
+    description: Generator — Convex/Supabase backend
+    timeout: 30m
+    files:
+      - src/cli/generators/convex.ts
+      - src/cli/generators/supabase.ts
+    depends_on:
+      - gen-nextjs
+    max_retries: 2
+    review: fast
+    prompt: >-
+      Implement `src/cli/generators/convex.ts` and `src/cli/generators/supabase.ts` for the BACKBONE CLI project.
+
+
+      ## Context
+
+      Phase 1 templates live under `src/cli/templates/backend/convex/` and `src/cli/templates/backend/supabase/`. The
+      Next.js app has been created by `gen-nextjs`. These generators write the selected backend's files and inject a
+      backend client shim into `apps/web/src/lib/backend.ts`.
+
+
+      ## What to implement
+
+
+      ### convex.ts
+
+      Export:
+
+      ```ts
+
+      export async function generateConvex(projectName: string, outDir: string): Promise<void>
+
+      ```
+
+      - Copy `src/cli/templates/backend/convex/` into `outDir/convex/`.
+
+      - Replace `{{projectName}}` tokens.
+
+      - Write `outDir/apps/web/src/lib/backend.ts` with a Convex client shim:
+        ```ts
+        // Auto-generated — do not edit
+        export { ConvexProvider, useConvex, useQuery, useMutation } from 'convex/react';
+        ```
+      - Add `convex` to `outDir/apps/web/package.json` dependencies. Do NOT add any Supabase packages.
+
+
+      ### supabase.ts
+
+      Export:
+
+      ```ts
+
+      export async function generateSupabase(projectName: string, outDir: string): Promise<void>
+
+      ```
+
+      - Copy `src/cli/templates/backend/supabase/` into `outDir/supabase/`.
+
+      - Replace `{{projectName}}` tokens.
+
+      - Write `outDir/apps/web/src/lib/backend.ts` with a Supabase client shim:
+        ```ts
+        // Auto-generated — do not edit
+        export { createClient } from '@supabase/supabase-js';
+        ```
+      - Add `@supabase/supabase-js` to `outDir/apps/web/package.json` dependencies. Do NOT add any Convex packages.
+
+
+      ## Constraints
+
+      - Exactly one backend must be written — the two generators are mutually exclusive; the CLI orchestrator calls only
+      one.
+
+      - TypeScript ESM, strict mode, zero type errors.
+
+      - Use only Node.js built-ins (read/write `package.json` with `JSON.parse`/`JSON.stringify`).
+
+
+      ## Acceptance criteria
+
+      - `generateConvex` creates `outDir/convex/` and writes the Convex shim to `apps/web/src/lib/backend.ts`; no
+      Supabase files or deps present.
+
+      - `generateSupabase` creates `outDir/supabase/` and writes the Supabase shim; no Convex files or deps present.
+
+      - All `{{projectName}}` tokens replaced.
+
+      - `npx tsc --noEmit` passes on the BACKBONE CLI.
+  - id: gen-deployment
+    agent: developer
+    description: Generator — GitHub Actions deployment workflow
+    timeout: 20m
+    files:
+      - src/cli/generators/github-actions.ts
+    depends_on:
+      - gen-nx-workspace
+    max_retries: 1
+    review: auto
+    prompt: >-
+      Implement `src/cli/generators/github-actions.ts` for the BACKBONE CLI project.
+
+
+      ## Context
+
+      Phase 1 has created the GitHub Actions workflow template at `src/cli/templates/.github/workflows/deploy.yml`. The
+      Nx workspace has been created by `gen-nx-workspace`.
+
+
+      ## What to implement
+
+      Export:
+
+      ```ts
+
+      export async function generateGithubActions(projectName: string, outDir: string): Promise<void>
+
+      ```
+
+
+      This function must:
+
+      1. Read `src/cli/templates/.github/workflows/deploy.yml`.
+
+      2. Replace `{{projectName}}` with `projectName` in the file content (used in the workflow's job name: `Deploy
+      {{projectName}} to Coolify`).
+
+      3. Write the result to `outDir/.github/workflows/deploy.yml`, creating parent directories as needed.
+
+      4. The workflow must trigger on `push` to `main`, use `actions/checkout@v4` and `actions/setup-node@v4`, and call
+      a Coolify webhook via `curl` using a secret `COOLIFY_WEBHOOK_URL`.
+
+
+      ## Constraints
+
+      - TypeScript ESM, strict mode, zero type errors.
+
+      - Use only Node.js built-ins.
+
+
+      ## Acceptance criteria
+
+      - `outDir/.github/workflows/deploy.yml` exists after the call.
+
+      - `{{projectName}}` token is replaced in the workflow job name.
+
+      - Workflow triggers on push to `main`.
+
+      - `npx tsc --noEmit` passes on the BACKBONE CLI.
+gates:
+  - npx tsc --noEmit
+  - npx vitest run
+gate_retries: 1

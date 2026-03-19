@@ -1,0 +1,59 @@
+import { mkdir, readdir, readFile, writeFile, stat } from 'node:fs/promises';
+import { join, dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
+const TEMPLATE_DIR = join(dirname(fileURLToPath(import.meta.url)), '..', 'templates', 'apps', 'web');
+const SCOPE = '@monkilab';
+/**
+ * Replaces `{{projectName}}` and `{{scope}}` placeholders in a string.
+ */
+function interpolate(content, projectName) {
+    return content
+        .replaceAll('{{projectName}}', projectName)
+        .replaceAll('{{scope}}', SCOPE);
+}
+/**
+ * Recursively copies a directory tree into `dest`, interpolating tokens in all
+ * text file contents. `.tpl` suffixes are stripped from destination filenames
+ * so that template TypeScript/TSX files are not compiled by the root tsconfig.
+ */
+async function copyInterpolated(src, dest, projectName) {
+    await mkdir(dest, { recursive: true });
+    const entries = await readdir(src, { withFileTypes: true });
+    for (const entry of entries) {
+        const srcPath = join(src, entry.name);
+        const destPath = join(dest, entry.name);
+        if (entry.isDirectory()) {
+            await copyInterpolated(srcPath, destPath, projectName);
+        }
+        else {
+            const resolvedDest = destPath.endsWith('.tpl')
+                ? destPath.slice(0, -4)
+                : destPath;
+            const raw = await readFile(srcPath, 'utf8');
+            await writeFile(resolvedDest, interpolate(raw, projectName), 'utf8');
+        }
+    }
+}
+/**
+ * Generates a Next.js 15 web app at `outDir/apps/web/` by copying
+ * `src/cli/templates/apps/web/` and interpolating tokens.
+ *
+ * Token substitutions applied to all file contents:
+ *   - `{{projectName}}` → `projectName`
+ *   - `{{scope}}`       → `@monkilab`
+ *
+ * The generated `apps/web/package.json` declares:
+ *   - `next@^15.0.0`, `tailwindcss@^4.0.0`, `jest` with `ts-jest`, `@playwright/test`
+ *
+ * Styling uses Tailwind's base reset only — no color values, design tokens,
+ * or layout CSS are added.
+ */
+export async function generateNextjsApp(projectName, outDir) {
+    const templateStat = await stat(TEMPLATE_DIR).catch(() => null);
+    if (!templateStat?.isDirectory()) {
+        throw new Error(`Next.js web template directory not found: ${TEMPLATE_DIR}`);
+    }
+    const destDir = join(outDir, 'apps', 'web');
+    await copyInterpolated(TEMPLATE_DIR, destDir, projectName);
+}
+//# sourceMappingURL=nextjs.js.map

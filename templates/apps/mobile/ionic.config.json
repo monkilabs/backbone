@@ -1,0 +1,5 @@
+{
+  "name": "{{PROJECT_NAME}}",
+  "integrations": { "capacitor": {} },
+  "type": "react"
+}

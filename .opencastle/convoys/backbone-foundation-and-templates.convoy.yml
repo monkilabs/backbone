@@ -1,0 +1,1076 @@
+# .opencastle/convoys/foundation-and-templates.convoy.yml
+name: Foundation and Templates
+version: 1
+concurrency: 3
+on_failure: stop
+branch: feat/backbone-scaffold
+defaults:
+  timeout: 30m
+  max_retries: 1
+  review: fast
+  inject_lessons: true
+  track_discovered_issues: true
+  avoid_weak_agents: true
+  circuit_breaker:
+    threshold: 2
+    cooldown_ms: 300000
+  detect_drift: true
+  built_in_gates:
+    secret_scan: true
+    blast_radius: true
+    regression_test: auto
+  max_concurrent_reviews: 3
+guard:
+  enabled: true
+tasks:
+  - id: cli-package-skeleton
+    agent: developer
+    description: CLI package skeleton
+    timeout: 30m
+    files:
+      - package.json
+      - tsconfig.json
+      - bin/cli.mjs
+      - src/index.ts
+      - src/cli/types.ts
+      - .gitignore
+      - vitest.config.ts
+    max_retries: 2
+    review: fast
+    prompt: >-
+      Create the BACKBONE CLI package skeleton in the current directory. This is an npx-invocable scaffolding CLI (`npx
+      @monkilab/backbone`) that generates Nx monorepos.
+
+
+      ## Files to create
+
+
+      ### package.json
+
+      ```json
+
+      {
+        "name": "@monkilab/backbone",
+        "version": "0.1.0",
+        "description": "Scaffold a production-ready Nx monorepo for MonkiLabs projects",
+        "type": "module",
+        "bin": { "backbone": "bin/cli.mjs" },
+        "exports": { ".": "./dist/index.js" },
+        "scripts": {
+          "build": "tsc",
+          "dev": "tsc --watch",
+          "test": "vitest run",
+          "test:watch": "vitest"
+        },
+        "dependencies": { "@clack/prompts": "^0.9.0" },
+        "devDependencies": {
+          "typescript": "^5.0.0",
+          "vitest": "^4.0.0",
+          "@types/node": "^22.0.0"
+        },
+        "engines": { "node": ">=22.5.0" }
+      }
+
+      ```
+
+
+      ### tsconfig.json
+
+      Strict ESM TypeScript config:
+
+      - `"target": "ES2022"`, `"module": "NodeNext"`, `"moduleResolution": "NodeNext"`
+
+      - `"strict": true`, `"outDir": "dist"`, `"rootDir": "src"`
+
+      - Include `["src/**/*"]`, exclude `["node_modules", "dist", "templates"]`
+
+
+      ### bin/cli.mjs
+
+      Minimal ESM shebang entry point that just does:
+
+      ```js
+
+      #!/usr/bin/env node
+
+      import '../dist/index.js';
+
+      ```
+
+
+      ### src/index.ts
+
+      Minimal ESM entry point that wires up `@clack/prompts` and the `ScaffoldOptions` flow:
+
+      ```ts
+
+      import * as p from '@clack/prompts';
+
+      import type { BackendChoice, ScaffoldOptions } from './cli/types.js';
+
+
+      async function main(): Promise<void> {
+        p.intro('backbone — Nx monorepo scaffolder');
+
+        const projectName = await p.text({
+          message: 'Project name',
+          placeholder: 'my-project',
+          validate: (v) => (v.trim().length === 0 ? 'Project name is required' : undefined),
+        });
+
+        if (p.isCancel(projectName)) {
+          p.cancel('Cancelled.');
+          process.exit(0);
+        }
+
+        const backend = await p.select<{ value: BackendChoice; label: string }[], BackendChoice>({
+          message: 'Backend',
+          options: [
+            { value: 'convex', label: 'Convex' },
+            { value: 'supabase', label: 'Supabase' },
+          ],
+        });
+
+        if (p.isCancel(backend)) {
+          p.cancel('Cancelled.');
+          process.exit(0);
+        }
+
+        const outputDir = await p.text({
+          message: 'Output directory',
+          placeholder: `./${projectName}`,
+          defaultValue: `./${projectName}`,
+        });
+
+        if (p.isCancel(outputDir)) {
+          p.cancel('Cancelled.');
+          process.exit(0);
+        }
+
+        const options: ScaffoldOptions = {
+          projectName: projectName as string,
+          backend: backend as BackendChoice,
+          outputDir: outputDir as string,
+        };
+
+        p.log.info(`Scaffolding ${options.projectName} with ${options.backend} backend into ${options.outputDir}`);
+
+        // TODO: invoke scaffold runner with options
+
+        p.outro('Done! Your Nx monorepo is ready.');
+      }
+
+
+      main().catch((err) => {
+        console.error(err);
+        process.exit(1);
+      });
+
+      ```
+
+
+      ### src/cli/types.ts
+
+      Export the following TypeScript types used across the CLI:
+
+      ```ts
+
+      export type BackendChoice = 'convex' | 'supabase';
+
+
+      export interface ScaffoldOptions {
+        projectName: string;
+        backend: BackendChoice;
+        outputDir: string;
+      }
+
+
+      export interface TemplateFile {
+        src: string;  // path relative to templates/
+        dest: string; // path relative to project root
+      }
+
+      ```
+
+
+      ### .gitignore
+
+      Standard Node.js gitignore: `node_modules/`, `dist/`, `*.log`, `.env`, `.DS_Store`
+
+
+      ### vitest.config.ts
+
+      ```ts
+
+      import { defineConfig } from 'vitest/config';
+
+      export default defineConfig({
+        test: { globals: true, environment: 'node', include: ['src/**/*.test.ts'] }
+      });
+
+      ```
+
+
+      ## Acceptance criteria
+
+      - `package.json` has `"type": "module"`, `bin` entry pointing to `bin/cli.mjs`, and `engines.node >= 22.5.0`
+
+      - `tsconfig.json` has `"strict": true` and `"moduleResolution": "NodeNext"`
+
+      - `src/index.ts` exists and is the CLI entry point compiled to `dist/index.js`
+
+      - `src/cli/types.ts` compiles with zero TypeScript errors
+
+      - All files listed above exist with correct content
+  - id: templates-nx-workspace
+    agent: developer
+    description: Templates — Nx workspace files
+    timeout: 30m
+    files:
+      - templates/nx/nx.json
+      - templates/nx/package.json
+      - templates/nx/tsconfig.base.json
+      - templates/nx/.prettierrc
+      - templates/nx/.gitignore
+      - templates/nx/.env.example
+      - templates/nx/playwright.config.ts
+      - templates/nx/jest.preset.js
+    max_retries: 2
+    review: fast
+    prompt: >-
+      Create the Nx workspace template files under `templates/nx/`. These are static files copied verbatim (after token
+      substitution of `{{PROJECT_NAME}}`) into new scaffolded projects.
+
+
+      ## Files to create
+
+
+      ### templates/nx/nx.json
+
+      Nx ^20.0.0 workspace config:
+
+      - `defaultBase: "main"`
+
+      - `targetDefaults` with `build`, `test`, `lint` targets (each with `cache: true`)
+
+      - `generators` with `@nx/js:library` defaults: `bundler: "tsc"`, `unitTestRunner: "jest"`
+
+      - `workspaceLayout`: `appsDir: "apps"`, `libsDir: "packages"`
+
+
+      ### templates/nx/package.json
+
+      Root monorepo package.json with token `{{PROJECT_NAME}}`:
+
+      - `"name": "{{PROJECT_NAME}}"`, `"private": true`, `"type": "module"`
+
+      - `devDependencies`: `"nx": "^20.0.0"`, `"typescript": "^5.0.0"`, `"prettier": "^3.0.0"`, `"@nx/next": "^20.0.0"`,
+      `"@nx/react": "^20.0.0"`, `"@nx/js": "^20.0.0"`, `"@nx/playwright": "^20.0.0"`, `"@nxext/ionic-react": "^20.0.0"`,
+      `"jest": "^29.0.0"`, `"ts-jest": "^29.0.0"`, `"@types/jest": "^29.0.0"`, `"playwright": "^1.0.0"`
+
+      - `dependencies`: `"next": "^15.0.0"`, `"react": "^19.0.0"`, `"react-dom": "^19.0.0"`, `"@ionic/react": "^8.0.0"`,
+      `"@capacitor/core": "^7.0.0"`, `"tailwindcss": "^4.0.0"`, `"resend": "^4.0.0"`
+
+      - `scripts`: `"build": "nx run-many --target=build --all"`, `"test": "nx run-many --target=test --all"`, `"lint":
+      "nx run-many --target=lint --all"`
+
+
+      ### templates/nx/tsconfig.base.json
+
+      ```json
+
+      {
+        "compileOnSave": false,
+        "compilerOptions": {
+          "rootDir": ".",
+          "sourceMap": true,
+          "declaration": false,
+          "moduleResolution": "bundler",
+          "strict": true,
+          "noUnusedLocals": true,
+          "noUnusedParameters": true,
+          "esModuleInterop": true,
+          "skipLibCheck": true,
+          "target": "ES2022",
+          "module": "ESNext",
+          "lib": ["ES2022", "dom"],
+          "baseUrl": ".",
+          "paths": {}
+        },
+        "exclude": ["node_modules", "tmp"]
+      }
+
+      ```
+
+
+      ### templates/nx/.prettierrc
+
+      ```json
+
+      { "singleQuote": true, "trailingComma": "all", "semi": true, "printWidth": 100 }
+
+      ```
+
+
+      ### templates/nx/.gitignore
+
+      Standard Nx monorepo gitignore: `node_modules/`, `dist/`, `.nx/cache`, `.next/`, `out/`, `*.log`, `.env`,
+      `.env.local`, `.DS_Store`, `ios/`, `android/`
+
+
+      ### templates/nx/.env.example
+
+      ```
+
+      # Copy to .env.local and fill in values
+
+      # Backend (one of: convex, supabase)
+
+      NEXT_PUBLIC_BACKEND=
+
+
+      # Resend
+
+      RESEND_API_KEY=
+
+
+      # Coolify
+
+      COOLIFY_WEBHOOK_URL=
+
+      ```
+
+
+      ### templates/nx/playwright.config.ts
+
+      Playwright config for the Nx monorepo E2E tests:
+
+      - `testDir: './e2e'`
+
+      - `use: { baseURL: 'http://localhost:3000' }`
+
+      - `webServer: { command: 'nx serve web', port: 3000, reuseExistingServer: !process.env.CI }`
+
+
+      ### templates/nx/jest.preset.js
+
+      Standard Nx Jest preset shim:
+
+      ```js
+
+      const nxPreset = require('@nx/jest/preset').default;
+
+      module.exports = { ...nxPreset };
+
+      ```
+
+
+      ## Acceptance criteria
+
+      - All 8 files exist under `templates/nx/`
+
+      - `tsconfig.base.json` has `"strict": true` and `"moduleResolution": "bundler"`
+
+      - `package.json` contains `resend ^4.0.0`, `nx ^20.0.0`, `next ^15.0.0`, `@ionic/react ^8.0.0`, `@capacitor/core
+      ^7.0.0`, `tailwindcss ^4.0.0`
+
+      - `{{PROJECT_NAME}}` token appears in `templates/nx/package.json` name field
+
+      - `jest.preset.js` exports the `@nx/jest/preset` defaults
+  - id: templates-nextjs-app
+    agent: developer
+    description: Templates — Next.js app
+    timeout: 30m
+    files:
+      - templates/apps/web/project.json
+      - templates/apps/web/next.config.ts
+      - templates/apps/web/tailwind.config.js
+      - templates/apps/web/postcss.config.js
+      - templates/apps/web/jest.config.ts
+      - templates/apps/web/tsconfig.json
+      - templates/apps/web/src/app/layout.tsx
+      - templates/apps/web/src/app/page.tsx
+      - templates/apps/web/src/app/globals.css
+    max_retries: 2
+    review: fast
+    prompt: >-
+      Create the Next.js web app template files under `templates/apps/web/`. These are static template files copied into
+      `apps/web/` in newly scaffolded projects. The app must contain zero styling beyond Tailwind's base reset — no
+      design tokens, no color values, no layout CSS.
+
+
+      ## Files to create
+
+
+      ### templates/apps/web/project.json
+
+      Nx project config for the Next.js app:
+
+      ```json
+
+      {
+        "name": "web",
+        "$schema": "../../node_modules/nx/schemas/project-schema.json",
+        "sourceRoot": "apps/web/src",
+        "projectType": "application",
+        "targets": {
+          "build": { "executor": "@nx/next:build", "options": { "outputPath": "dist/apps/web" } },
+          "serve": { "executor": "@nx/next:server", "options": { "buildTarget": "web:build", "dev": true } },
+          "test": { "executor": "@nx/jest:jest", "options": { "jestConfig": "apps/web/jest.config.ts" } },
+          "lint": { "executor": "@nx/eslint:lint", "options": { "lintFilePatterns": ["apps/web/**/*.{ts,tsx}"] } }
+        }
+      }
+
+      ```
+
+
+      ### templates/apps/web/next.config.ts
+
+      ```ts
+
+      import type { NextConfig } from 'next';
+
+      const nextConfig: NextConfig = {};
+
+      export default nextConfig;
+
+      ```
+
+
+      ### templates/apps/web/tailwind.config.js
+
+      Tailwind v4 config — content paths only, no theme customisation:
+
+      ```js
+
+      /** @type {import('tailwindcss').Config} */
+
+      export default {
+        content: ['./src/**/*.{ts,tsx}'],
+        theme: {},
+        plugins: [],
+      };
+
+      ```
+
+
+      ### templates/apps/web/postcss.config.js
+
+      ```js
+
+      export default { plugins: { '@tailwindcss/postcss': {} } };
+
+      ```
+
+
+      ### templates/apps/web/jest.config.ts
+
+      ```ts
+
+      export default {
+        displayName: 'web',
+        preset: '../../jest.preset.js',
+        transform: { '^.+\\.[tj]sx?$': ['ts-jest', { tsconfig: '<rootDir>/tsconfig.json' }] },
+        moduleFileExtensions: ['ts', 'tsx', 'js', 'jsx'],
+        coverageDirectory: '../../coverage/apps/web',
+      };
+
+      ```
+
+
+      ### templates/apps/web/tsconfig.json
+
+      ```json
+
+      {
+        "extends": "../../tsconfig.base.json",
+        "compilerOptions": { "jsx": "preserve", "lib": ["ES2022", "dom"], "module": "ESNext" },
+        "include": ["src/**/*", "next.config.ts"],
+        "exclude": ["node_modules", "jest.config.ts"]
+      }
+
+      ```
+
+
+      ### templates/apps/web/src/app/layout.tsx
+
+      ```tsx
+
+      import './globals.css';
+
+      import type { ReactNode } from 'react';
+
+      export const metadata = { title: '{{PROJECT_NAME}}', description: '{{PROJECT_NAME}} web app' };
+
+      export default function RootLayout({ children }: { children: ReactNode }) {
+        return (
+          <html lang="en">
+            <body>{children}</body>
+          </html>
+        );
+      }
+
+      ```
+
+
+      ### templates/apps/web/src/app/page.tsx
+
+      ```tsx
+
+      export default function HomePage() {
+        return <main><h1>{{PROJECT_NAME}}</h1></main>;
+      }
+
+      ```
+
+
+      ### templates/apps/web/src/app/globals.css
+
+      Exactly one line — Tailwind v4 single import, nothing else:
+
+      ```css
+
+      @import "tailwindcss";
+
+      ```
+
+
+      ## Acceptance criteria
+
+      - All 9 files exist under `templates/apps/web/`
+
+      - `globals.css` contains exactly 1 line (`@import "tailwindcss"`) and no other CSS
+
+      - No colour values, spacing values, or design tokens appear in any file
+
+      - `{{PROJECT_NAME}}` token appears in `layout.tsx` metadata and `page.tsx`
+
+      - `tsconfig.json` extends `../../tsconfig.base.json`
+  - id: templates-ionic-app
+    agent: developer
+    description: Templates — Ionic mobile app
+    timeout: 30m
+    files:
+      - templates/apps/mobile/project.json
+      - templates/apps/mobile/capacitor.config.ts
+      - templates/apps/mobile/ionic.config.json
+      - templates/apps/mobile/tailwind.config.js
+      - templates/apps/mobile/jest.config.ts
+      - templates/apps/mobile/tsconfig.json
+      - templates/apps/mobile/src/app/layout.tsx
+      - templates/apps/mobile/src/app/page.tsx
+      - templates/apps/mobile/src/app/globals.css
+    max_retries: 2
+    review: fast
+    prompt: >-
+      Create the Ionic+Capacitor mobile app template files under `templates/apps/mobile/`. These are static template
+      files copied into `apps/mobile/` in newly scaffolded projects. Uses `@nxext/ionic-react` ^20.0.0 for Nx
+      integration. The app must contain zero styling beyond Tailwind's base reset.
+
+
+      ## Files to create
+
+
+      ### templates/apps/mobile/project.json
+
+      Nx project config using `@nxext/ionic-react` executor:
+
+      ```json
+
+      {
+        "name": "mobile",
+        "$schema": "../../node_modules/nx/schemas/project-schema.json",
+        "sourceRoot": "apps/mobile/src",
+        "projectType": "application",
+        "targets": {
+          "build": { "executor": "@nxext/ionic-react:build", "options": { "outputPath": "dist/apps/mobile" } },
+          "serve": { "executor": "@nxext/ionic-react:serve", "options": {} },
+          "cap-sync": { "executor": "@nxext/ionic-react:cap-sync", "options": {} },
+          "test": { "executor": "@nx/jest:jest", "options": { "jestConfig": "apps/mobile/jest.config.ts" } },
+          "lint": { "executor": "@nx/eslint:lint", "options": { "lintFilePatterns": ["apps/mobile/**/*.{ts,tsx}"] } }
+        }
+      }
+
+      ```
+
+
+      ### templates/apps/mobile/capacitor.config.ts
+
+      ```ts
+
+      import type { CapacitorConfig } from '@capacitor/cli';
+
+      const config: CapacitorConfig = {
+        appId: 'com.monkilabs.{{PROJECT_NAME}}',
+        appName: '{{PROJECT_NAME}}',
+        webDir: 'dist/apps/mobile',
+      };
+
+      export default config;
+
+      ```
+
+
+      ### templates/apps/mobile/ionic.config.json
+
+      ```json
+
+      {
+        "name": "{{PROJECT_NAME}}",
+        "integrations": { "capacitor": {} },
+        "type": "react"
+      }
+
+      ```
+
+
+      ### templates/apps/mobile/tailwind.config.js
+
+      Tailwind v4 config — content paths only, no theme customisation:
+
+      ```js
+
+      /** @type {import('tailwindcss').Config} */
+
+      export default {
+        content: ['./src/**/*.{ts,tsx}'],
+        theme: {},
+        plugins: [],
+      };
+
+      ```
+
+
+      ### templates/apps/mobile/jest.config.ts
+
+      ```ts
+
+      export default {
+        displayName: 'mobile',
+        preset: '../../jest.preset.js',
+        transform: { '^.+\\.[tj]sx?$': ['ts-jest', { tsconfig: '<rootDir>/tsconfig.json' }] },
+        moduleFileExtensions: ['ts', 'tsx', 'js', 'jsx'],
+        coverageDirectory: '../../coverage/apps/mobile',
+      };
+
+      ```
+
+
+      ### templates/apps/mobile/tsconfig.json
+
+      ```json
+
+      {
+        "extends": "../../tsconfig.base.json",
+        "compilerOptions": { "jsx": "react-jsx", "lib": ["ES2022", "dom"], "module": "ESNext" },
+        "include": ["src/**/*", "capacitor.config.ts"],
+        "exclude": ["node_modules", "jest.config.ts"]
+      }
+
+      ```
+
+
+      ### templates/apps/mobile/src/app/layout.tsx
+
+      ```tsx
+
+      import './globals.css';
+
+      import type { ReactNode } from 'react';
+
+      import { IonApp, setupIonicReact } from '@ionic/react';
+
+      setupIonicReact();
+
+      export default function RootLayout({ children }: { children: ReactNode }) {
+        return <IonApp>{children}</IonApp>;
+      }
+
+      ```
+
+
+      ### templates/apps/mobile/src/app/page.tsx
+
+      ```tsx
+
+      import { IonContent, IonPage } from '@ionic/react';
+
+      export default function HomePage() {
+        return (
+          <IonPage>
+            <IonContent><h1>{{PROJECT_NAME}}</h1></IonContent>
+          </IonPage>
+        );
+      }
+
+      ```
+
+
+      ### templates/apps/mobile/src/app/globals.css
+
+      Exactly one line — Tailwind v4 single import, nothing else:
+
+      ```css
+
+      @import "tailwindcss";
+
+      ```
+
+
+      ## Acceptance criteria
+
+      - All 9 files exist under `templates/apps/mobile/`
+
+      - `project.json` uses `@nxext/ionic-react` executors (not `@nx/next`)
+
+      - `capacitor.config.ts` uses `com.monkilabs.{{PROJECT_NAME}}` as `appId`
+
+      - `globals.css` contains exactly 1 line (`@import "tailwindcss"`) and no other CSS
+
+      - `tsconfig.json` has `"jsx": "react-jsx"` (distinct from web app's `"preserve"`)
+
+      - `{{PROJECT_NAME}}` token appears in `capacitor.config.ts` and `ionic.config.json`
+  - id: templates-libraries
+    agent: developer
+    description: Templates — UI and LLM libraries
+    timeout: 30m
+    files:
+      - templates/packages/ui/project.json
+      - templates/packages/ui/tsconfig.json
+      - templates/packages/ui/jest.config.ts
+      - templates/packages/ui/src/index.ts
+      - templates/packages/llm/project.json
+      - templates/packages/llm/tsconfig.json
+      - templates/packages/llm/jest.config.ts
+      - templates/packages/llm/src/index.ts
+      - templates/packages/llm/src/email/resend.ts
+    max_retries: 2
+    review: fast
+    prompt: >-
+      Create the UI and LLM library template files. These are static template files copied into `packages/ui/` and
+      `packages/llm/` in newly scaffolded projects.
+
+
+      ## UI Library — `templates/packages/ui/`
+
+
+      ### templates/packages/ui/project.json
+
+      ```json
+
+      {
+        "name": "ui",
+        "$schema": "../../node_modules/nx/schemas/project-schema.json",
+        "sourceRoot": "packages/ui/src",
+        "projectType": "library",
+        "targets": {
+          "build": { "executor": "@nx/js:tsc", "options": { "outputPath": "dist/packages/ui", "main": "packages/ui/src/index.ts", "tsConfig": "packages/ui/tsconfig.json" } },
+          "test": { "executor": "@nx/jest:jest", "options": { "jestConfig": "packages/ui/jest.config.ts" } },
+          "lint": { "executor": "@nx/eslint:lint", "options": { "lintFilePatterns": ["packages/ui/**/*.{ts,tsx}"] } }
+        }
+      }
+
+      ```
+
+
+      ### templates/packages/ui/tsconfig.json
+
+      ```json
+
+      {
+        "extends": "../../tsconfig.base.json",
+        "compilerOptions": { "jsx": "react-jsx", "declaration": true, "outDir": "../../dist/packages/ui" },
+        "include": ["src/**/*"],
+        "exclude": ["node_modules", "jest.config.ts"]
+      }
+
+      ```
+
+
+      ### templates/packages/ui/jest.config.ts
+
+      ```ts
+
+      export default {
+        displayName: 'ui',
+        preset: '../../jest.preset.js',
+        transform: { '^.+\\.[tj]sx?$': ['ts-jest', { tsconfig: '<rootDir>/tsconfig.json' }] },
+        coverageDirectory: '../../coverage/packages/ui',
+      };
+
+      ```
+
+
+      ### templates/packages/ui/src/index.ts
+
+      ```ts
+
+      // Export shared UI components here
+
+      export {};
+
+      ```
+
+
+      ## LLM Library — `templates/packages/llm/`
+
+
+      ### templates/packages/llm/project.json
+
+      Same structure as UI but `name: "llm"` and paths updated to `packages/llm`.
+
+
+      ### templates/packages/llm/tsconfig.json
+
+      Same structure as UI tsconfig but `outDir: "../../dist/packages/llm"`.
+
+
+      ### templates/packages/llm/jest.config.ts
+
+      Same structure as UI jest config but `displayName: 'llm'` and `coverageDirectory: '../../coverage/packages/llm'`.
+
+
+      ### templates/packages/llm/src/index.ts
+
+      ```ts
+
+      // Export LLM prompts and tools here
+
+      export * from './email/resend';
+
+      ```
+
+
+      ### templates/packages/llm/src/email/resend.ts
+
+      ```ts
+
+      import { Resend } from 'resend';
+
+
+      // Initialised lazily; throws at call-time (not import-time) if env var is missing.
+
+      export const resend = new Resend(process.env['RESEND_API_KEY']);
+
+      ```
+
+
+      ## Acceptance criteria
+
+      - All 9 files exist in their correct paths
+
+      - `resend.ts` exports a const named `resend` typed as `Resend` instance
+
+      - `packages/llm/src/index.ts` re-exports from `./email/resend`
+
+      - Both libraries' `tsconfig.json` extend `../../tsconfig.base.json`
+
+      - Both `project.json` files use `@nx/js:tsc` executor for build
+  - id: templates-backend
+    agent: developer
+    description: Templates — Backend (Convex + Supabase)
+    timeout: 30m
+    files:
+      - templates/backend/convex/convex.config.ts
+      - templates/backend/convex/convex/.gitkeep
+      - templates/backend/convex/apps/web/src/lib/backend.ts
+      - templates/backend/supabase/supabase/config.toml
+      - templates/backend/supabase/supabase/migrations/.gitkeep
+      - templates/backend/supabase/apps/web/src/lib/backend.ts
+    max_retries: 2
+    review: fast
+    prompt: >-
+      Create the backend template files for both Convex and Supabase. These are mutually-exclusive — the CLI will copy
+      exactly one set based on the user's choice. Files live under `templates/backend/convex/` and
+      `templates/backend/supabase/`.
+
+
+      ## Convex variant — `templates/backend/convex/`
+
+
+      ### templates/backend/convex/convex.config.ts
+
+      ```ts
+
+      import { defineApp } from 'convex/server';
+
+      export default defineApp();
+
+      ```
+
+
+      ### templates/backend/convex/convex/.gitkeep
+
+      Empty file — ensures the `convex/` functions directory is committed.
+
+
+      ### templates/backend/convex/apps/web/src/lib/backend.ts
+
+      ```ts
+
+      import { ConvexProvider, ConvexReactClient } from 'convex/react';
+
+
+      const convexUrl = process.env['NEXT_PUBLIC_CONVEX_URL'];
+
+      if (!convexUrl) throw new Error('NEXT_PUBLIC_CONVEX_URL is not set');
+
+
+      export const convexClient = new ConvexReactClient(convexUrl);
+
+      export { ConvexProvider };
+
+      ```
+
+
+      ## Supabase variant — `templates/backend/supabase/`
+
+
+      ### templates/backend/supabase/supabase/config.toml
+
+      Minimal Supabase CLI config:
+
+      ```toml
+
+      [api]
+
+      enabled = true
+
+      port = 54321
+
+      schemas = ["public"]
+
+
+      [db]
+
+      port = 54322
+
+      major_version = 15
+
+
+      [studio]
+
+      enabled = true
+
+      port = 54323
+
+
+      [auth]
+
+      enabled = true
+
+      site_url = "http://localhost:3000"
+
+      ```
+
+
+      ### templates/backend/supabase/supabase/migrations/.gitkeep
+
+      Empty file — ensures the migrations directory is committed.
+
+
+      ### templates/backend/supabase/apps/web/src/lib/backend.ts
+
+      ```ts
+
+      import { createClient } from '@supabase/supabase-js';
+
+
+      const supabaseUrl = process.env['NEXT_PUBLIC_SUPABASE_URL'];
+
+      const supabaseAnonKey = process.env['NEXT_PUBLIC_SUPABASE_ANON_KEY'];
+
+      if (!supabaseUrl) throw new Error('NEXT_PUBLIC_SUPABASE_URL is not set');
+
+      if (!supabaseAnonKey) throw new Error('NEXT_PUBLIC_SUPABASE_ANON_KEY is not set');
+
+
+      export const supabase = createClient(supabaseUrl, supabaseAnonKey);
+
+      ```
+
+
+      ## Acceptance criteria
+
+      - All 6 files exist in their correct paths
+
+      - Convex and Supabase files are fully separated — no cross-references
+
+      - Both `backend.ts` files validate env vars at module load time and throw descriptive errors
+
+      - `.gitkeep` files are empty
+
+      - The Supabase `config.toml` is valid TOML
+  - id: templates-deployment-placeholders
+    agent: developer
+    description: Templates — Deploy workflow + placeholders
+    timeout: 10m
+    files:
+      - templates/.github/workflows/deploy.yml
+      - templates/docs/README.md
+      - templates/templates/README.md
+    max_retries: 1
+    review: auto
+    prompt: |-
+      Create the GitHub Actions deploy workflow template and placeholder README files.
+
+      ## Files to create
+
+      ### templates/.github/workflows/deploy.yml
+      GitHub Actions workflow that triggers a Coolify deployment via webhook on every push to `main`:
+      ```yaml
+      name: Deploy to Coolify
+
+      on:
+        push:
+          branches: [main]
+
+      jobs:
+        deploy:
+          runs-on: ubuntu-latest
+          steps:
+            - uses: actions/checkout@v4
+            - uses: actions/setup-node@v4
+              with:
+                node-version: '22'
+                cache: 'npm'
+            - name: Trigger Coolify deployment
+              run: |
+                curl --request GET \
+                  --url "${{ secrets.COOLIFY_WEBHOOK_URL }}" \
+                  --header 'Authorization: Bearer ${{ secrets.COOLIFY_TOKEN }}'
+      ```
+
+      ### templates/docs/README.md
+      ```markdown
+      # Docs
+
+      Project documentation lives here.
+      ```
+
+      ### templates/templates/README.md
+      ```markdown
+      # Templates
+
+      Custom code generation templates for this project live here.
+      ```
+
+      ## Acceptance criteria
+      - `deploy.yml` uses `actions/checkout@v4` and `actions/setup-node@v4`
+      - `deploy.yml` triggers only on push to `main`
+      - The curl command references `secrets.COOLIFY_WEBHOOK_URL` and `secrets.COOLIFY_TOKEN`
+      - Both README files exist and contain non-empty content
+gates:
+  - node -e "const p = JSON.parse(require('fs').readFileSync('package.json','utf8')); if(p.type!=='module') throw new
+    Error('package.json must have type=module'); if(!p.bin) throw new Error('bin entry missing');"
+  - node -e "const t = JSON.parse(require('fs').readFileSync('tsconfig.json','utf8')); if(!t.compilerOptions.strict)
+    throw new Error('strict must be true');"
+  - node -e "const g = require('fs').readFileSync('templates/apps/web/src/app/globals.css','utf8').trim().split('\n');
+    if(g.length!==1) throw new Error('globals.css must have exactly 1 line');"
+  - node -e "const g =
+    require('fs').readFileSync('templates/apps/mobile/src/app/globals.css','utf8').trim().split('\n'); if(g.length!==1)
+    throw new Error('mobile globals.css must have exactly 1 line');"
+  - node -e "require('fs').accessSync('templates/backend/convex/apps/web/src/lib/backend.ts');
+    require('fs').accessSync('templates/backend/supabase/apps/web/src/lib/backend.ts'); console.log('Both backend
+    variants present');"
+gate_retries: 1

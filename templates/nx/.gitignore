@@ -1,0 +1,11 @@
+node_modules/
+dist/
+.nx/cache
+.next/
+out/
+*.log
+.env
+.env.local
+.DS_Store
+ios/
+android/

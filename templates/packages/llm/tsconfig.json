@@ -1,0 +1,6 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": { "declaration": true, "outDir": "../../dist/packages/llm" },
+  "include": ["src/**/*"],
+  "exclude": ["node_modules", "jest.config.ts"]
+}

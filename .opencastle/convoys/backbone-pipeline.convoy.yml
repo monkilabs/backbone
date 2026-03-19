@@ -1,0 +1,8 @@
+name: BACKBONE
+version: 2
+branch: feat/backbone
+on_failure: stop
+depends_on_convoy:
+  - .opencastle/convoys/backbone-foundation-and-templates.convoy.yml
+  - .opencastle/convoys/backbone-generators.convoy.yml
+  - .opencastle/convoys/backbone-cli-orchestration-tests-docs.convoy.yml
