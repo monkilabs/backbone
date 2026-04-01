@@ -15,6 +15,8 @@ export { ConvexProvider, useConvex, useQuery, useMutation } from 'convex/react';
 `;
 
 const CONVEX_AUTH_ACTIONS = `import { useAuthActions } from '@convex-dev/auth/react';
+import { useMutation } from 'convex/react';
+import { api } from '../../../../convex/_generated/api';
 
 // Convex Auth with Password provider + Resend OTP email verification.
 // Setup: set NEXT_PUBLIC_CONVEX_URL in .env.local, then run npx convex dev.
@@ -23,9 +25,11 @@ const CONVEX_AUTH_ACTIONS = `import { useAuthActions } from '@convex-dev/auth/re
 
 export function useAuth() {
   const { signIn: convexSignIn, signOut: convexSignOut } = useAuthActions();
+  const storeLocaleForEmail = useMutation(api.emailLocale.storeLocale);
 
   async function signIn(email: string, password: string) {
     try {
+      await storeLocaleForEmail({ email, locale: 'en' });
       const result = await convexSignIn('password', { email, password, flow: 'signIn' });
       return { error: null as string | null, signingIn: result.signingIn };
     } catch (e) {
@@ -35,6 +39,7 @@ export function useAuth() {
 
   async function signUp(email: string, password: string, firstName: string, lastName: string) {
     try {
+      await storeLocaleForEmail({ email, locale: 'en' });
       await convexSignIn('password', {
         email,
         password,
@@ -49,6 +54,7 @@ export function useAuth() {
 
   async function verifyEmail(email: string, code: string) {
     try {
+      await storeLocaleForEmail({ email, locale: 'en' });
       await convexSignIn('password', {
         email,
         code,
@@ -60,10 +66,23 @@ export function useAuth() {
     }
   }
 
-  async function resetPassword(_email: string) {
-    // Convex Auth doesn't include built-in password reset.
-    // See: https://labs.convex.dev/auth/config/passwords#password-reset
-    return { error: 'Password reset is not yet configured.' };
+  async function resetPassword(email: string) {
+    try {
+      await storeLocaleForEmail({ email, locale: 'en' });
+      await convexSignIn('password', { email, flow: 'reset' });
+      return { error: null as string | null };
+    } catch (e) {
+      return { error: e instanceof Error ? e.message : 'Password reset failed' };
+    }
+  }
+
+  async function confirmPasswordReset(email: string, code: string, newPassword: string) {
+    try {
+      await convexSignIn('password', { email, code, newPassword, flow: 'reset-verification' });
+      return { error: null as string | null };
+    } catch (e) {
+      return { error: e instanceof Error ? e.message : 'Password reset confirmation failed' };
+    }
   }
 
   async function signOut() {
@@ -75,7 +94,7 @@ export function useAuth() {
     }
   }
 
-  return { signIn, signUp, verifyEmail, resetPassword, signOut };
+  return { signIn, signUp, verifyEmail, resetPassword, confirmPasswordReset, signOut };
 }
 `;
 
@@ -112,6 +131,40 @@ export default function RootLayout({ children }: { children: ReactNode }) {
       </body>
     </html>
   );
+}
+`;
+
+const STRIPE_UPGRADE_HOOK = `'use client';
+
+import { useState } from 'react';
+import { useAction, useConvexAuth } from 'convex/react';
+import { api } from '../../../../convex/_generated/api';
+
+/**
+ * Creates a Stripe Checkout session and redirects to the payment page.
+ * Customise the default interval or add plan tiers as needed.
+ */
+export function useUpgrade() {
+  const [isUpgrading, setIsUpgrading] = useState(false);
+  const { isAuthenticated } = useConvexAuth();
+  const createCheckoutSession = useAction(api.stripe.createCheckoutSession);
+
+  async function upgrade(interval: 'monthly' | 'yearly' = 'yearly') {
+    if (!isAuthenticated) {
+      window.location.href = '/sign-up?redirect=pricing';
+      return;
+    }
+    setIsUpgrading(true);
+    try {
+      const checkoutUrl = await createCheckoutSession({ interval });
+      window.location.href = checkoutUrl;
+    } catch (error) {
+      setIsUpgrading(false);
+      throw error;
+    }
+  }
+
+  return { upgrade, isUpgrading };
 }
 `;
 
@@ -199,6 +252,7 @@ export async function generateConvex(
   await mkdir(libDir, { recursive: true });
   await writeFile(join(libDir, 'backend.ts'), CONVEX_SHIM, 'utf8');
   await writeFile(join(libDir, 'auth-actions.ts'), CONVEX_AUTH_ACTIONS, 'utf8');
+  await writeFile(join(libDir, 'use-upgrade.ts'), STRIPE_UPGRADE_HOOK, 'utf8');
 
   const appDir = join(outDir, 'apps', 'web', 'src', 'app');
   await mkdir(appDir, { recursive: true });
@@ -220,6 +274,6 @@ export async function generateConvex(
     dependencies?: Record<string, string>;
     [key: string]: unknown;
   };
-  pkg.dependencies = { ...pkg.dependencies, convex: 'latest', '@convex-dev/auth': 'latest', '@auth/core': 'latest', oslo: 'latest' };
+  pkg.dependencies = { ...pkg.dependencies, convex: 'latest', '@convex-dev/auth': 'latest', '@auth/core': 'latest', oslo: 'latest', stripe: 'latest', '@stripe/stripe-js': 'latest' };
   await writeFile(pkgPath, JSON.stringify(pkg, null, 2) + '\n', 'utf8');
 }

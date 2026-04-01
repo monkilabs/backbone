@@ -112,6 +112,37 @@ describe('generateConvex', () => {
     expect(schema).not.toContain('{{projectName}}');
   });
 
+  it('creates apps/web/src/lib/use-upgrade.ts with Stripe hook', async () => {
+    vol.fromJSON({
+      ...TEMPLATE_FILES,
+      [join(OUT_DIR, 'package.json')]: INITIAL_ROOT_PKG,
+    });
+    const { generateConvex } = await import('../../cli/generators/convex.js');
+    await generateConvex('my-project', OUT_DIR);
+
+    const hookPath = join(OUT_DIR, 'apps', 'web', 'src', 'lib', 'use-upgrade.ts');
+    expect(vol.existsSync(hookPath)).toBe(true);
+
+    const content = vol.readFileSync(hookPath, 'utf8') as string;
+    expect(content).toContain('useUpgrade');
+    expect(content).toContain('createCheckoutSession');
+  });
+
+  it('adds stripe to root package.json dependencies', async () => {
+    vol.fromJSON({
+      ...TEMPLATE_FILES,
+      [join(OUT_DIR, 'package.json')]: INITIAL_ROOT_PKG,
+    });
+    const { generateConvex } = await import('../../cli/generators/convex.js');
+    await generateConvex('my-project', OUT_DIR);
+
+    const pkg = JSON.parse(
+      vol.readFileSync(join(OUT_DIR, 'package.json'), 'utf8') as string,
+    );
+    expect(pkg.dependencies?.stripe).toBe('latest');
+    expect(pkg.dependencies?.['@stripe/stripe-js']).toBe('latest');
+  });
+
   it('throws when template directory does not exist', async () => {
     // Only web package.json — no template dir in vol
     vol.fromJSON({ [join(OUT_DIR, 'package.json')]: INITIAL_ROOT_PKG });
