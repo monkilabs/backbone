@@ -6,6 +6,8 @@
   "targets": {
     "build": { "executor": "@nx/js:tsc", "options": { "outputPath": "dist/packages/ui", "main": "packages/ui/src/index.ts", "tsConfig": "packages/ui/tsconfig.json" } },
     "test": { "executor": "@nx/jest:jest", "options": { "jestConfig": "packages/ui/jest.config.ts" } },
-    "lint": { "executor": "@nx/eslint:lint", "options": { "lintFilePatterns": ["packages/ui/**/*.{ts,tsx}"] } }
+    "lint": { "executor": "@nx/eslint:lint", "options": { "lintFilePatterns": ["packages/ui/**/*.{ts,tsx}"] } },
+    "storybook": { "executor": "nx:run-commands", "options": { "command": "npx storybook dev -p 6006 -c packages/ui/.storybook" } },
+    "build-storybook": { "executor": "nx:run-commands", "options": { "command": "npx storybook build -c packages/ui/.storybook -o dist/storybook/ui" } }
   }
 }

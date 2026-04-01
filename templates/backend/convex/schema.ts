@@ -1,0 +1,38 @@
+import { defineSchema, defineTable } from 'convex/server';
+import { authTables } from '@convex-dev/auth/server';
+import { v } from 'convex/values';
+
+export default defineSchema({
+  ...authTables,
+
+  /** Stores the user's preferred locale temporarily during auth flows. */
+  emailLocales: defineTable({
+    email: v.string(),
+    locale: v.string(),
+    createdAt: v.number(),
+  }).index('by_email', ['email']),
+
+  /** Per-user application settings and preferences. */
+  userSettings: defineTable({
+    userId: v.id('users'),
+    locale: v.string(),
+    welcomeEmailSent: v.optional(v.boolean()),
+    createdAt: v.number(),
+    passwordChangeCode: v.optional(v.string()),
+    passwordChangeCodeExpiresAt: v.optional(v.number()),
+  }).index('by_user', ['userId']),
+
+  /** Subscription plans — tracks Stripe billing state per user. */
+  plans: defineTable({
+    userId: v.id('users'),
+    plan: v.union(v.literal('free'), v.literal('pro')),
+    interval: v.optional(v.union(v.literal('monthly'), v.literal('yearly'))),
+    status: v.union(v.literal('active'), v.literal('expired')),
+    trialEndsAt: v.optional(v.number()),
+    periodEndsAt: v.optional(v.number()),
+    cancelledAt: v.optional(v.number()),
+    createdAt: v.number(),
+    stripeCustomerId: v.optional(v.string()),
+    stripeSubscriptionId: v.optional(v.string()),
+  }).index('by_user', ['userId']),
+});

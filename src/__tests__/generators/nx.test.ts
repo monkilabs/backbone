@@ -27,7 +27,7 @@ const TEMPLATE_FILES = {
   [join(TEMPLATE_DIR, 'nx.json')]: '{"$schema": "nx-schema.json"}',
   [join(TEMPLATE_DIR, 'tsconfig.base.json')]: '{"compilerOptions": {}}',
   [join(TEMPLATE_DIR, 'README.md')]: '# {{projectName}}\n\nWelcome to {{projectName}}!',
-  [join(TEMPLATE_DIR, '.gitignore')]: 'node_modules/\ndist/',
+  [join(TEMPLATE_DIR, '_gitignore')]: 'node_modules/\ndist/',
 };
 
 describe('generateNxWorkspace', () => {

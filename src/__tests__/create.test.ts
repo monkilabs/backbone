@@ -25,6 +25,9 @@ vi.mock('../cli/generators/ui-lib.js', () => ({
 vi.mock('../cli/generators/llm-lib.js', () => ({
   generateLlmLib: vi.fn().mockResolvedValue(undefined),
 }));
+vi.mock('../cli/generators/email-lib.js', () => ({
+  generateEmailLib: vi.fn().mockResolvedValue(undefined),
+}));
 vi.mock('../cli/generators/convex.js', () => ({
   generateConvex: vi.fn().mockResolvedValue(undefined),
 }));
@@ -34,6 +37,9 @@ vi.mock('../cli/generators/supabase.js', () => ({
 vi.mock('../cli/generators/github-actions.js', () => ({
   generateGithubActions: vi.fn().mockResolvedValue(undefined),
 }));
+vi.mock('../cli/generators/readme.js', () => ({
+  generateReadme: vi.fn().mockResolvedValue(undefined),
+}));
 
 import { create } from '../cli/create.js';
 import { generateNxWorkspace } from '../cli/generators/nx.js';
@@ -41,9 +47,11 @@ import { generateNextjsApp } from '../cli/generators/nextjs.js';
 import { generateIonicApp } from '../cli/generators/ionic.js';
 import { generateUiLib } from '../cli/generators/ui-lib.js';
 import { generateLlmLib } from '../cli/generators/llm-lib.js';
+import { generateEmailLib } from '../cli/generators/email-lib.js';
 import { generateConvex } from '../cli/generators/convex.js';
 import { generateSupabase } from '../cli/generators/supabase.js';
 import { generateGithubActions } from '../cli/generators/github-actions.js';
+import { generateReadme } from '../cli/generators/readme.js';
 
 describe('create()', () => {
   beforeEach(() => {
@@ -59,7 +67,9 @@ describe('create()', () => {
       expect(generateIonicApp).toHaveBeenCalledOnce();
       expect(generateUiLib).toHaveBeenCalledOnce();
       expect(generateLlmLib).toHaveBeenCalledOnce();
+      expect(generateEmailLib).toHaveBeenCalledOnce();
       expect(generateGithubActions).toHaveBeenCalledOnce();
+      expect(generateReadme).toHaveBeenCalledOnce();
     });
 
     it('calls generateConvex exactly once', async () => {
@@ -76,6 +86,8 @@ describe('create()', () => {
       await create({ projectName: 'test-app', backend: 'convex' });
       expect(generateNxWorkspace).toHaveBeenCalledWith('test-app', expect.any(String));
       expect(generateConvex).toHaveBeenCalledWith('test-app', expect.any(String));
+      expect(generateGithubActions).toHaveBeenCalledWith('test-app', expect.any(String), 'convex');
+      expect(generateReadme).toHaveBeenCalledWith('test-app', expect.any(String), 'convex');
     });
   });
 
@@ -98,7 +110,14 @@ describe('create()', () => {
       expect(generateIonicApp).toHaveBeenCalledOnce();
       expect(generateUiLib).toHaveBeenCalledOnce();
       expect(generateLlmLib).toHaveBeenCalledOnce();
+      expect(generateEmailLib).toHaveBeenCalledOnce();
       expect(generateGithubActions).toHaveBeenCalledOnce();
+      expect(generateReadme).toHaveBeenCalledOnce();
+    });
+
+    it('passes supabase backend to generateReadme', async () => {
+      await create({ projectName: 'test-app', backend: 'supabase' });
+      expect(generateReadme).toHaveBeenCalledWith('test-app', expect.any(String), 'supabase');
     });
   });
 

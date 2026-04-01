@@ -5,6 +5,7 @@ import { generateNextjsApp } from './generators/nextjs.js';
 import { generateIonicApp } from './generators/ionic.js';
 import { generateUiLib } from './generators/ui-lib.js';
 import { generateLlmLib } from './generators/llm-lib.js';
+import { generateEmailLib } from './generators/email-lib.js';
 import { generateConvex } from './generators/convex.js';
 import { generateSupabase } from './generators/supabase.js';
 import { generateGithubActions } from './generators/github-actions.js';
@@ -27,6 +28,9 @@ export async function create(options) {
         spinner.start('Generating LLM library…');
         await generateLlmLib(options.projectName, outDir);
         spinner.stop('LLM library created');
+        spinner.start('Generating Email library…');
+        await generateEmailLib(options.projectName, outDir);
+        spinner.stop('Email library created');
         if (options.backend === 'convex') {
             spinner.start('Generating Convex backend…');
             await generateConvex(options.projectName, outDir);

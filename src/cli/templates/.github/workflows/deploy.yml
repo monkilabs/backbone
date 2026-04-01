@@ -7,7 +7,7 @@ on:
 
 jobs:
   deploy:
-    name: Deploy {{projectName}} to Coolify
+    name: Deploy {{projectName}}
     runs-on: ubuntu-latest
 
     steps:
@@ -17,7 +17,16 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 22
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Deploy Convex functions
+        run: npx convex deploy
+        env:
+          CONVEX_DEPLOY_KEY: ${{ secrets.CONVEX_DEPLOY_KEY }}
 
       - name: Trigger Coolify deployment
         run: |
