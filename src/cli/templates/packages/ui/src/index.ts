@@ -1,2 +1,2 @@
-// {{scope}}/{{projectName}}-ui — entry point
+// {{scope}}/ui — entry point
 export {};

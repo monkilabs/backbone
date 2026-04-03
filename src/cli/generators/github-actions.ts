@@ -1,7 +1,8 @@
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import type { CliOptions } from '../types.js';
 
-function buildWorkflow(projectName: string, backend: 'convex' | 'supabase'): string {
+function buildWorkflow(projectName: string, options: CliOptions): string {
   const lines = [
     'name: Deploy',
     '',
@@ -29,25 +30,47 @@ function buildWorkflow(projectName: string, backend: 'convex' | 'supabase'): str
     '        run: npm ci',
   ];
 
-  if (backend === 'convex') {
+  if (options.backend === 'convex') {
     lines.push(
       '',
       '      - name: Deploy Convex functions',
+      "        if: ${{ secrets.CONVEX_DEPLOY_KEY != '' }}",
       '        run: npx convex deploy',
       '        env:',
       '          CONVEX_DEPLOY_KEY: ${{ secrets.CONVEX_DEPLOY_KEY }}',
     );
   }
 
-  lines.push(
-    '',
-    '      - name: Trigger Coolify deployment',
-    '        run: |',
-    '          curl --silent --fail --show-error \\',
-    '            -X GET \\',
-    '            "${{ secrets.COOLIFY_WEBHOOK_URL }}"',
-    '',
-  );
+  if (options.backend === 'prisma') {
+    lines.push(
+      '',
+      '      - name: Run Prisma migrations',
+      "        if: ${{ secrets.DATABASE_URL != '' }}",
+      '        run: npx prisma migrate deploy',
+      '        env:',
+      '          DATABASE_URL: ${{ secrets.DATABASE_URL }}',
+    );
+  }
+
+  if (options.deployment === 'none') {
+    lines.push('');
+  } else if (options.deployment === 'vercel') {
+    lines.push(
+      '',
+      '      - name: Deploy to Vercel',
+      "        if: ${{ secrets.VERCEL_TOKEN != '' }}",
+      '        run: npx vercel --prod --token ${{ secrets.VERCEL_TOKEN }}',
+      '',
+    );
+  } else if (options.deployment === 'netlify') {
+    lines.push(
+      '',
+      '      - name: Deploy to Netlify',
+      "        if: ${{ secrets.NETLIFY_AUTH_TOKEN != '' }}",
+      '        run: npx netlify deploy --prod --auth ${{ secrets.NETLIFY_AUTH_TOKEN }} --site ${{ secrets.NETLIFY_SITE_ID }}',
+      '',
+    );
+  }
 
   return lines.join('\n');
 }
@@ -55,9 +78,9 @@ function buildWorkflow(projectName: string, backend: 'convex' | 'supabase'): str
 export async function generateGithubActions(
   projectName: string,
   outDir: string,
-  backend: 'convex' | 'supabase',
+  options: CliOptions,
 ): Promise<void> {
-  const content = buildWorkflow(projectName, backend);
+  const content = buildWorkflow(projectName, options);
   const destDir = join(outDir, '.github', 'workflows');
   await mkdir(destDir, { recursive: true });
   await writeFile(join(destDir, 'deploy.yml'), content, 'utf8');

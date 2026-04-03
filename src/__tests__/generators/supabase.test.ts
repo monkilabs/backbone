@@ -2,6 +2,7 @@ import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { vol } from 'memfs';
 import { join, dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import type { CliOptions } from '../../cli/types.js';
 
 vi.mock('node:fs', async () => {
   const { fs } = await import('memfs');
@@ -18,11 +19,26 @@ const __filename = fileURLToPath(import.meta.url);
 const TEMPLATE_DIR = resolve(dirname(__filename), '../../../templates/backend/supabase');
 const OUT_DIR = '/test-output';
 
-/** Fake Supabase template files — the real ones don't exist on disk. */
+function makeOptions(overrides: Partial<CliOptions> = {}): CliOptions {
+  return {
+    projectName: 'my-project',
+    monorepo: 'nx',
+    framework: 'nextjs',
+    backend: 'supabase',
+    cms: 'none',
+    testing: 'playwright',
+    deployment: 'none',
+    mobile: 'ionic',
+    packages: { uiLib: true, emailLib: true, llmLib: true },
+    ...overrides,
+  };
+}
+
+/** Fake Supabase template files — mirroring the real template structure with supabase/ subfolder. */
 const TEMPLATE_FILES = {
-  [join(TEMPLATE_DIR, 'config.toml')]:
+  [join(TEMPLATE_DIR, 'supabase', 'config.toml')]:
     '[api]\nenabled = true\n# project: {{projectName}}',
-  [join(TEMPLATE_DIR, 'migrations', '.gitkeep')]: '',
+  [join(TEMPLATE_DIR, 'supabase', 'migrations', '.gitkeep')]: '',
 };
 
 /** Pre-existing root package.json that supabase generator reads and mutates. */
@@ -39,7 +55,7 @@ describe('generateSupabase', () => {
       [join(OUT_DIR, 'package.json')]: INITIAL_ROOT_PKG,
     });
     const { generateSupabase } = await import('../../cli/generators/supabase.js');
-    await expect(generateSupabase('my-project', OUT_DIR)).resolves.toBeUndefined();
+    await expect(generateSupabase('my-project', OUT_DIR, makeOptions())).resolves.toBeUndefined();
   });
 
   it('creates supabase/ directory with template files', async () => {
@@ -48,7 +64,7 @@ describe('generateSupabase', () => {
       [join(OUT_DIR, 'package.json')]: INITIAL_ROOT_PKG,
     });
     const { generateSupabase } = await import('../../cli/generators/supabase.js');
-    await generateSupabase('my-project', OUT_DIR);
+    await generateSupabase('my-project', OUT_DIR, makeOptions());
 
     expect(vol.existsSync(join(OUT_DIR, 'supabase', 'config.toml'))).toBe(true);
     expect(vol.existsSync(join(OUT_DIR, 'supabase', 'migrations', '.gitkeep'))).toBe(true);
@@ -60,7 +76,7 @@ describe('generateSupabase', () => {
       [join(OUT_DIR, 'package.json')]: INITIAL_ROOT_PKG,
     });
     const { generateSupabase } = await import('../../cli/generators/supabase.js');
-    await generateSupabase('my-project', OUT_DIR);
+    await generateSupabase('my-project', OUT_DIR, makeOptions());
 
     const backendPath = join(OUT_DIR, 'apps', 'web', 'src', 'lib', 'backend.ts');
     expect(vol.existsSync(backendPath)).toBe(true);
@@ -76,7 +92,7 @@ describe('generateSupabase', () => {
       [join(OUT_DIR, 'package.json')]: INITIAL_ROOT_PKG,
     });
     const { generateSupabase } = await import('../../cli/generators/supabase.js');
-    await generateSupabase('my-project', OUT_DIR);
+    await generateSupabase('my-project', OUT_DIR, makeOptions());
 
     const pkg = JSON.parse(
       vol.readFileSync(join(OUT_DIR, 'package.json'), 'utf8') as string,
@@ -90,7 +106,7 @@ describe('generateSupabase', () => {
       [join(OUT_DIR, 'package.json')]: INITIAL_ROOT_PKG,
     });
     const { generateSupabase } = await import('../../cli/generators/supabase.js');
-    await generateSupabase('my-project', OUT_DIR);
+    await generateSupabase('my-project', OUT_DIR, makeOptions());
 
     const files = vol.toJSON();
     const outKeys = Object.keys(files).filter((p) => p.startsWith(OUT_DIR));
@@ -103,7 +119,7 @@ describe('generateSupabase', () => {
       [join(OUT_DIR, 'package.json')]: INITIAL_ROOT_PKG,
     });
     const { generateSupabase } = await import('../../cli/generators/supabase.js');
-    await generateSupabase('my-project', OUT_DIR);
+    await generateSupabase('my-project', OUT_DIR, makeOptions());
 
     const config = vol.readFileSync(join(OUT_DIR, 'supabase', 'config.toml'), 'utf8') as string;
     expect(config).toContain('my-project');
@@ -113,8 +129,8 @@ describe('generateSupabase', () => {
   it('throws when template directory does not exist', async () => {
     vol.fromJSON({ [join(OUT_DIR, 'package.json')]: INITIAL_ROOT_PKG });
     const { generateSupabase } = await import('../../cli/generators/supabase.js');
-    await expect(generateSupabase('my-project', OUT_DIR)).rejects.toThrow(
-      'Supabase backend template directory not found',
+    await expect(generateSupabase('my-project', OUT_DIR, makeOptions())).rejects.toThrow(
+      '[Supabase] backend template directory not found',
     );
   });
 });

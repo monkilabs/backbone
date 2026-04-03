@@ -1,7 +1,7 @@
 import { mkdir, readdir, readFile, writeFile, stat } from 'node:fs/promises';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { existsSync } from 'node:fs';
+import type { CliOptions } from '../types.js';
 
 const TEMPLATE_DIR = join(
   dirname(fileURLToPath(import.meta.url)),
@@ -16,7 +16,9 @@ const EMPTY_STUBS = ['apps', 'packages', 'templates', 'docs'];
  * Interpolates `{{projectName}}` placeholders in a string.
  */
 function interpolate(content: string, projectName: string): string {
-  return content.replaceAll('{{projectName}}', projectName);
+  return content
+    .replaceAll('{{projectName}}', projectName)
+    .replaceAll('{{scope}}', `@${projectName}`);
 }
 
 /**
@@ -42,8 +44,15 @@ async function copyInterpolated(
       const finalDest = entry.name === '_gitignore'
         ? join(dest, '.gitignore')
         : destPath;
-      const raw = await readFile(srcPath, 'utf8');
-      await writeFile(finalDest, interpolate(raw, projectName), 'utf8');
+      // Read as buffer first to detect binary files (images, fonts, etc.)
+      const buf = await readFile(srcPath);
+      if (buf.includes(0)) {
+        // Binary file — copy as-is without interpolation
+        await writeFile(finalDest, buf);
+      } else {
+        const raw = buf.toString('utf8');
+        await writeFile(finalDest, interpolate(raw, projectName), 'utf8');
+      }
     }
   }
 }
@@ -51,16 +60,12 @@ async function copyInterpolated(
 /**
  * Generate a new Nx workspace at `outDir` for the given `projectName`.
  *
- * Throws if `outDir` already exists to prevent accidental overwrites.
  */
 export async function generateNxWorkspace(
   projectName: string,
   outDir: string,
+  options: CliOptions,
 ): Promise<void> {
-  if (existsSync(outDir)) {
-    throw new Error(`Output directory already exists: ${outDir}`);
-  }
-
   await mkdir(outDir, { recursive: true });
 
   // Check templates directory exists before attempting to copy
@@ -80,4 +85,68 @@ export async function generateNxWorkspace(
   for (const stub of EMPTY_STUBS) {
     await mkdir(join(outDir, stub), { recursive: true });
   }
+
+  // Post-process package.json to remove deps not needed for this configuration
+  const pkgPath = join(outDir, 'package.json');
+  let pkgRaw: string;
+  try {
+    pkgRaw = await readFile(pkgPath, 'utf8');
+  } catch {
+    // Template didn't include package.json — generate a minimal one
+    const minimalPkg = {
+      name: projectName,
+      version: '0.0.1',
+      private: true,
+      dependencies: {} as Record<string, string>,
+      devDependencies: { nx: '^19.0.0' } as Record<string, string>,
+    };
+    await writeFile(pkgPath, JSON.stringify(minimalPkg, null, 2) + '\n', 'utf8');
+    pkgRaw = await readFile(pkgPath, 'utf8');
+  }
+  const pkg = JSON.parse(pkgRaw) as {
+    dependencies?: Record<string, string>;
+    devDependencies?: Record<string, string>;
+    [key: string]: unknown;
+  };
+  const deps = pkg.dependencies ?? {};
+  const devDeps = pkg.devDependencies ?? {};
+
+  if (options.mobile === 'none') {
+    delete deps['@ionic/react'];
+    delete deps['@ionic/react-router'];
+    delete deps['@capacitor/core'];
+    delete deps['react-router-dom'];
+    delete devDeps['@nxext/ionic-react'];
+  }
+
+  if (!options.packages.emailLib) {
+    delete deps['resend'];
+  }
+
+  if (options.framework === 'astro') {
+    delete deps['next'];
+    delete devDeps['@nx/next'];
+    deps['astro'] = deps['astro'] ?? '^5.0.0';
+    deps['@astrojs/node'] = deps['@astrojs/node'] ?? '^9.0.0';
+    // Only remove React if nothing else needs it (mobile app or UI library)
+    if (options.mobile === 'none' && !options.packages.uiLib) {
+      delete deps['react'];
+      delete deps['react-dom'];
+      delete devDeps['@types/react'];
+      delete devDeps['@types/react-dom'];
+    }
+  }
+
+  if (Object.keys(deps).length > 0) {
+    pkg.dependencies = deps;
+  } else {
+    delete pkg.dependencies;
+  }
+  if (Object.keys(devDeps).length > 0) {
+    pkg.devDependencies = devDeps;
+  } else {
+    delete pkg.devDependencies;
+  }
+
+  await writeFile(pkgPath, JSON.stringify(pkg, null, 2) + '\n', 'utf8');
 }

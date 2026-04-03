@@ -10,12 +10,10 @@ const TEMPLATE_DIR = join(
   'email',
 );
 
-const SCOPE = '@monkilabs';
-
 function interpolate(content: string, projectName: string): string {
   return content
     .replaceAll('{{projectName}}', projectName)
-    .replaceAll('{{scope}}', SCOPE);
+    .replaceAll('{{scope}}', `@${projectName}`);
 }
 
 async function copyInterpolated(
@@ -34,8 +32,15 @@ async function copyInterpolated(
     if (entry.isDirectory()) {
       await copyInterpolated(srcPath, destPath, projectName);
     } else {
-      const raw = await readFile(srcPath, 'utf8');
-      await writeFile(destPath, interpolate(raw, projectName), 'utf8');
+      // Read as buffer first to detect binary files (images, fonts, etc.)
+      const buf = await readFile(srcPath);
+      if (buf.includes(0)) {
+        // Binary file — copy as-is without interpolation
+        await writeFile(destPath, buf);
+      } else {
+        const raw = buf.toString('utf8');
+        await writeFile(destPath, interpolate(raw, projectName), 'utf8');
+      }
     }
   }
 }

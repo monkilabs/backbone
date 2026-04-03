@@ -10,15 +10,13 @@ const TEMPLATE_DIR = join(
   'web',
 );
 
-const SCOPE = '@monkilabs';
-
 /**
  * Replaces `{{projectName}}` and `{{scope}}` placeholders in a string.
  */
 function interpolate(content: string, projectName: string): string {
   return content
     .replaceAll('{{projectName}}', projectName)
-    .replaceAll('{{scope}}', SCOPE);
+    .replaceAll('{{scope}}', `@${projectName}`);
 }
 
 /**
@@ -45,8 +43,15 @@ async function copyInterpolated(
       const resolvedDest = destPath.endsWith('.tpl')
         ? destPath.slice(0, -4)
         : destPath;
-      const raw = await readFile(srcPath, 'utf8');
-      await writeFile(resolvedDest, interpolate(raw, projectName), 'utf8');
+      // Read as buffer first to detect binary files (images, fonts, etc.)
+      const buf = await readFile(srcPath);
+      if (buf.includes(0)) {
+        // Binary file — copy as-is without interpolation
+        await writeFile(resolvedDest, buf);
+      } else {
+        const raw = buf.toString('utf8');
+        await writeFile(resolvedDest, interpolate(raw, projectName), 'utf8');
+      }
     }
   }
 }
@@ -57,7 +62,7 @@ async function copyInterpolated(
  *
  * Token substitutions applied to all file contents:
  *   - `{{projectName}}` → `projectName`
- *   - `{{scope}}`       → `@monkilabs`
+ *   - `{{scope}}`       → `@<projectName>`
  *
  * The generated `apps/web/package.json` declares:
  *   - `next@^15.0.0`, `tailwindcss@^4.0.0`, `jest` with `ts-jest`, `@playwright/test`
@@ -72,7 +77,7 @@ export async function generateNextjsApp(
   const templateStat = await stat(TEMPLATE_DIR).catch(() => null);
   if (!templateStat?.isDirectory()) {
     throw new Error(
-      `Next.js web template directory not found: ${TEMPLATE_DIR}`,
+      `[Next.js] web template directory not found: ${TEMPLATE_DIR}`,
     );
   }
 

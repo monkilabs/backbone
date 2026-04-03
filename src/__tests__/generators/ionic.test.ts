@@ -18,7 +18,7 @@ const OUT_DIR = '/test-output';
 
 const TEMPLATE_FILES = {
   [join(TEMPLATE_DIR, 'package.json')]: JSON.stringify({
-    name: '{{scope}}/{{projectName}}-mobile',
+    name: '{{scope}}/mobile',
     version: '0.0.1',
     dependencies: { '@ionic/react': '^8.0.0' },
   }),
@@ -27,7 +27,7 @@ const TEMPLATE_FILES = {
   [join(TEMPLATE_DIR, '.gitignore')]: 'node_modules/\ndist/',
   [join(TEMPLATE_DIR, 'capacitor.config.ts.tpl')]:
     "import type { CapacitorConfig } from '@capacitor/cli';\n" +
-    "const config: CapacitorConfig = { appId: 'com.monkilab.{{projectName}}', appName: '{{projectName}}' };\nexport default config;",
+    "const config: CapacitorConfig = { appId: '{{appId}}', appName: '{{projectName}}' };\nexport default config;",
   [join(TEMPLATE_DIR, 'tsconfig.json.tpl')]: '{"extends": "../../tsconfig.base.json"}',
   [join(TEMPLATE_DIR, 'vite.config.ts.tpl')]: 'import { defineConfig } from "vite";\nexport default defineConfig({});',
   [join(TEMPLATE_DIR, 'src', 'App.tsx.tpl')]: 'export default function App() { return <div>{{projectName}}</div>; }',
@@ -78,7 +78,7 @@ describe('generateIonicApp', () => {
 
     const mobileDir = join(OUT_DIR, 'apps', 'mobile');
     const capacitorCfg = vol.readFileSync(join(mobileDir, 'capacitor.config.ts'), 'utf8') as string;
-    expect(capacitorCfg).toContain('com.monkilab.my-project');
+    expect(capacitorCfg).toContain('com.myproject.app');
     expect(capacitorCfg).not.toContain('{{projectName}}');
   });
 
@@ -90,7 +90,7 @@ describe('generateIonicApp', () => {
     const pkg = JSON.parse(
       vol.readFileSync(join(OUT_DIR, 'apps', 'mobile', 'package.json'), 'utf8') as string,
     );
-    expect(pkg.name).toBe('@monkilabs/my-project-mobile');
+    expect(pkg.name).toBe('@my-project/mobile');
   });
 
   it('copies nested src/ files and strips .tpl', async () => {
@@ -108,7 +108,21 @@ describe('generateIonicApp', () => {
   it('throws when template directory does not exist', async () => {
     const { generateIonicApp } = await import('../../cli/generators/ionic.js');
     await expect(generateIonicApp('my-project', OUT_DIR)).rejects.toThrow(
-      'Ionic mobile template directory not found',
+      '[Ionic] mobile template directory not found',
     );
+  });
+
+  it('produces valid bundle ID for hyphenated project name', async () => {
+    vol.fromJSON(TEMPLATE_FILES);
+    const { generateIonicApp } = await import('../../cli/generators/ionic.js');
+    await generateIonicApp('my-cool-project', OUT_DIR);
+
+    const mobileDir = join(OUT_DIR, 'apps', 'mobile');
+    const capacitorCfg = vol.readFileSync(join(mobileDir, 'capacitor.config.ts'), 'utf8') as string;
+    // Hyphens must be stripped for valid Java package / iOS bundle IDs
+    expect(capacitorCfg).toContain('com.mycoolproject.app');
+    // Only the appId should have hyphens stripped; verify the appId value contains no hyphen
+    const appIdMatch = capacitorCfg.match(/appId:\s*'([^']+)'/);
+    expect(appIdMatch?.[1]).not.toContain('-');
   });
 });

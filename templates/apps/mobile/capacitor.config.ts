@@ -1,6 +1,6 @@
 import type { CapacitorConfig } from '@capacitor/cli';
 const config: CapacitorConfig = {
-  appId: 'com.monkilabs.{{projectName}}',
+  appId: '{{appId}}',
   appName: '{{projectName}}',
   webDir: 'dist/apps/mobile',
 };

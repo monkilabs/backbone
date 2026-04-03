@@ -18,12 +18,12 @@ const OUT_DIR = '/test-output';
 
 const TEMPLATE_FILES = {
   [join(TEMPLATE_DIR, 'package.json')]: JSON.stringify({
-    name: '{{scope}}/{{projectName}}-ui',
+    name: '{{scope}}/ui',
     version: '0.0.1',
     dependencies: { tailwindcss: '^4.0.0' },
   }),
   [join(TEMPLATE_DIR, 'tsconfig.json')]: '{"extends": "../../tsconfig.base.json"}',
-  [join(TEMPLATE_DIR, 'src', 'index.ts')]: '// {{scope}}/{{projectName}}-ui — entry point\nexport {};',
+  [join(TEMPLATE_DIR, 'src', 'index.ts')]: '// {{scope}}/ui — entry point\nexport {};',
 };
 
 describe('generateUiLib', () => {
@@ -56,7 +56,7 @@ describe('generateUiLib', () => {
     const pkg = JSON.parse(
       vol.readFileSync(join(OUT_DIR, 'packages', 'ui', 'package.json'), 'utf8') as string,
     );
-    expect(pkg.name).toBe('@monkilabs/my-project-ui');
+    expect(pkg.name).toBe('@my-project/ui');
   });
 
   it('interpolates tokens in src/index.ts', async () => {
@@ -68,7 +68,7 @@ describe('generateUiLib', () => {
       join(OUT_DIR, 'packages', 'ui', 'src', 'index.ts'),
       'utf8',
     ) as string;
-    expect(src).toContain('@monkilabs/my-project-ui');
+    expect(src).toContain('@my-project/ui');
     expect(src).not.toContain('{{projectName}}');
     expect(src).not.toContain('{{scope}}');
   });

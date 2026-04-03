@@ -18,7 +18,7 @@ const OUT_DIR = '/test-output';
 
 const TEMPLATE_FILES = {
   [join(TEMPLATE_DIR, 'package.json')]: JSON.stringify({
-    name: '{{scope}}/{{projectName}}-web',
+    name: '{{scope}}/web',
     version: '0.0.1',
     dependencies: { next: '^15.0.0' },
   }),
@@ -78,7 +78,7 @@ describe('generateNextjsApp', () => {
 
     const webDir = join(OUT_DIR, 'apps', 'web');
     const pkg = JSON.parse(vol.readFileSync(join(webDir, 'package.json'), 'utf8') as string);
-    expect(pkg.name).toBe('@monkilabs/my-project-web');
+    expect(pkg.name).toBe('@my-project/web');
   });
 
   it('creates nested directories (app/)', async () => {
@@ -97,7 +97,7 @@ describe('generateNextjsApp', () => {
     // Empty vol — no template
     const { generateNextjsApp } = await import('../../cli/generators/nextjs.js');
     await expect(generateNextjsApp('my-project', OUT_DIR)).rejects.toThrow(
-      'Next.js web template directory not found',
+      '[Next.js] web template directory not found',
     );
   });
 });

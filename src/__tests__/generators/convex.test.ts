@@ -28,6 +28,18 @@ const TEMPLATE_FILES = {
 /** Pre-existing root package.json that convex generator reads and mutates. */
 const INITIAL_ROOT_PKG = JSON.stringify({ name: 'test-web', dependencies: {} }, null, 2);
 
+const DEFAULT_OPTIONS = {
+  projectName: 'my-project',
+  framework: 'nextjs' as const,
+  backend: 'convex' as const,
+  cms: 'none' as const,
+  testing: 'playwright' as const,
+  deployment: 'none' as const,
+  monorepo: 'turborepo' as const,
+  mobile: 'none' as const,
+  packages: { uiLib: false, emailLib: false, llmLib: false },
+};
+
 describe('generateConvex', () => {
   beforeEach(() => {
     vol.reset();
@@ -39,7 +51,7 @@ describe('generateConvex', () => {
       [join(OUT_DIR, 'package.json')]: INITIAL_ROOT_PKG,
     });
     const { generateConvex } = await import('../../cli/generators/convex.js');
-    await expect(generateConvex('my-project', OUT_DIR)).resolves.toBeUndefined();
+    await expect(generateConvex('my-project', OUT_DIR, DEFAULT_OPTIONS)).resolves.toBeUndefined();
   });
 
   it('creates convex/ directory with template files', async () => {
@@ -48,7 +60,7 @@ describe('generateConvex', () => {
       [join(OUT_DIR, 'package.json')]: INITIAL_ROOT_PKG,
     });
     const { generateConvex } = await import('../../cli/generators/convex.js');
-    await generateConvex('my-project', OUT_DIR);
+    await generateConvex('my-project', OUT_DIR, DEFAULT_OPTIONS);
 
     // .tpl suffix should be stripped
     expect(vol.existsSync(join(OUT_DIR, 'convex', 'schema.ts'))).toBe(true);
@@ -61,7 +73,7 @@ describe('generateConvex', () => {
       [join(OUT_DIR, 'package.json')]: INITIAL_ROOT_PKG,
     });
     const { generateConvex } = await import('../../cli/generators/convex.js');
-    await generateConvex('my-project', OUT_DIR);
+    await generateConvex('my-project', OUT_DIR, DEFAULT_OPTIONS);
 
     const backendPath = join(OUT_DIR, 'apps', 'web', 'src', 'lib', 'backend.ts');
     expect(vol.existsSync(backendPath)).toBe(true);
@@ -78,12 +90,12 @@ describe('generateConvex', () => {
       [join(OUT_DIR, 'package.json')]: INITIAL_ROOT_PKG,
     });
     const { generateConvex } = await import('../../cli/generators/convex.js');
-    await generateConvex('my-project', OUT_DIR);
+    await generateConvex('my-project', OUT_DIR, DEFAULT_OPTIONS);
 
     const pkg = JSON.parse(
       vol.readFileSync(join(OUT_DIR, 'package.json'), 'utf8') as string,
     );
-    expect(pkg.dependencies?.convex).toBe('latest');
+    expect(pkg.dependencies?.convex).toBe('^1.0.0');
   });
 
   it('does NOT write supabase config files', async () => {
@@ -92,7 +104,7 @@ describe('generateConvex', () => {
       [join(OUT_DIR, 'package.json')]: INITIAL_ROOT_PKG,
     });
     const { generateConvex } = await import('../../cli/generators/convex.js');
-    await generateConvex('my-project', OUT_DIR);
+    await generateConvex('my-project', OUT_DIR, DEFAULT_OPTIONS);
 
     const files = vol.toJSON();
     const outKeys = Object.keys(files).filter((p) => p.startsWith(OUT_DIR));
@@ -105,50 +117,47 @@ describe('generateConvex', () => {
       [join(OUT_DIR, 'package.json')]: INITIAL_ROOT_PKG,
     });
     const { generateConvex } = await import('../../cli/generators/convex.js');
-    await generateConvex('my-project', OUT_DIR);
+    await generateConvex('my-project', OUT_DIR, DEFAULT_OPTIONS);
 
     const schema = vol.readFileSync(join(OUT_DIR, 'convex', 'schema.ts'), 'utf8') as string;
     expect(schema).toContain('my-project');
     expect(schema).not.toContain('{{projectName}}');
   });
 
-  it('creates apps/web/src/lib/use-upgrade.ts with Stripe hook', async () => {
+  it('does not create use-upgrade.ts (Stripe hook removed)', async () => {
     vol.fromJSON({
       ...TEMPLATE_FILES,
       [join(OUT_DIR, 'package.json')]: INITIAL_ROOT_PKG,
     });
     const { generateConvex } = await import('../../cli/generators/convex.js');
-    await generateConvex('my-project', OUT_DIR);
+    await generateConvex('my-project', OUT_DIR, DEFAULT_OPTIONS);
 
     const hookPath = join(OUT_DIR, 'apps', 'web', 'src', 'lib', 'use-upgrade.ts');
-    expect(vol.existsSync(hookPath)).toBe(true);
-
-    const content = vol.readFileSync(hookPath, 'utf8') as string;
-    expect(content).toContain('useUpgrade');
-    expect(content).toContain('createCheckoutSession');
+    expect(vol.existsSync(hookPath)).toBe(false);
   });
 
-  it('adds stripe to root package.json dependencies', async () => {
+  it('adds pinned convex dependencies to root package.json', async () => {
     vol.fromJSON({
       ...TEMPLATE_FILES,
       [join(OUT_DIR, 'package.json')]: INITIAL_ROOT_PKG,
     });
     const { generateConvex } = await import('../../cli/generators/convex.js');
-    await generateConvex('my-project', OUT_DIR);
+    await generateConvex('my-project', OUT_DIR, DEFAULT_OPTIONS);
 
     const pkg = JSON.parse(
       vol.readFileSync(join(OUT_DIR, 'package.json'), 'utf8') as string,
     );
-    expect(pkg.dependencies?.stripe).toBe('latest');
-    expect(pkg.dependencies?.['@stripe/stripe-js']).toBe('latest');
+    expect(pkg.dependencies?.convex).toBe('^1.0.0');
+    expect(pkg.dependencies?.['@convex-dev/auth']).toBe('^0.0.80');
+    expect(pkg.dependencies?.['@auth/core']).toBe('^0.37.0');
   });
 
   it('throws when template directory does not exist', async () => {
     // Only web package.json — no template dir in vol
     vol.fromJSON({ [join(OUT_DIR, 'package.json')]: INITIAL_ROOT_PKG });
     const { generateConvex } = await import('../../cli/generators/convex.js');
-    await expect(generateConvex('my-project', OUT_DIR)).rejects.toThrow(
-      'Convex backend template directory not found',
+    await expect(generateConvex('my-project', OUT_DIR, DEFAULT_OPTIONS)).rejects.toThrow(
+      '[Convex] backend template directory not found',
     );
   });
 });

@@ -10,15 +10,17 @@ const TEMPLATE_DIR = join(
   'mobile',
 );
 
-const SCOPE = '@monkilabs';
-
 /**
- * Replaces `{{projectName}}` and `{{scope}}` placeholders in a string.
+ * Replaces `{{projectName}}`, `{{scope}}`, and `{{appId}}` placeholders in a string.
  */
 function interpolate(content: string, projectName: string): string {
+  // Derive a valid Java package / iOS bundle identifier from the project name.
+  // Android/iOS require segments that match [a-zA-Z][a-zA-Z0-9_]*, so strip hyphens.
+  const safeId = projectName.replaceAll('-', '').replaceAll('_', '');
   return content
     .replaceAll('{{projectName}}', projectName)
-    .replaceAll('{{scope}}', SCOPE);
+    .replaceAll('{{scope}}', `@${projectName}`)
+    .replaceAll('{{appId}}', `com.${safeId}.app`);
 }
 
 /**
@@ -46,8 +48,15 @@ async function copyInterpolated(
       const resolvedDest = destPath.endsWith('.tpl')
         ? destPath.slice(0, -4)
         : destPath;
-      const raw = await readFile(srcPath, 'utf8');
-      await writeFile(resolvedDest, interpolate(raw, projectName), 'utf8');
+      // Read as buffer first to detect binary files (images, fonts, etc.)
+      const buf = await readFile(srcPath);
+      if (buf.includes(0)) {
+        // Binary file — copy as-is without interpolation
+        await writeFile(resolvedDest, buf);
+      } else {
+        const raw = buf.toString('utf8');
+        await writeFile(resolvedDest, interpolate(raw, projectName), 'utf8');
+      }
     }
   }
 }
@@ -58,10 +67,7 @@ async function copyInterpolated(
  *
  * Token substitutions applied to all file contents:
  *   - `{{projectName}}` → `projectName`
- *   - `{{scope}}`       → `@monkilabs`
- *
- * The resulting `capacitor.config.ts` will have:
- *   `appId: 'com.monkilab.<projectName>'`
+ *   - `{{scope}}`       → `@<projectName>`
  */
 export async function generateIonicApp(
   projectName: string,
@@ -70,7 +76,7 @@ export async function generateIonicApp(
   const mobileTemplateStat = await stat(TEMPLATE_DIR).catch(() => null);
   if (!mobileTemplateStat?.isDirectory()) {
     throw new Error(
-      `Ionic mobile template directory not found: ${TEMPLATE_DIR}`,
+      `[Ionic] mobile template directory not found: ${TEMPLATE_DIR}`,
     );
   }
 
