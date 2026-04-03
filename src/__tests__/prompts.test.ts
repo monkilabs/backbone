@@ -5,16 +5,46 @@ vi.mock('@clack/prompts', () => ({
   intro: vi.fn(),
   outro: vi.fn(),
   select: vi.fn(),
+  multiselect: vi.fn(),
   isCancel: vi.fn().mockReturnValue(false),
   cancel: vi.fn(),
 }));
 
 import { collectOptions } from '../cli/prompts.js';
 
+function mockAllSelects(overrides: {
+  monorepo?: string;
+  framework?: string;
+  backend?: string;
+  cms?: string;
+  testing?: string;
+  deployment?: string;
+  mobile?: string;
+  packages?: string[];
+} = {}) {
+  const selectMock = vi.mocked(clack.select);
+  const fw = overrides.framework ?? 'nextjs';
+  selectMock
+    .mockResolvedValueOnce((overrides.monorepo ?? 'nx') as never)
+    .mockResolvedValueOnce(fw as never)
+    .mockResolvedValueOnce((overrides.backend ?? 'convex') as never)
+    .mockResolvedValueOnce((overrides.cms ?? 'none') as never)
+    .mockResolvedValueOnce((overrides.testing ?? 'playwright') as never)
+    .mockResolvedValueOnce((overrides.deployment ?? 'none') as never);
+
+  // Mobile prompt is skipped when framework is astro
+  if (fw !== 'astro') {
+    selectMock.mockResolvedValueOnce((overrides.mobile ?? 'ionic') as never);
+  }
+
+  vi.mocked(clack.multiselect).mockResolvedValueOnce(
+    (overrides.packages ?? ['uiLib', 'emailLib', 'llmLib']) as never,
+  );
+}
+
 describe('collectOptions()', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    // Default: not cancelled
     vi.mocked(clack.isCancel).mockReturnValue(false);
   });
 
@@ -22,62 +52,77 @@ describe('collectOptions()', () => {
     vi.restoreAllMocks();
   });
 
-  describe('happy path — backend: convex', () => {
-    it('resolves with correct projectName and backend', async () => {
-      vi.mocked(clack.select).mockResolvedValue('convex' as never);
-
+  describe('happy path — default choices', () => {
+    it('resolves with full CliOptions', async () => {
+      mockAllSelects();
       const result = await collectOptions('my-app');
-      expect(result).toEqual({ projectName: 'my-app', backend: 'convex' });
+      expect(result).toEqual({
+        projectName: 'my-app',
+        monorepo: 'nx',
+        framework: 'nextjs',
+        backend: 'convex',
+        cms: 'none',
+        testing: 'playwright',
+        deployment: 'none',
+        mobile: 'ionic',
+        packages: { uiLib: true, emailLib: true, llmLib: true },
+      });
     });
 
     it('calls clack.intro() exactly once', async () => {
-      vi.mocked(clack.select).mockResolvedValue('convex' as never);
+      mockAllSelects();
       await collectOptions('my-app');
       expect(clack.intro).toHaveBeenCalledOnce();
     });
 
     it('calls clack.outro() exactly once', async () => {
-      vi.mocked(clack.select).mockResolvedValue('convex' as never);
+      mockAllSelects();
       await collectOptions('my-app');
       expect(clack.outro).toHaveBeenCalledOnce();
     });
   });
 
-  describe('happy path — backend: supabase', () => {
-    it('resolves with backend: supabase', async () => {
-      vi.mocked(clack.select).mockResolvedValue('supabase' as never);
-
+  describe('happy path — alternative choices', () => {
+    it('resolves with astro + supabase + sanity + cypress', async () => {
+      mockAllSelects({
+        monorepo: 'turborepo',
+        framework: 'astro',
+        backend: 'supabase',
+        cms: 'sanity',
+        testing: 'cypress',
+        deployment: 'vercel',
+        mobile: 'none',
+        packages: ['uiLib'],
+      });
       const result = await collectOptions('my-app');
-      expect(result).toEqual({ projectName: 'my-app', backend: 'supabase' });
+      expect(result).toEqual({
+        projectName: 'my-app',
+        monorepo: 'turborepo',
+        framework: 'astro',
+        backend: 'supabase',
+        cms: 'sanity',
+        testing: 'cypress',
+        deployment: 'vercel',
+        mobile: 'none',
+        packages: { uiLib: true, emailLib: false, llmLib: false },
+      });
     });
 
     it('preserves the passed projectName unchanged', async () => {
-      vi.mocked(clack.select).mockResolvedValue('supabase' as never);
-
+      mockAllSelects();
       const result = await collectOptions('cool-project');
       expect(result.projectName).toBe('cool-project');
-    });
-
-    it('calls intro and outro each exactly once', async () => {
-      vi.mocked(clack.select).mockResolvedValue('supabase' as never);
-      await collectOptions('my-app');
-      expect(clack.intro).toHaveBeenCalledOnce();
-      expect(clack.outro).toHaveBeenCalledOnce();
     });
   });
 
   describe('cancellation', () => {
-    it('calls process.exit(0) when user cancels', async () => {
+    it('throws CancelledError when user cancels', async () => {
       const cancelSymbol = Symbol('cancel');
       vi.mocked(clack.select).mockResolvedValue(cancelSymbol as never);
       vi.mocked(clack.isCancel).mockReturnValue(true);
 
-      const exitSpy = vi.spyOn(process, 'exit').mockImplementation((() => {
-        throw new Error('PROCESS_EXIT_0');
-      }) as never);
-
-      await expect(collectOptions('my-app')).rejects.toThrow('PROCESS_EXIT_0');
-      expect(exitSpy).toHaveBeenCalledWith(0);
+      const { CancelledError } = await import('../cli/types.js');
+      await expect(collectOptions('my-app')).rejects.toThrow(CancelledError);
     });
 
     it('calls clack.cancel() with a message before exiting', async () => {
@@ -91,6 +136,54 @@ describe('collectOptions()', () => {
 
       await expect(collectOptions('my-app')).rejects.toThrow();
       expect(clack.cancel).toHaveBeenCalledOnce();
+    });
+  });
+
+  describe('astro framework filtering', () => {
+    it('excludes convex from backend options when framework is astro', async () => {
+      mockAllSelects({
+        framework: 'astro',
+        backend: 'supabase',
+        mobile: 'none',
+        packages: [],
+      });
+      const result = await collectOptions('my-app');
+      expect(result.framework).toBe('astro');
+      expect(result.backend).toBe('supabase');
+      // Verify select was called for backend with options NOT including convex
+      const selectCalls = vi.mocked(clack.select).mock.calls;
+      // 3rd call is backend (monorepo=0, framework=1, backend=2)
+      const backendCall = selectCalls[2];
+      const backendOpts = (backendCall[0] as { options: { value: string }[] }).options;
+      expect(backendOpts.map((o: { value: string }) => o.value)).not.toContain('convex');
+    });
+
+    it('skips mobile prompt when framework is astro', async () => {
+      mockAllSelects({
+        framework: 'astro',
+        backend: 'supabase',
+        mobile: 'none',
+        packages: [],
+      });
+      const result = await collectOptions('my-app');
+      expect(result.mobile).toBe('none');
+      // With astro: select is called 6 times (monorepo, framework, backend, cms, testing, deployment)
+      // Without astro: select is called 7 times (+ mobile)
+      expect(vi.mocked(clack.select)).toHaveBeenCalledTimes(6);
+    });
+
+    it('excludes uiLib from package options when framework is astro', async () => {
+      mockAllSelects({
+        framework: 'astro',
+        backend: 'supabase',
+        mobile: 'none',
+        packages: ['emailLib'],
+      });
+      const result = await collectOptions('my-app');
+      expect(result.packages.uiLib).toBe(false);
+      const mselectCalls = vi.mocked(clack.multiselect).mock.calls;
+      const pkgOpts = (mselectCalls[0][0] as { options: { value: string }[] }).options;
+      expect(pkgOpts.map((o: { value: string }) => o.value)).not.toContain('uiLib');
     });
   });
 });

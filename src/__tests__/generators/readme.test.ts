@@ -14,6 +14,11 @@ const OUT_DIR = '/test-output';
 
 import { generateReadme } from '../../cli/generators/readme.js';
 
+import type { CliOptions } from '../../cli/types.js';
+function makeOptions(overrides: Partial<CliOptions> = {}): CliOptions {
+  return { projectName: 'test-app', monorepo: 'nx', framework: 'nextjs', backend: 'convex', cms: 'none', testing: 'playwright', deployment: 'none', mobile: 'ionic', packages: { uiLib: true, emailLib: true, llmLib: true }, ...overrides };
+}
+
 describe('generateReadme()', () => {
   beforeEach(() => {
     vol.reset();
@@ -21,7 +26,7 @@ describe('generateReadme()', () => {
 
   describe('convex backend', () => {
     beforeEach(async () => {
-      await generateReadme('my-app', OUT_DIR, 'convex');
+      await generateReadme('my-app', OUT_DIR, makeOptions({ backend: 'convex' }));
     });
 
     it('creates README.md', () => {
@@ -62,7 +67,7 @@ describe('generateReadme()', () => {
 
   describe('supabase backend', () => {
     beforeEach(async () => {
-      await generateReadme('my-app', OUT_DIR, 'supabase');
+      await generateReadme('my-app', OUT_DIR, makeOptions({ backend: 'supabase' }));
     });
 
     it('creates README.md with project name', () => {

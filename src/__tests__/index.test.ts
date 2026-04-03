@@ -86,10 +86,34 @@ describe('main()', () => {
       expect(collectOptions).not.toHaveBeenCalled();
       expect(create).not.toHaveBeenCalled();
     });
+
+    it('calls process.exit(1) for reserved name: node_modules', async () => {
+      process.argv = ['node', 'cli', 'node_modules'];
+
+      await expect(main()).rejects.toThrow();
+      expect(exitSpy).toHaveBeenCalledWith(1);
+    });
+
+    it('calls process.exit(1) for reserved name: dist', async () => {
+      process.argv = ['node', 'cli', 'dist'];
+
+      await expect(main()).rejects.toThrow();
+      expect(exitSpy).toHaveBeenCalledWith(1);
+    });
   });
 
   describe('valid project name', () => {
-    const options = { projectName: 'valid-app', backend: 'convex' as const };
+    const options = {
+      projectName: 'valid-app',
+      monorepo: 'nx' as const,
+      framework: 'nextjs' as const,
+      backend: 'convex' as const,
+      cms: 'none' as const,
+      testing: 'playwright' as const,
+      deployment: 'none' as const,
+      mobile: 'ionic' as const,
+      packages: { uiLib: true, emailLib: true, llmLib: true },
+    };
 
     beforeEach(() => {
       process.argv = ['node', 'cli', 'valid-app'];
@@ -124,7 +148,14 @@ describe('main()', () => {
       process.argv = ['node', 'cli', 'valid-app'];
       vi.mocked(collectOptions).mockResolvedValue({
         projectName: 'valid-app',
+        monorepo: 'nx',
+        framework: 'nextjs',
         backend: 'convex',
+        cms: 'none',
+        testing: 'playwright',
+        deployment: 'none',
+        mobile: 'ionic',
+        packages: { uiLib: true, emailLib: true, llmLib: true },
       });
       vi.mocked(create).mockRejectedValue(new Error('scaffold failed'));
 

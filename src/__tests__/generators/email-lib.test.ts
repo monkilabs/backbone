@@ -18,7 +18,7 @@ const OUT_DIR = '/test-output';
 
 const TEMPLATE_FILES = {
   [join(TEMPLATE_DIR, 'package.json')]: JSON.stringify({
-    name: '{{scope}}/{{projectName}}-email',
+    name: '{{scope}}/email',
     version: '0.0.1',
     dependencies: {},
   }),
@@ -58,7 +58,7 @@ describe('generateEmailLib', () => {
     const pkg = JSON.parse(
       vol.readFileSync(join(OUT_DIR, 'packages', 'email', 'package.json'), 'utf8') as string,
     );
-    expect(pkg.name).toBe('@monkilabs/my-project-email');
+    expect(pkg.name).toBe('@my-project/email');
   });
 
   it('copies resend.ts to output', async () => {
@@ -82,6 +82,6 @@ describe('generateEmailLib', () => {
     const pkg = JSON.parse(
       vol.readFileSync(join(OUT_DIR, 'packages', 'email', 'package.json'), 'utf8') as string,
     );
-    expect(pkg.name).toBe('@monkilabs/cool-startup-email');
+    expect(pkg.name).toBe('@cool-startup/email');
   });
 });

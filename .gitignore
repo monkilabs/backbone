@@ -14,6 +14,10 @@
 
 # production
 /build
+dist/
+
+# generated fixture output (test-app/ is created by integration tests)
+test-app/
 
 # misc
 .DS_Store

@@ -1,5 +1,5 @@
 {
-  "name": "{{scope}}/{{projectName}}-web",
+  "name": "{{scope}}/web",
   "version": "0.0.1",
   "private": true,
   "scripts": {

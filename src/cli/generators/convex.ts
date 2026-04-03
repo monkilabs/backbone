@@ -1,6 +1,7 @@
 import { mkdir, readdir, readFile, stat, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import type { CliOptions } from '../types.js';
 
 const TEMPLATE_DIR = join(
   dirname(fileURLToPath(import.meta.url)),
@@ -134,40 +135,6 @@ export default function RootLayout({ children }: { children: ReactNode }) {
 }
 `;
 
-const STRIPE_UPGRADE_HOOK = `'use client';
-
-import { useState } from 'react';
-import { useAction, useConvexAuth } from 'convex/react';
-import { api } from '../../../../convex/_generated/api';
-
-/**
- * Creates a Stripe Checkout session and redirects to the payment page.
- * Customise the default interval or add plan tiers as needed.
- */
-export function useUpgrade() {
-  const [isUpgrading, setIsUpgrading] = useState(false);
-  const { isAuthenticated } = useConvexAuth();
-  const createCheckoutSession = useAction(api.stripe.createCheckoutSession);
-
-  async function upgrade(interval: 'monthly' | 'yearly' = 'yearly') {
-    if (!isAuthenticated) {
-      window.location.href = '/sign-up?redirect=pricing';
-      return;
-    }
-    setIsUpgrading(true);
-    try {
-      const checkoutUrl = await createCheckoutSession({ interval });
-      window.location.href = checkoutUrl;
-    } catch (error) {
-      setIsUpgrading(false);
-      throw error;
-    }
-  }
-
-  return { upgrade, isUpgrading };
-}
-`;
-
 const CONVEX_AUTH_NAV = `'use client';
 
 import Link from 'next/link';
@@ -222,8 +189,15 @@ async function copyInterpolated(
       const resolvedDest = destPath.endsWith('.tpl')
         ? destPath.slice(0, -4)
         : destPath;
-      const raw = await readFile(srcPath, 'utf8');
-      await writeFile(resolvedDest, interpolate(raw, projectName), 'utf8');
+      // Read as buffer first to detect binary files (images, fonts, etc.)
+      const buf = await readFile(srcPath);
+      if (buf.includes(0)) {
+        // Binary file — copy as-is without interpolation
+        await writeFile(resolvedDest, buf);
+      } else {
+        const raw = buf.toString('utf8');
+        await writeFile(resolvedDest, interpolate(raw, projectName), 'utf8');
+      }
     }
   }
 }
@@ -237,11 +211,12 @@ async function copyInterpolated(
 export async function generateConvex(
   projectName: string,
   outDir: string,
+  options: CliOptions,
 ): Promise<void> {
   const templateStat = await stat(TEMPLATE_DIR).catch(() => null);
   if (!templateStat?.isDirectory()) {
     throw new Error(
-      `Convex backend template directory not found: ${TEMPLATE_DIR}`,
+      `[Convex] backend template directory not found: ${TEMPLATE_DIR}`,
     );
   }
 
@@ -251,8 +226,8 @@ export async function generateConvex(
   const libDir = join(outDir, 'apps', 'web', 'src', 'lib');
   await mkdir(libDir, { recursive: true });
   await writeFile(join(libDir, 'backend.ts'), CONVEX_SHIM, 'utf8');
+
   await writeFile(join(libDir, 'auth-actions.ts'), CONVEX_AUTH_ACTIONS, 'utf8');
-  await writeFile(join(libDir, 'use-upgrade.ts'), STRIPE_UPGRADE_HOOK, 'utf8');
 
   const appDir = join(outDir, 'apps', 'web', 'src', 'app');
   await mkdir(appDir, { recursive: true });
@@ -274,6 +249,11 @@ export async function generateConvex(
     dependencies?: Record<string, string>;
     [key: string]: unknown;
   };
-  pkg.dependencies = { ...pkg.dependencies, convex: 'latest', '@convex-dev/auth': 'latest', '@auth/core': 'latest', oslo: 'latest', stripe: 'latest', '@stripe/stripe-js': 'latest' };
+  const convexDeps: Record<string, string> = {
+    convex: '^1.0.0',
+    '@convex-dev/auth': '^0.0.80',
+    '@auth/core': '^0.37.0',
+  };
+  pkg.dependencies = { ...pkg.dependencies, ...convexDeps };
   await writeFile(pkgPath, JSON.stringify(pkg, null, 2) + '\n', 'utf8');
 }

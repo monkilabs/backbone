@@ -18,12 +18,12 @@ const OUT_DIR = '/test-output';
 
 const TEMPLATE_FILES = {
   [join(TEMPLATE_DIR, 'package.json')]: JSON.stringify({
-    name: '{{scope}}/{{projectName}}-llm',
+    name: '{{scope}}/llm',
     version: '0.0.1',
     dependencies: {},
   }),
   [join(TEMPLATE_DIR, 'tsconfig.json')]: '{"extends": "../../tsconfig.base.json"}',
-  [join(TEMPLATE_DIR, 'src', 'index.ts')]: '// {{scope}}/{{projectName}}-llm — entry point\nexport {};',
+  [join(TEMPLATE_DIR, 'src', 'index.ts')]: '// {{scope}}/llm — entry point\nexport {};',
 };
 
 describe('generateLlmLib', () => {
@@ -56,7 +56,7 @@ describe('generateLlmLib', () => {
     const pkg = JSON.parse(
       vol.readFileSync(join(OUT_DIR, 'packages', 'llm', 'package.json'), 'utf8') as string,
     );
-    expect(pkg.name).toBe('@monkilabs/my-project-llm');
+    expect(pkg.name).toBe('@my-project/llm');
   });
 
   it('interpolates tokens in src/index.ts', async () => {
@@ -68,7 +68,7 @@ describe('generateLlmLib', () => {
       join(OUT_DIR, 'packages', 'llm', 'src', 'index.ts'),
       'utf8',
     ) as string;
-    expect(src).toContain('@monkilabs/my-project-llm');
+    expect(src).toContain('@my-project/llm');
     expect(src).not.toContain('{{projectName}}');
     expect(src).not.toContain('{{scope}}');
   });
@@ -81,6 +81,6 @@ describe('generateLlmLib', () => {
     const pkg = JSON.parse(
       vol.readFileSync(join(OUT_DIR, 'packages', 'llm', 'package.json'), 'utf8') as string,
     );
-    expect(pkg.name).toBe('@monkilabs/cool-startup-llm');
+    expect(pkg.name).toBe('@cool-startup/llm');
   });
 });

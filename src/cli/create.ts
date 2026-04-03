@@ -1,64 +1,294 @@
 import * as clack from '@clack/prompts';
+import { existsSync } from 'node:fs';
+import { mkdir, mkdtemp, readdir, readFile, rename, rm, unlink, cp } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { generateNxWorkspace } from './generators/nx.js';
+import { generateTurborepo } from './generators/turborepo.js';
 import { generateNextjsApp } from './generators/nextjs.js';
+import { generateAstroApp } from './generators/astro.js';
 import { generateIonicApp } from './generators/ionic.js';
 import { generateUiLib } from './generators/ui-lib.js';
 import { generateLlmLib } from './generators/llm-lib.js';
 import { generateEmailLib } from './generators/email-lib.js';
 import { generateConvex } from './generators/convex.js';
 import { generateSupabase } from './generators/supabase.js';
+import { generatePrisma } from './generators/prisma.js';
+import { generateSanity } from './generators/sanity.js';
+import { generateContentful } from './generators/contentful.js';
+import { generateStrapi } from './generators/strapi.js';
+import { generateCypress } from './generators/cypress.js';
+import { generatePlaywright } from './generators/playwright.js';
+import { generateVitest } from './generators/vitest.js';
+import { generateVercel } from './generators/vercel.js';
+import { generateNetlify } from './generators/netlify.js';
 import { generateGithubActions } from './generators/github-actions.js';
 import { generateReadme } from './generators/readme.js';
-import type { CliOptions } from './prompts.js';
+import { isValidProjectName, type CliOptions } from './types.js';
+
+const NX_CLEANUP_DIRS = ['apps', 'packages', 'backend', 'convex', 'supabase', 'templates', 'docs'];
+
+/**
+ * Remove Nx-specific `project.json` files from the output directory.
+ *
+ * Only `project.json` is removed (not nx.json or other Nx config files) because
+ * the Turborepo workspace still uses some shared Nx-compatible tooling (like
+ * generators that produce project.json). Removing the full Nx config would break
+ * those generator templates. The root nx.json is not created in Turborepo mode.
+ */
+async function removeNxProjectFiles(outDir: string): Promise<void> {
+  for (const base of NX_CLEANUP_DIRS) {
+    const baseDir = join(outDir, base);
+    let entries: import('node:fs').Dirent[];
+    try {
+      entries = await readdir(baseDir, { withFileTypes: true });
+    } catch (err: unknown) {
+      if (err instanceof Error && 'code' in err && (err as NodeJS.ErrnoException).code === 'ENOENT') {
+        continue;
+      }
+      throw err;
+    }
+    for (const entry of entries) {
+      if (!entry.isDirectory()) continue;
+      const projectJson = join(baseDir, entry.name, 'project.json');
+      try {
+        const content = await readFile(projectJson, 'utf8');
+        // Only remove if it looks like an Nx project.json
+        if (content.includes('nx/schemas/project-schema.json')) {
+          await unlink(projectJson);
+        }
+      } catch (err: unknown) {
+        if (err instanceof Error && 'code' in err && (err as NodeJS.ErrnoException).code === 'ENOENT') {
+          continue;
+        }
+        throw err;
+      }
+    }
+  }
+}
 
 export async function create(options: CliOptions): Promise<void> {
   const outDir = join(process.cwd(), options.projectName);
+
+  // Validate incompatible option combinations
+  if (options.framework === 'astro' && options.mobile === 'ionic') {
+    throw new Error(
+      'Ionic requires React and is not compatible with the Astro framework. ' +
+      'Choose Next.js as the framework or set mobile to "none".',
+    );
+  }
+
+  if (options.framework === 'astro' && options.backend === 'convex') {
+    throw new Error(
+      'Convex currently requires React and is not compatible with the Astro framework. ' +
+      'Choose Next.js as the framework or use Supabase/Prisma as the backend.',
+    );
+  }
+
+  if (options.framework === 'astro' && options.packages.uiLib) {
+    throw new Error(
+      'The UI library package uses React and is not compatible with the Astro framework. ' +
+      'Choose Next.js as the framework or deselect the UI library package.',
+    );
+  }
+
+  if (!isValidProjectName(options.projectName)) {
+    throw new Error(
+      'Project name must start with a lowercase letter, contain only lowercase letters, numbers, hyphens, or underscores, and must not be a reserved name.',
+    );
+  }
+
+  if (existsSync(outDir)) {
+    throw new Error(`Output directory already exists: ${outDir}`);
+  }
+
+  // Scaffold into a temp directory so failures don't leave partial output
+  const tempDir = await mkdtemp(join(tmpdir(), 'backbone-'));
   const spinner = clack.spinner();
 
   try {
-    spinner.start('Generating Nx workspace…');
-    await generateNxWorkspace(options.projectName, outDir);
-    spinner.stop('Nx workspace created');
+    // Generator ordering contract — generators in later phases may depend on
+    // artifacts created by earlier phases. DO NOT reorder without verifying
+    // that each generator's preconditions are still met.
+    //
+    // 1. Monorepo — creates root package.json and workspace structure
+    //    (ALL subsequent generators assume root package.json exists)
+    // 2. Framework, Mobile, Packages — create app/package scaffolds
+    // 3. Backend — mutates root package.json; must run after monorepo
+    // 4. CMS, Testing, Vitest, Deployment — independent of each other
+    // 5. Always-on: GitHub Actions, README
+    // 6. Cleanup: removeNxProjectFiles (turborepo mode only)
 
-    spinner.start('Generating Next.js app…');
-    await generateNextjsApp(options.projectName, outDir);
-    spinner.stop('Next.js app created');
-
-    spinner.start('Generating Ionic app…');
-    await generateIonicApp(options.projectName, outDir);
-    spinner.stop('Ionic app created');
-
-    spinner.start('Generating UI library…');
-    await generateUiLib(options.projectName, outDir);
-    spinner.stop('UI library created');
-
-    spinner.start('Generating LLM library…');
-    await generateLlmLib(options.projectName, outDir);
-    spinner.stop('LLM library created');
-
-    spinner.start('Generating Email library…');
-    await generateEmailLib(options.projectName, outDir);
-    spinner.stop('Email library created');
-
-    if (options.backend === 'convex') {
-      spinner.start('Generating Convex backend…');
-      await generateConvex(options.projectName, outDir);
-      spinner.stop('Convex backend created');
+    // Monorepo
+    if (options.monorepo === 'nx') {
+      spinner.start('Generating Nx workspace…');
+      await generateNxWorkspace(options.projectName, tempDir, options);
+      spinner.stop('Nx workspace created');
     } else {
-      spinner.start('Generating Supabase backend…');
-      await generateSupabase(options.projectName, outDir);
-      spinner.stop('Supabase backend created');
+      spinner.start('Generating Turborepo workspace…');
+      await generateTurborepo(options.projectName, tempDir, options);
+      spinner.stop('Turborepo workspace created');
     }
 
+    // Framework
+    if (options.framework === 'nextjs') {
+      spinner.start('Generating Next.js app…');
+      await generateNextjsApp(options.projectName, tempDir);
+      spinner.stop('Next.js app created');
+    } else {
+      spinner.start('Generating Astro app…');
+      await generateAstroApp(options.projectName, tempDir, options);
+      spinner.stop('Astro app created');
+    }
+
+    // Mobile
+    if (options.mobile !== 'none') {
+      spinner.start('Generating Ionic app…');
+      await generateIonicApp(options.projectName, tempDir);
+      spinner.stop('Ionic app created');
+    }
+
+    // Packages
+    if (options.packages.uiLib) {
+      spinner.start('Generating UI library…');
+      await generateUiLib(options.projectName, tempDir);
+      spinner.stop('UI library created');
+    }
+
+    if (options.packages.emailLib) {
+      spinner.start('Generating Email library…');
+      await generateEmailLib(options.projectName, tempDir);
+      spinner.stop('Email library created');
+    }
+
+    if (options.packages.llmLib) {
+      spinner.start('Generating LLM library…');
+      await generateLlmLib(options.projectName, tempDir);
+      spinner.stop('LLM library created');
+    }
+
+    // Backend
+    if (options.backend === 'convex') {
+      spinner.start('Generating Convex backend…');
+      await generateConvex(options.projectName, tempDir, options);
+      spinner.stop('Convex backend created');
+    } else if (options.backend === 'supabase') {
+      spinner.start('Generating Supabase backend…');
+      await generateSupabase(options.projectName, tempDir, options);
+      spinner.stop('Supabase backend created');
+    } else {
+      spinner.start('Generating Prisma setup…');
+      await generatePrisma(options.projectName, tempDir, options);
+      spinner.stop('Prisma setup created');
+    }
+
+    // CMS
+    if (options.cms === 'sanity') {
+      spinner.start('Generating Sanity CMS…');
+      await generateSanity(options.projectName, tempDir, options);
+      spinner.stop('Sanity CMS created');
+    } else if (options.cms === 'contentful') {
+      spinner.start('Generating Contentful CMS…');
+      await generateContentful(options.projectName, tempDir, options);
+      spinner.stop('Contentful CMS created');
+    } else if (options.cms === 'strapi') {
+      spinner.start('Generating Strapi CMS…');
+      await generateStrapi(options.projectName, tempDir, options);
+      spinner.stop('Strapi CMS created');
+    }
+
+    // E2E testing
+    if (options.testing === 'cypress') {
+      spinner.start('Generating Cypress setup…');
+      await generateCypress(options.projectName, tempDir, options);
+      spinner.stop('Cypress setup created');
+    } else {
+      spinner.start('Generating Playwright setup…');
+      await generatePlaywright(options.projectName, tempDir, options);
+      spinner.stop('Playwright setup created');
+    }
+
+    // Unit testing — always included
+    spinner.start('Generating Vitest config…');
+    await generateVitest(options.projectName, tempDir);
+    spinner.stop('Vitest config created');
+
+    // Deployment
+    if (options.deployment === 'vercel') {
+      spinner.start('Generating Vercel config…');
+      await generateVercel(options.projectName, tempDir, options);
+      spinner.stop('Vercel config created');
+    } else if (options.deployment === 'netlify') {
+      spinner.start('Generating Netlify config…');
+      await generateNetlify(options.projectName, tempDir, options);
+      spinner.stop('Netlify config created');
+    }
+
+    // Always-on generators
     spinner.start('Generating GitHub Actions workflows…');
-    await generateGithubActions(options.projectName, outDir, options.backend);
+    await generateGithubActions(options.projectName, tempDir, options);
     spinner.stop('GitHub Actions workflows created');
 
     spinner.start('Generating README…');
-    await generateReadme(options.projectName, outDir, options.backend);
+    await generateReadme(options.projectName, tempDir, options);
     spinner.stop('README created');
+
+    // Clean up Nx-specific project.json files in Turborepo mode
+    if (options.monorepo === 'turborepo') {
+      spinner.start('Cleaning up Nx artifacts…');
+      await removeNxProjectFiles(tempDir);
+      spinner.stop('Cleanup complete');
+    }
+
+    // All generators succeeded — move to final location.
+    // existsSync guards against the common concurrent-creation case; rename error handling
+    // catches the remaining race window (EEXIST/ENOTEMPTY) atomically.
+    if (existsSync(outDir)) {
+      throw new Error(`Output directory was created while scaffolding: ${outDir}`);
+    }
+    try {
+      await rename(tempDir, outDir);
+    } catch (renameErr) {
+      const code = renameErr instanceof Error && 'code' in renameErr
+        ? (renameErr as NodeJS.ErrnoException).code
+        : undefined;
+      if (code === 'EEXIST' || code === 'ENOTEMPTY') {
+        throw new Error(`Output directory was created while scaffolding: ${outDir}`);
+      } else if (code === 'EXDEV') {
+        // EXDEV: cross-device rename not supported; fall back to recursive copy.
+        // mkdir (without recursive) fails atomically with EEXIST if outDir was concurrently created.
+        try {
+          await mkdir(outDir);
+        } catch (mkdirErr) {
+          if (
+            mkdirErr instanceof Error &&
+            'code' in mkdirErr &&
+            (mkdirErr as NodeJS.ErrnoException).code === 'EEXIST'
+          ) {
+            throw new Error(`Output directory was created while scaffolding: ${outDir}`);
+          }
+          throw mkdirErr;
+        }
+        // fs.promises.cp with recursive:true copies directory contents. Available since Node 16.7;
+        // preserveTimestamps supported since Node 18.13. The project requires Node >=22.5 (see package.json engines).
+        try {
+          await cp(tempDir, outDir, { recursive: true, preserveTimestamps: true });
+        } catch (cpErr) {
+          await rm(outDir, { recursive: true, force: true }).catch(() => undefined);
+          throw cpErr;
+        }
+        await rm(tempDir, { recursive: true, force: true });
+      } else {
+        throw renameErr;
+      }
+    }
   } catch (err) {
+    spinner.stop('Failed');
+    // Clean up temp directory on failure
+    await rm(tempDir, { recursive: true, force: true }).catch((e: unknown) => {
+      const msg = `Failed to clean up temp directory: ${e instanceof Error ? e.message : String(e)}`;
+      try { clack.log.warn(msg); } catch { console.warn(msg); }
+    });
     const message = err instanceof Error ? err.message : String(err);
     clack.log.error(message);
     throw err;
@@ -71,7 +301,7 @@ export async function create(options: CliOptions): Promise<void> {
       'Next steps:',
       `  cd ${options.projectName}`,
       '  npm install',
-      '  npx nx run-many --target=build --all',
+      `  ${options.monorepo === 'nx' ? 'npx nx serve web' : 'npx turbo dev'}`,
     ].join('\n'),
   );
 }

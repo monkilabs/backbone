@@ -1,12 +1,57 @@
-export type BackendChoice = 'convex' | 'supabase';
+export type FrameworkChoice = 'nextjs' | 'astro';
+export type BackendChoice = 'convex' | 'supabase' | 'prisma';
+export type CmsChoice = 'sanity' | 'strapi' | 'contentful' | 'none';
+export type TestingChoice = 'playwright' | 'cypress';
+export type DeploymentChoice = 'vercel' | 'netlify' | 'none';
+export type MonorepoChoice = 'nx' | 'turborepo';
+export type MobileChoice = 'ionic' | 'none';
 
-export interface ScaffoldOptions {
-  projectName: string;
-  backend: BackendChoice;
-  outputDir: string;
+/** Validates project names. */
+export const PROJECT_NAME_RE = /^[a-z][a-z0-9_-]{0,213}$/;
+
+const RESERVED_PROJECT_NAMES = new Set([
+  'node_modules', 'dist', 'build', 'test', 'src', 'lib',
+  'bin', 'tmp', 'temp', 'cache', 'coverage',
+]);
+
+/** Returns true if the name passes the regex and is not a reserved name. */
+export function isValidProjectName(name: string): boolean {
+  return PROJECT_NAME_RE.test(name) && !RESERVED_PROJECT_NAMES.has(name);
 }
 
-export interface TemplateFile {
-  src: string;  // path relative to templates/
-  dest: string; // path relative to project root
+export const FRAMEWORK_DEV_PORTS: Record<FrameworkChoice, number> = {
+  nextjs: 3000,
+  astro: 4321,
+};
+
+export interface PackageOptions {
+  uiLib: boolean;
+  emailLib: boolean;
+  llmLib: boolean;
+}
+
+/**
+ * Incompatible combinations (validated in create.ts):
+ * - astro + ionic (Ionic requires React)
+ * - astro + convex (Convex requires React)
+ * - astro + uiLib (UI library uses React)
+ */
+export interface CliOptions {
+  projectName: string;
+  framework: FrameworkChoice;
+  backend: BackendChoice;
+  cms: CmsChoice;
+  testing: TestingChoice;
+  deployment: DeploymentChoice;
+  monorepo: MonorepoChoice;
+  mobile: MobileChoice;
+  packages: PackageOptions;
+}
+
+/** Thrown when the user cancels a prompt. Callers should catch and exit gracefully. */
+export class CancelledError extends Error {
+  constructor(message = 'Setup cancelled.') {
+    super(message);
+    this.name = 'CancelledError';
+  }
 }

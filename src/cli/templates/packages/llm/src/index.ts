@@ -1,2 +1,2 @@
-// {{scope}}/{{projectName}}-llm — entry point
+// {{scope}}/llm — entry point
 export {};

@@ -1,11 +1,11 @@
 {
-  "version": "0.32.10",
+  "version": "0.32.12",
   "ide": "vscode",
   "ides": [
     "vscode"
   ],
   "installedAt": "2026-03-19T06:10:54.888Z",
-  "updatedAt": "2026-03-19T06:10:54.889Z",
+  "updatedAt": "2026-04-02T04:44:09.049Z",
   "managedPaths": {
     "framework": [
       ".github/copilot-instructions.md",
@@ -39,6 +39,7 @@
   "repoInfo": {
     "packageManager": "npm",
     "language": "typescript",
+    "mcpConfig": true,
     "testing": [
       "vitest"
     ],
@@ -46,6 +47,7 @@
       "github-actions"
     ],
     "configFiles": [
+      ".vscode/mcp.json",
       "package-lock.json",
       "package.json",
       "tsconfig.json",
