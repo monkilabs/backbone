@@ -82,6 +82,7 @@ export async function collectOptions(projectName: string): Promise<CliOptions> {
     options: [
       { value: 'vercel', label: 'Vercel', hint: 'Edge-first deployment platform' },
       { value: 'netlify', label: 'Netlify', hint: 'Web platform with serverless functions' },
+      { value: 'coolify', label: 'Coolify', hint: 'Self-hosted deployment via webhook' },
       { value: 'none', label: 'None', hint: 'No deployment config' },
     ],
   });

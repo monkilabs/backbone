@@ -2,7 +2,7 @@ export type FrameworkChoice = 'nextjs' | 'astro';
 export type BackendChoice = 'convex' | 'supabase' | 'prisma';
 export type CmsChoice = 'sanity' | 'strapi' | 'contentful' | 'none';
 export type TestingChoice = 'playwright' | 'cypress';
-export type DeploymentChoice = 'vercel' | 'netlify' | 'none';
+export type DeploymentChoice = 'vercel' | 'netlify' | 'coolify' | 'none';
 export type MonorepoChoice = 'nx' | 'turborepo';
 export type MobileChoice = 'ionic' | 'none';
 

@@ -1,11 +1,11 @@
 {
-  "version": "0.32.12",
+  "version": "0.32.13",
   "ide": "vscode",
   "ides": [
     "vscode"
   ],
   "installedAt": "2026-03-19T06:10:54.888Z",
-  "updatedAt": "2026-04-02T04:44:09.049Z",
+  "updatedAt": "2026-04-03T23:51:19.962Z",
   "managedPaths": {
     "framework": [
       ".github/copilot-instructions.md",

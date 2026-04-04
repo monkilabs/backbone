@@ -149,4 +149,27 @@ describe('generateGithubActions', () => {
     ) as string;
     expect(content).toContain("if: ${{ secrets.NETLIFY_AUTH_TOKEN != '' }}");
   });
+
+  it('includes Coolify webhook step when deployment is coolify', async () => {
+    const { generateGithubActions } = await import('../../cli/generators/github-actions.js');
+    await generateGithubActions('my-project', OUT_DIR, makeOptions({ deployment: 'coolify' }));
+
+    const content = vol.readFileSync(
+      join(OUT_DIR, '.github', 'workflows', 'deploy.yml'),
+      'utf8',
+    ) as string;
+    expect(content).toContain('Trigger Coolify deployment');
+    expect(content).toContain('COOLIFY_WEBHOOK_URL');
+  });
+
+  it('includes if-guard for COOLIFY_WEBHOOK_URL when deployment is coolify', async () => {
+    const { generateGithubActions } = await import('../../cli/generators/github-actions.js');
+    await generateGithubActions('my-project', OUT_DIR, makeOptions({ deployment: 'coolify' }));
+
+    const content = vol.readFileSync(
+      join(OUT_DIR, '.github', 'workflows', 'deploy.yml'),
+      'utf8',
+    ) as string;
+    expect(content).toContain("if: ${{ secrets.COOLIFY_WEBHOOK_URL != '' }}");
+  });
 });
