@@ -70,6 +70,17 @@ function buildWorkflow(projectName: string, options: CliOptions): string {
       '        run: npx netlify deploy --prod --auth ${{ secrets.NETLIFY_AUTH_TOKEN }} --site ${{ secrets.NETLIFY_SITE_ID }}',
       '',
     );
+  } else if (options.deployment === 'coolify') {
+    lines.push(
+      '',
+      '      - name: Trigger Coolify deployment',
+      "        if: ${{ secrets.COOLIFY_WEBHOOK_URL != '' }}",
+      '        run: |',
+      '          curl --silent --fail --show-error \\',
+      '            -X GET \\',
+      '            "${{ secrets.COOLIFY_WEBHOOK_URL }}"',
+      '',
+    );
   }
 
   return lines.join('\n');

@@ -224,7 +224,7 @@ function buildReadme(projectName: string, options: CliOptions): string {
     );
   }
 
-  if (deployment === 'none') {
+  if (deployment === 'coolify') {
     lines.push(
       '| `COOLIFY_WEBHOOK_URL` | Coolify deployment trigger URL |',
     );
