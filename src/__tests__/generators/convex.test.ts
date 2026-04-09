@@ -38,6 +38,8 @@ const DEFAULT_OPTIONS = {
   monorepo: 'turborepo' as const,
   mobile: 'none' as const,
   packages: { uiLib: false, emailLib: false, llmLib: false },
+  payments: 'none' as const,
+  observability: 'none' as const,
 };
 
 describe('generateConvex', () => {

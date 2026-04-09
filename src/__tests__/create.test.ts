@@ -74,6 +74,24 @@ vi.mock('../cli/generators/github-actions.js', () => ({
 vi.mock('../cli/generators/readme.js', () => ({
   generateReadme: vi.fn().mockResolvedValue(undefined),
 }));
+vi.mock('../cli/generators/cloudflare.js', () => ({
+  generateCloudflare: vi.fn().mockResolvedValue(undefined),
+}));
+vi.mock('../cli/generators/coolify.js', () => ({
+  generateCoolify: vi.fn().mockResolvedValue(undefined),
+}));
+vi.mock('../cli/generators/drizzle.js', () => ({
+  generateDrizzle: vi.fn().mockResolvedValue(undefined),
+}));
+vi.mock('../cli/generators/expo.js', () => ({
+  generateExpo: vi.fn().mockResolvedValue(undefined),
+}));
+vi.mock('../cli/generators/sentry.js', () => ({
+  generateSentry: vi.fn().mockResolvedValue(undefined),
+}));
+vi.mock('../cli/generators/stripe.js', () => ({
+  generateStripe: vi.fn().mockResolvedValue(undefined),
+}));
 vi.mock('node:fs', () => ({
   existsSync: vi.fn(() => false),
 }));
@@ -113,6 +131,12 @@ import { generateVercel } from '../cli/generators/vercel.js';
 import { generateNetlify } from '../cli/generators/netlify.js';
 import { generateGithubActions } from '../cli/generators/github-actions.js';
 import { generateReadme } from '../cli/generators/readme.js';
+import { generateCloudflare } from '../cli/generators/cloudflare.js';
+import { generateCoolify } from '../cli/generators/coolify.js';
+import { generateDrizzle } from '../cli/generators/drizzle.js';
+import { generateExpo } from '../cli/generators/expo.js';
+import { generateSentry } from '../cli/generators/sentry.js';
+import { generateStripe } from '../cli/generators/stripe.js';
 
 function makeOptions(overrides: Partial<CliOptions> = {}): CliOptions {
   return {
@@ -125,6 +149,8 @@ function makeOptions(overrides: Partial<CliOptions> = {}): CliOptions {
     deployment: 'none',
     mobile: 'ionic',
     packages: { uiLib: true, emailLib: true, llmLib: true },
+    payments: 'none',
+    observability: 'none',
     ...overrides,
   };
 }
@@ -578,6 +604,75 @@ describe('create()', () => {
       await create(makeOptions({ monorepo: 'nx' }));
       // In nx mode, removeNxProjectFiles is not called
       expect(readdir).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('payments choice', () => {
+    it('calls generateStripe for payments: stripe', async () => {
+      await create(makeOptions({ payments: 'stripe' }));
+      expect(generateStripe).toHaveBeenCalledOnce();
+    });
+
+    it('does NOT call generateStripe for payments: none', async () => {
+      await create(makeOptions({ payments: 'none' }));
+      expect(generateStripe).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('observability choice', () => {
+    it('calls generateSentry for observability: sentry', async () => {
+      await create(makeOptions({ observability: 'sentry' }));
+      expect(generateSentry).toHaveBeenCalledOnce();
+    });
+
+    it('does NOT call generateSentry for observability: none', async () => {
+      await create(makeOptions({ observability: 'none' }));
+      expect(generateSentry).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('deployment: cloudflare', () => {
+    it('calls generateCloudflare for deployment: cloudflare', async () => {
+      await create(makeOptions({ deployment: 'cloudflare' }));
+      expect(generateCloudflare).toHaveBeenCalledOnce();
+    });
+  });
+
+  describe('deployment: coolify', () => {
+    it('calls generateCoolify for deployment: coolify', async () => {
+      await create(makeOptions({ deployment: 'coolify' }));
+      expect(generateCoolify).toHaveBeenCalledOnce();
+    });
+  });
+
+  describe('backend: drizzle', () => {
+    it('calls generateDrizzle for backend: drizzle', async () => {
+      await create(makeOptions({ backend: 'drizzle' }));
+      expect(generateDrizzle).toHaveBeenCalledOnce();
+    });
+
+    it('does NOT call generateConvex, generateSupabase, or generatePrisma', async () => {
+      await create(makeOptions({ backend: 'drizzle' }));
+      expect(generateConvex).not.toHaveBeenCalled();
+      expect(generateSupabase).not.toHaveBeenCalled();
+      expect(generatePrisma).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('mobile: expo', () => {
+    it('calls generateExpo for mobile: expo', async () => {
+      await create(makeOptions({ mobile: 'expo' }));
+      expect(generateExpo).toHaveBeenCalledOnce();
+    });
+
+    it('does NOT call generateIonicApp for mobile: expo', async () => {
+      await create(makeOptions({ mobile: 'expo' }));
+      expect(generateIonicApp).not.toHaveBeenCalled();
+    });
+
+    it('rejects astro + expo combo', async () => {
+      const p = create(makeOptions({ framework: 'astro', mobile: 'expo', backend: 'supabase', packages: { uiLib: false, emailLib: true, llmLib: true } }));
+      await expect(p).rejects.toThrow('Expo requires React Native');
     });
   });
 });

@@ -1,10 +1,12 @@
 export type FrameworkChoice = 'nextjs' | 'astro';
-export type BackendChoice = 'convex' | 'supabase' | 'prisma';
+export type BackendChoice = 'convex' | 'supabase' | 'prisma' | 'drizzle';
 export type CmsChoice = 'sanity' | 'strapi' | 'contentful' | 'none';
 export type TestingChoice = 'playwright' | 'cypress';
-export type DeploymentChoice = 'vercel' | 'netlify' | 'coolify' | 'none';
+export type DeploymentChoice = 'vercel' | 'netlify' | 'coolify' | 'cloudflare' | 'none';
 export type MonorepoChoice = 'nx' | 'turborepo';
-export type MobileChoice = 'ionic' | 'none';
+export type MobileChoice = 'ionic' | 'expo' | 'none';
+export type PaymentsChoice = 'stripe' | 'none';
+export type ObservabilityChoice = 'sentry' | 'none';
 
 /** Validates project names. */
 export const PROJECT_NAME_RE = /^[a-z][a-z0-9_-]{0,213}$/;
@@ -33,6 +35,7 @@ export interface PackageOptions {
 /**
  * Incompatible combinations (validated in create.ts):
  * - astro + ionic (Ionic requires React)
+ * - astro + expo (Expo requires React Native)
  * - astro + convex (Convex requires React)
  * - astro + uiLib (UI library uses React)
  */
@@ -46,6 +49,8 @@ export interface CliOptions {
   monorepo: MonorepoChoice;
   mobile: MobileChoice;
   packages: PackageOptions;
+  payments: PaymentsChoice;
+  observability: ObservabilityChoice;
 }
 
 /** Thrown when the user cancels a prompt. Callers should catch and exit gracefully. */

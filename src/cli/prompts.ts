@@ -1,5 +1,5 @@
 import * as clack from '@clack/prompts';
-import type { CliOptions, FrameworkChoice, BackendChoice, CmsChoice, TestingChoice, DeploymentChoice, MonorepoChoice, MobileChoice } from './types.js';
+import type { CliOptions, FrameworkChoice, BackendChoice, CmsChoice, TestingChoice, DeploymentChoice, MonorepoChoice, MobileChoice, PaymentsChoice, ObservabilityChoice } from './types.js';
 import { CancelledError } from './types.js';
 
 export async function collectOptions(projectName: string): Promise<CliOptions> {
@@ -34,6 +34,7 @@ export async function collectOptions(projectName: string): Promise<CliOptions> {
   const backendOptions: { value: BackendChoice; label: string; hint: string }[] = [
     { value: 'supabase', label: 'Supabase', hint: 'Postgres + Auth + Storage' },
     { value: 'prisma', label: 'Prisma', hint: 'Type-safe database ORM' },
+    { value: 'drizzle', label: 'Drizzle ORM', hint: 'Type-safe SQL ORM with migrations' },
   ];
   if (framework !== 'astro') {
     backendOptions.unshift({ value: 'convex', label: 'Convex', hint: 'Real-time serverless backend' });
@@ -82,6 +83,7 @@ export async function collectOptions(projectName: string): Promise<CliOptions> {
     options: [
       { value: 'vercel', label: 'Vercel', hint: 'Edge-first deployment platform' },
       { value: 'netlify', label: 'Netlify', hint: 'Web platform with serverless functions' },
+      { value: 'cloudflare', label: 'Cloudflare', hint: 'Workers, Pages, and edge computing' },
       { value: 'coolify', label: 'Coolify', hint: 'Self-hosted deployment via webhook' },
       { value: 'none', label: 'None', hint: 'No deployment config' },
     ],
@@ -98,6 +100,7 @@ export async function collectOptions(projectName: string): Promise<CliOptions> {
       message: 'Select a mobile option:',
       options: [
         { value: 'ionic', label: 'Ionic', hint: 'Cross-platform mobile app' },
+        { value: 'expo', label: 'Expo', hint: 'React Native framework with EAS builds' },
         { value: 'none', label: 'None', hint: 'No mobile app' },
       ],
     });
@@ -128,6 +131,32 @@ export async function collectOptions(projectName: string): Promise<CliOptions> {
     throw new CancelledError();
   }
 
+  const payments = await clack.select<PaymentsChoice>({
+    message: 'Select a payments integration:',
+    options: [
+      { value: 'stripe', label: 'Stripe', hint: 'Payments, billing, and subscriptions' },
+      { value: 'none', label: 'None', hint: 'No payments integration' },
+    ],
+  });
+
+  if (clack.isCancel(payments)) {
+    clack.cancel('Setup cancelled.');
+    throw new CancelledError();
+  }
+
+  const observability = await clack.select<ObservabilityChoice>({
+    message: 'Select an observability platform:',
+    options: [
+      { value: 'sentry', label: 'Sentry', hint: 'Error monitoring and performance tracing' },
+      { value: 'none', label: 'None', hint: 'No observability platform' },
+    ],
+  });
+
+  if (clack.isCancel(observability)) {
+    clack.cancel('Setup cancelled.');
+    throw new CancelledError();
+  }
+
   clack.outro('Options collected — scaffolding your project…');
 
   return {
@@ -144,5 +173,7 @@ export async function collectOptions(projectName: string): Promise<CliOptions> {
       emailLib: selectedPackages.includes('emailLib'),
       llmLib: selectedPackages.includes('llmLib'),
     },
+    payments,
+    observability,
   };
 }

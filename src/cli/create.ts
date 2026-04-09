@@ -22,6 +22,12 @@ import { generatePlaywright } from './generators/playwright.js';
 import { generateVitest } from './generators/vitest.js';
 import { generateVercel } from './generators/vercel.js';
 import { generateNetlify } from './generators/netlify.js';
+import { generateCloudflare } from './generators/cloudflare.js';
+import { generateCoolify } from './generators/coolify.js';
+import { generateDrizzle } from './generators/drizzle.js';
+import { generateExpo } from './generators/expo.js';
+import { generateSentry } from './generators/sentry.js';
+import { generateStripe } from './generators/stripe.js';
 import { generateGithubActions } from './generators/github-actions.js';
 import { generateReadme } from './generators/readme.js';
 import { isValidProjectName, type CliOptions } from './types.js';
@@ -74,6 +80,13 @@ export async function create(options: CliOptions): Promise<void> {
   if (options.framework === 'astro' && options.mobile === 'ionic') {
     throw new Error(
       'Ionic requires React and is not compatible with the Astro framework. ' +
+      'Choose Next.js as the framework or set mobile to "none".',
+    );
+  }
+
+  if (options.framework === 'astro' && options.mobile === 'expo') {
+    throw new Error(
+      'Expo requires React Native and is not compatible with the Astro framework. ' +
       'Choose Next.js as the framework or set mobile to "none".',
     );
   }
@@ -142,10 +155,14 @@ export async function create(options: CliOptions): Promise<void> {
     }
 
     // Mobile
-    if (options.mobile !== 'none') {
+    if (options.mobile === 'ionic') {
       spinner.start('Generating Ionic app…');
       await generateIonicApp(options.projectName, tempDir);
       spinner.stop('Ionic app created');
+    } else if (options.mobile === 'expo') {
+      spinner.start('Generating Expo app…');
+      await generateExpo(options.projectName, tempDir, options);
+      spinner.stop('Expo app created');
     }
 
     // Packages
@@ -176,10 +193,16 @@ export async function create(options: CliOptions): Promise<void> {
       spinner.start('Generating Supabase backend…');
       await generateSupabase(options.projectName, tempDir, options);
       spinner.stop('Supabase backend created');
-    } else {
+    } else if (options.backend === 'prisma') {
       spinner.start('Generating Prisma setup…');
       await generatePrisma(options.projectName, tempDir, options);
       spinner.stop('Prisma setup created');
+    } else if (options.backend === 'drizzle') {
+      spinner.start('Generating Drizzle ORM setup…');
+      await generateDrizzle(options.projectName, tempDir, options);
+      spinner.stop('Drizzle ORM setup created');
+    } else {
+      throw new Error(`Unsupported backend option: ${options.backend as string}`);
     }
 
     // CMS
@@ -222,6 +245,28 @@ export async function create(options: CliOptions): Promise<void> {
       spinner.start('Generating Netlify config…');
       await generateNetlify(options.projectName, tempDir, options);
       spinner.stop('Netlify config created');
+    } else if (options.deployment === 'cloudflare') {
+      spinner.start('Generating Cloudflare config…');
+      await generateCloudflare(options.projectName, tempDir, options);
+      spinner.stop('Cloudflare config created');
+    } else if (options.deployment === 'coolify') {
+      spinner.start('Generating Coolify config…');
+      await generateCoolify(options.projectName, tempDir, options);
+      spinner.stop('Coolify config created');
+    }
+
+    // Payments
+    if (options.payments === 'stripe') {
+      spinner.start('Generating Stripe integration…');
+      await generateStripe(options.projectName, tempDir, options);
+      spinner.stop('Stripe integration created');
+    }
+
+    // Observability
+    if (options.observability === 'sentry') {
+      spinner.start('Generating Sentry config…');
+      await generateSentry(options.projectName, tempDir, options);
+      spinner.stop('Sentry config created');
     }
 
     // Always-on generators

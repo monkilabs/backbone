@@ -109,11 +109,11 @@ model User {
     [key: string]: unknown;
   };
   pkg.dependencies = {
-    ...pkg.dependencies,
+    ...(pkg.dependencies ?? {}),
     '@prisma/client': '^6.0.0',
   };
   pkg.devDependencies = {
-    ...pkg.devDependencies,
+    ...(pkg.devDependencies ?? {}),
     prisma: '^6.0.0',
   };
   await writeFile(pkgPath, JSON.stringify(pkg, null, 2) + '\n', 'utf8');

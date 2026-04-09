@@ -25,6 +25,8 @@ function makeOptions(overrides: Partial<CliOptions> = {}): CliOptions {
     deployment: 'none',
     mobile: 'none',
     packages: { uiLib: true, emailLib: true, llmLib: true },
+    payments: 'none',
+    observability: 'none',
     ...overrides,
   };
 }
