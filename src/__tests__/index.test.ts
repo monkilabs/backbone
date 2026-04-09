@@ -113,6 +113,8 @@ describe('main()', () => {
       deployment: 'none' as const,
       mobile: 'ionic' as const,
       packages: { uiLib: true, emailLib: true, llmLib: true },
+      payments: 'none' as const,
+      observability: 'none' as const,
     };
 
     beforeEach(() => {
@@ -156,6 +158,8 @@ describe('main()', () => {
         deployment: 'none',
         mobile: 'ionic',
         packages: { uiLib: true, emailLib: true, llmLib: true },
+        payments: 'none',
+        observability: 'none',
       });
       vi.mocked(create).mockRejectedValue(new Error('scaffold failed'));
 

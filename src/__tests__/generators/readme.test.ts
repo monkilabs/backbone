@@ -16,7 +16,7 @@ import { generateReadme } from '../../cli/generators/readme.js';
 
 import type { CliOptions } from '../../cli/types.js';
 function makeOptions(overrides: Partial<CliOptions> = {}): CliOptions {
-  return { projectName: 'test-app', monorepo: 'nx', framework: 'nextjs', backend: 'convex', cms: 'none', testing: 'playwright', deployment: 'none', mobile: 'ionic', packages: { uiLib: true, emailLib: true, llmLib: true }, ...overrides };
+  return { projectName: 'test-app', monorepo: 'nx', framework: 'nextjs', backend: 'convex', cms: 'none', testing: 'playwright', deployment: 'none', mobile: 'ionic', packages: { uiLib: true, emailLib: true, llmLib: true }, payments: 'none', observability: 'none', ...overrides };
 }
 
 describe('generateReadme()', () => {

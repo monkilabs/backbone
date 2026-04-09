@@ -21,6 +21,8 @@ function mockAllSelects(overrides: {
   deployment?: string;
   mobile?: string;
   packages?: string[];
+  payments?: string;
+  observability?: string;
 } = {}) {
   const selectMock = vi.mocked(clack.select);
   const fw = overrides.framework ?? 'nextjs';
@@ -40,6 +42,10 @@ function mockAllSelects(overrides: {
   vi.mocked(clack.multiselect).mockResolvedValueOnce(
     (overrides.packages ?? ['uiLib', 'emailLib', 'llmLib']) as never,
   );
+
+  selectMock
+    .mockResolvedValueOnce((overrides.payments ?? 'none') as never)
+    .mockResolvedValueOnce((overrides.observability ?? 'none') as never);
 }
 
 describe('collectOptions()', () => {
@@ -66,6 +72,8 @@ describe('collectOptions()', () => {
         deployment: 'none',
         mobile: 'ionic',
         packages: { uiLib: true, emailLib: true, llmLib: true },
+        payments: 'none',
+        observability: 'none',
       });
     });
 
@@ -105,6 +113,8 @@ describe('collectOptions()', () => {
         deployment: 'vercel',
         mobile: 'none',
         packages: { uiLib: true, emailLib: false, llmLib: false },
+        payments: 'none',
+        observability: 'none',
       });
     });
 
@@ -167,9 +177,9 @@ describe('collectOptions()', () => {
       });
       const result = await collectOptions('my-app');
       expect(result.mobile).toBe('none');
-      // With astro: select is called 6 times (monorepo, framework, backend, cms, testing, deployment)
-      // Without astro: select is called 7 times (+ mobile)
-      expect(vi.mocked(clack.select)).toHaveBeenCalledTimes(6);
+      // With astro: select is called 8 times (monorepo, framework, backend, cms, testing, deployment, payments, observability)
+      // Without astro: select is called 9 times (+ mobile)
+      expect(vi.mocked(clack.select)).toHaveBeenCalledTimes(8);
     });
 
     it('excludes uiLib from package options when framework is astro', async () => {
