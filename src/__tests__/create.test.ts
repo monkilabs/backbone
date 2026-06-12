@@ -322,8 +322,21 @@ describe('create()', () => {
   });
 
   describe('packages', () => {
-    it('skips UI library when packages.uiLib is false', async () => {
-      await create(makeOptions({ packages: { uiLib: false, emailLib: true, llmLib: true } }));
+    it('rejects nextjs without the UI library (web template imports @ui)', async () => {
+      await expect(
+        create(makeOptions({ packages: { uiLib: false, emailLib: true, llmLib: true } })),
+      ).rejects.toThrow(/UI library is required with Next\.js/);
+      expect(generateUiLib).not.toHaveBeenCalled();
+      expect(generateNxWorkspace).not.toHaveBeenCalled();
+    });
+
+    it('skips UI library for astro when packages.uiLib is false', async () => {
+      await create(makeOptions({
+        framework: 'astro',
+        backend: 'supabase',
+        mobile: 'none',
+        packages: { uiLib: false, emailLib: true, llmLib: true },
+      }));
       expect(generateUiLib).not.toHaveBeenCalled();
     });
 
@@ -373,8 +386,23 @@ describe('create()', () => {
   });
 
   describe('vitest', () => {
-    it('always generates vitest config', async () => {
+    it('skips the root vitest config on the Jest-based nx + nextjs path', async () => {
       await create(makeOptions());
+      expect(generateVitest).not.toHaveBeenCalled();
+    });
+
+    it('generates vitest config for turborepo workspaces', async () => {
+      await create(makeOptions({ monorepo: 'turborepo' }));
+      expect(generateVitest).toHaveBeenCalledOnce();
+    });
+
+    it('generates vitest config for astro apps', async () => {
+      await create(makeOptions({
+        framework: 'astro',
+        backend: 'supabase',
+        mobile: 'none',
+        packages: { uiLib: false, emailLib: false, llmLib: false },
+      }));
       expect(generateVitest).toHaveBeenCalledOnce();
     });
   });

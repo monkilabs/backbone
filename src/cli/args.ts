@@ -1,0 +1,180 @@
+import { parseArgs } from 'node:util';
+import {
+  PRESETS,
+  type CliOptions,
+  type PackageOptions,
+  type PresetChoice,
+} from './types.js';
+
+/** Thrown for malformed argv; callers print the message + usage and exit(1). */
+export class UsageError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'UsageError';
+  }
+}
+
+export interface ParsedCliArgs {
+  projectName: string | undefined;
+  /** Values fixed on the command line (and via --preset) — never prompted. */
+  provided: Partial<Omit<CliOptions, 'projectName'>>;
+  /** True when no prompt may fire; gaps fall back to the monkilabs preset. */
+  nonInteractive: boolean;
+  help: boolean;
+}
+
+const ENUM_FLAGS = {
+  monorepo: ['nx', 'turborepo'],
+  framework: ['nextjs', 'astro'],
+  backend: ['convex', 'supabase', 'prisma', 'drizzle'],
+  cms: ['sanity', 'contentful', 'strapi', 'none'],
+  testing: ['playwright', 'cypress'],
+  deployment: ['vercel', 'netlify', 'cloudflare', 'coolify', 'none'],
+  mobile: ['ionic', 'expo', 'none'],
+  payments: ['stripe', 'none'],
+  observability: ['sentry', 'none'],
+} as const;
+
+type EnumFlag = keyof typeof ENUM_FLAGS;
+
+const PACKAGE_ALIASES: Record<string, keyof PackageOptions> = {
+  ui: 'uiLib',
+  uilib: 'uiLib',
+  email: 'emailLib',
+  emaillib: 'emailLib',
+  llm: 'llmLib',
+  llmlib: 'llmLib',
+};
+
+export const USAGE = `Usage: backbone <project-name> [options]
+
+Scaffold a production-ready monorepo. Without flags, every choice is prompted
+interactively. Any option given as a flag skips its prompt.
+
+Options:
+  --preset monkilabs           The MonkiLabs golden path (Nx + Next.js + Convex
+                               + Playwright + Coolify + Ionic + Stripe, Jest).
+                               Non-interactive; combine flags to override, e.g.
+                               --preset monkilabs --mobile none
+  --monorepo nx|turborepo
+  --framework nextjs|astro
+  --backend convex|supabase|prisma|drizzle
+  --cms sanity|contentful|strapi|none
+  --testing playwright|cypress
+  --deployment vercel|netlify|cloudflare|coolify|none
+  --mobile ionic|expo|none
+  --packages <list>            Comma-separated: ui,email,llm — or none
+                               (ui is required with --framework nextjs)
+  --payments stripe|none
+  --observability sentry|none
+  -y, --yes                    Non-interactive: anything not set by a flag
+                               falls back to the monkilabs preset defaults
+  -h, --help                   Show this help
+`;
+
+function parsePackagesFlag(raw: string): PackageOptions {
+  const packages: PackageOptions = { uiLib: false, emailLib: false, llmLib: false };
+  const items = raw
+    .split(',')
+    .map((s) => s.trim().toLowerCase())
+    .filter((s) => s.length > 0);
+  if (items.length === 1 && items[0] === 'none') return packages;
+  for (const item of items) {
+    const key = PACKAGE_ALIASES[item];
+    if (!key) {
+      throw new UsageError(
+        `Invalid --packages entry "${item}". Allowed: ui, email, llm (comma-separated) or none.`,
+      );
+    }
+    packages[key] = true;
+  }
+  return packages;
+}
+
+export function parseCliArgs(argv: string[]): ParsedCliArgs {
+  let values: Record<string, string | boolean | undefined>;
+  let positionals: string[];
+  try {
+    ({ values, positionals } = parseArgs({
+      args: argv,
+      allowPositionals: true,
+      options: {
+        preset: { type: 'string' },
+        monorepo: { type: 'string' },
+        framework: { type: 'string' },
+        backend: { type: 'string' },
+        cms: { type: 'string' },
+        testing: { type: 'string' },
+        deployment: { type: 'string' },
+        mobile: { type: 'string' },
+        packages: { type: 'string' },
+        payments: { type: 'string' },
+        observability: { type: 'string' },
+        yes: { type: 'boolean', short: 'y', default: false },
+        help: { type: 'boolean', short: 'h', default: false },
+      },
+    }));
+  } catch (err) {
+    throw new UsageError(err instanceof Error ? err.message : String(err));
+  }
+
+  if (positionals.length > 1) {
+    throw new UsageError(`Unexpected extra arguments: ${positionals.slice(1).join(' ')}`);
+  }
+
+  const provided: Partial<Omit<CliOptions, 'projectName'>> = {};
+
+  const presetRaw = values['preset'] as string | undefined;
+  let preset: PresetChoice | undefined;
+  if (presetRaw !== undefined) {
+    if (!(presetRaw in PRESETS)) {
+      throw new UsageError(
+        `Unknown preset "${presetRaw}". Available presets: ${Object.keys(PRESETS).join(', ')}.`,
+      );
+    }
+    preset = presetRaw as PresetChoice;
+    Object.assign(provided, structuredClone(PRESETS[preset]));
+    provided.preset = preset;
+  }
+
+  for (const flag of Object.keys(ENUM_FLAGS) as EnumFlag[]) {
+    const raw = values[flag] as string | undefined;
+    if (raw === undefined) continue;
+    const allowed: readonly string[] = ENUM_FLAGS[flag];
+    if (!allowed.includes(raw)) {
+      throw new UsageError(
+        `Invalid value "${raw}" for --${flag}. Allowed: ${allowed.join(', ')}.`,
+      );
+    }
+    (provided as Record<string, unknown>)[flag] = raw;
+  }
+
+  const packagesRaw = values['packages'] as string | undefined;
+  if (packagesRaw !== undefined) {
+    provided.packages = parsePackagesFlag(packagesRaw);
+  }
+
+  return {
+    projectName: positionals[0],
+    provided,
+    nonInteractive: preset !== undefined || values['yes'] === true,
+    help: values['help'] === true,
+  };
+}
+
+/**
+ * Resolves a complete option set without prompting: explicit flags win,
+ * anything else falls back to the monkilabs preset defaults.
+ */
+export function resolveNonInteractiveOptions(
+  projectName: string,
+  parsed: ParsedCliArgs,
+): CliOptions {
+  const defaults = structuredClone(PRESETS.monkilabs);
+  return {
+    ...defaults,
+    ...parsed.provided,
+    packages: parsed.provided.packages ?? defaults.packages,
+    projectName,
+  };
+}

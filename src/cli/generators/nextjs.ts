@@ -57,15 +57,16 @@ async function copyInterpolated(
 }
 
 /**
- * Generates a Next.js 15 web app at `outDir/apps/web/` by copying
- * `src/cli/templates/apps/web/` and interpolating tokens.
+ * Generates a Next.js web app at `outDir/apps/web/` by copying
+ * `templates/apps/web/` and interpolating tokens.
  *
  * Token substitutions applied to all file contents:
  *   - `{{projectName}}` → `projectName`
  *   - `{{scope}}`       → `@<projectName>`
  *
- * The generated `apps/web/package.json` declares:
- *   - `next@^15.0.0`, `tailwindcss@^4.0.0`, `jest` with `ts-jest`, `@playwright/test`
+ * The app has no package.json of its own — all dependencies (Next.js,
+ * Tailwind, Jest) live in the workspace root package.json emitted by the
+ * monorepo generator.
  *
  * Styling uses Tailwind's base reset only — no color values, design tokens,
  * or layout CSS are added.

@@ -196,4 +196,56 @@ describe('collectOptions()', () => {
       expect(pkgOpts.map((o: { value: string }) => o.value)).not.toContain('uiLib');
     });
   });
+
+  describe('provided options (CLI flags / preset)', () => {
+    it('skips prompts whose values are provided', async () => {
+      // Everything provided except observability → exactly one select fires.
+      vi.mocked(clack.select).mockResolvedValueOnce('none' as never);
+
+      const result = await collectOptions('my-app', {
+        monorepo: 'nx',
+        framework: 'nextjs',
+        backend: 'convex',
+        cms: 'none',
+        testing: 'playwright',
+        deployment: 'coolify',
+        mobile: 'ionic',
+        packages: { uiLib: true, emailLib: true, llmLib: true },
+        payments: 'stripe',
+      });
+
+      expect(vi.mocked(clack.select)).toHaveBeenCalledTimes(1);
+      expect(vi.mocked(clack.multiselect)).not.toHaveBeenCalled();
+      expect(result.deployment).toBe('coolify');
+      expect(result.payments).toBe('stripe');
+      expect(result.observability).toBe('none');
+    });
+
+    it('fires no prompts when everything is provided and marks the preset', async () => {
+      const result = await collectOptions('my-app', {
+        monorepo: 'nx',
+        framework: 'nextjs',
+        backend: 'convex',
+        cms: 'none',
+        testing: 'playwright',
+        deployment: 'coolify',
+        mobile: 'ionic',
+        packages: { uiLib: true, emailLib: true, llmLib: true },
+        payments: 'stripe',
+        observability: 'none',
+        preset: 'monkilabs',
+      });
+
+      expect(vi.mocked(clack.select)).not.toHaveBeenCalled();
+      expect(vi.mocked(clack.multiselect)).not.toHaveBeenCalled();
+      expect(result.preset).toBe('monkilabs');
+      expect(result.projectName).toBe('my-app');
+    });
+
+    it('omits the preset field when none was provided', async () => {
+      mockAllSelects();
+      const result = await collectOptions('my-app');
+      expect('preset' in result).toBe(false);
+    });
+  });
 });

@@ -117,10 +117,17 @@ export async function generateNxWorkspace(
     delete deps['@capacitor/core'];
     delete deps['react-router-dom'];
     delete devDeps['@nxext/ionic-react'];
+    delete devDeps['@capacitor/cli'];
+    delete devDeps['@types/react-router-dom'];
   }
 
   if (!options.packages.emailLib) {
     delete deps['resend'];
+  }
+
+  if (!options.packages.llmLib) {
+    delete deps['langfuse'];
+    delete deps['openai'];
   }
 
   if (options.framework === 'astro') {
@@ -128,6 +135,9 @@ export async function generateNxWorkspace(
     delete devDeps['@nx/next'];
     deps['astro'] = deps['astro'] ?? '^5.0.0';
     deps['@astrojs/node'] = deps['@astrojs/node'] ?? '^9.0.0';
+    // Astro is the one nx-workspace path that tests with Vitest (the Jest
+    // configs ship only with the React templates) — see create.ts.
+    devDeps['vitest'] = devDeps['vitest'] ?? '^4.0.0';
     // Only remove React if nothing else needs it (mobile app or UI library)
     if (options.mobile === 'none' && !options.packages.uiLib) {
       delete deps['react'];

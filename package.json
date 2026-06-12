@@ -31,7 +31,6 @@
   "files": [
     "bin/",
     "dist/",
-    "src/cli/templates/",
     "templates/",
     "README.md"
   ],

@@ -105,6 +105,14 @@ export async function create(options: CliOptions): Promise<void> {
     );
   }
 
+  if (options.framework === 'nextjs' && !options.packages.uiLib) {
+    throw new Error(
+      'The Next.js web template imports components from the @ui package (auth pages use ' +
+      'AuthCard/Input/Button/FormAlert), so the UI library is required with Next.js. ' +
+      'Include the UI package or choose Astro.',
+    );
+  }
+
   if (!isValidProjectName(options.projectName)) {
     throw new Error(
       'Project name must start with a lowercase letter, contain only lowercase letters, numbers, hyphens, or underscores, and must not be a reserved name.',
@@ -231,10 +239,15 @@ export async function create(options: CliOptions): Promise<void> {
       spinner.stop('Playwright setup created');
     }
 
-    // Unit testing — always included
-    spinner.start('Generating Vitest config…');
-    await generateVitest(options.projectName, tempDir);
-    spinner.stop('Vitest config created');
+    // Unit testing — one runner per repo. The Nx + Next.js path is fully
+    // Jest-based (per-project jest.config.ts templates + jest deps in the
+    // root package.json), so the root Vitest config is only emitted where
+    // it is the actual runner: Turborepo workspaces and Astro apps.
+    if (options.monorepo === 'turborepo' || options.framework === 'astro') {
+      spinner.start('Generating Vitest config…');
+      await generateVitest(options.projectName, tempDir);
+      spinner.stop('Vitest config created');
+    }
 
     // Deployment
     if (options.deployment === 'vercel') {

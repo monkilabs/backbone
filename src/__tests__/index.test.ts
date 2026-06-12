@@ -125,9 +125,9 @@ describe('main()', () => {
       exitSpy.mockImplementation((() => undefined) as never);
     });
 
-    it('calls collectOptions with the project name', async () => {
+    it('calls collectOptions with the project name and no provided options', async () => {
       await main();
-      expect(collectOptions).toHaveBeenCalledWith('valid-app');
+      expect(collectOptions).toHaveBeenCalledWith('valid-app', {});
     });
 
     it('calls create with the options returned by collectOptions', async () => {
