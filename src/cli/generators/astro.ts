@@ -1,6 +1,7 @@
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { CliOptions } from '../types.js';
+import { TEMPLATE_VERSIONS } from '../versions.js';
 
 export async function generateAstroApp(
   projectName: string,
@@ -26,11 +27,11 @@ export async function generateAstroApp(
           preview: 'astro preview',
         },
         dependencies: {
-          astro: '^5.0.0',
-          '@astrojs/node': '^9.0.0',
+          astro: TEMPLATE_VERSIONS.astro,
+          '@astrojs/node': TEMPLATE_VERSIONS.astrojsNode,
         },
         devDependencies: {
-          typescript: '^5.0.0',
+          typescript: TEMPLATE_VERSIONS.typescript,
         },
       },
       null,

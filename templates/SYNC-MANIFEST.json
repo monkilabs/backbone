@@ -1,0 +1,40 @@
+{
+  "$comment": "Maps template files to their tinybear sources. scripts/check-template-drift.mjs reports upstream commits touching mapped sources since lastSyncedCommit; after porting (or consciously skipping) the changes, re-run with --update. Notes record deliberate divergences so reviewers don't re-sync them away.",
+  "upstream": {
+    "repo": "MonkiLabs/tinybear",
+    "lastSyncedCommit": "dfaf7ef369c97ddd65b1c065905be52b507b4006",
+    "lastSyncedDate": "2026-06-12"
+  },
+  "mappings": [
+    { "template": "templates/nx/eslint.config.mjs", "source": "eslint.config.mjs", "notes": "genericized scope aliases; convex→email relative-import allow entry kept (tinybear migrated convex to @email aliases)" },
+    { "template": "templates/nx/jest.preset.cjs", "source": "jest.preset.cjs" },
+    { "template": "templates/nx/tsconfig.base.json", "source": "tsconfig.base.json", "notes": "paths patched at scaffold time by the shared-libs generator" },
+    { "template": "templates/nx/nx.json", "source": "nx.json" },
+    { "template": "templates/nx/.githooks/pre-push", "source": ".githooks/pre-push" },
+    { "template": "templates/nx/scripts/check-coverage.ts", "source": "scripts/check-coverage.ts", "notes": "convention-based path resolution instead of the hardcoded COVERAGE_PATHS map" },
+    { "template": "templates/nx/scripts/sync-env-local.sh", "source": "scripts/sync-env-local.sh" },
+    { "template": "templates/nx/scripts/verify-security-headers.mjs", "source": "scripts/verify-security-headers.mjs", "notes": "simplified invariants — the template CSP has no nonce, so the nonce/strict-dynamic checks were dropped" },
+    { "template": "templates/nx/.env.d/README.md", "source": ".env.d/README.md", "notes": "genericized file table" },
+    { "template": "templates/packages/platform/src/types.ts", "source": "packages/platform/src/types.ts" },
+    { "template": "templates/packages/platform/src/react.tsx", "source": "packages/platform/src/react.tsx" },
+    { "template": "templates/packages/platform/src/index.ts", "source": "packages/platform/src/index.ts" },
+    { "template": "templates/packages/i18n/src/types.ts", "source": "packages/i18n/src/types.ts" },
+    { "template": "templates/packages/i18n/src/react.tsx", "source": "packages/i18n/src/react.tsx", "notes": "adds createCatalogAdapter (mobile catalog resolver lives in the package here)" },
+    { "template": "templates/packages/i18n/src/index.ts", "source": "packages/i18n/src/index.ts" },
+    { "template": "templates/packages/api/src/index.ts", "source": "packages/api/src/index.ts" },
+    { "template": "templates/packages/api/src/__mocks__/api.ts", "source": "packages/features/src/__mocks__/convex-api.js", "notes": "memoized-proxy port; owned by the api package here" },
+    { "template": "templates/apps/web-e2e/playwright.config.ts", "source": "apps/web-e2e/playwright.config.ts", "notes": "analytics env plumbing stripped; navigationTimeout raised for dev-server first-compile" },
+    { "template": "templates/ci/workflows/ci.yml", "source": ".github/workflows/ci.yml", "notes": "Langfuse/Unleash/Turnstile/Umami steps stripped; ubuntu-latest instead of ARM runners" },
+    { "template": "templates/ci/workflows/tag.yml", "source": ".github/workflows/tag.yml", "notes": "generic ticket-id regex instead of MON-*" },
+    { "template": "templates/ci/workflows/deploy.yml", "source": ".github/workflows/deploy.yml" },
+    { "template": "templates/ci/workflows/deploy-production.yml", "source": ".github/workflows/deploy-production.yml" },
+    { "template": "templates/ci/workflows/mobile-build.yml", "source": ".github/workflows/mobile-build.yml", "notes": "trimmed to web bundle + unsigned Android debug; signing left per-project" },
+    { "template": "templates/ci/actions/setup-ci/action.yml", "source": ".github/actions/setup-ci/action.yml", "notes": "Langfuse prompt-fallback steps stripped; convex-verify behind strip markers" },
+    { "template": "templates/ci/actions/deploy-app/action.yml", "source": ".github/actions/deploy-app/action.yml", "notes": "Langfuse/Unleash sync stripped; convex auth styles + CF Access made optional inputs; platform input (amd64 default)" },
+    { "template": "templates/ci/Dockerfile", "source": "apps/web/Dockerfile", "notes": "node 22 instead of 24; app-specific NEXT_PUBLIC args + OTel reduced to convex/site URL" },
+    { "template": "templates/ci/renovate.json", "source": "renovate.json", "notes": "react-router hold is <6 here (stock Ionic 8) vs tinybear's <7 (vendored Ionic 9 router)" },
+    { "template": "templates/infra/coolify/convex-staging.compose.yml", "source": "infra/coolify/convex-staging.compose.yml", "notes": "domains/image pins replaced with first-use placeholders" },
+    { "template": "templates/infra/coolify/convex-production.compose.yml", "source": "infra/coolify/convex-production.compose.yml", "notes": "domains/image pins replaced with first-use placeholders" },
+    { "template": "templates/backend/convex/_generated", "source": "convex/_generated", "notes": "module list reduced to the template's convex modules" }
+  ]
+}

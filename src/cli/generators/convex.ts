@@ -2,6 +2,7 @@ import { mkdir, readdir, readFile, stat, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { CliOptions } from '../types.js';
+import { TEMPLATE_VERSIONS } from '../versions.js';
 
 const TEMPLATE_DIR = join(
   dirname(fileURLToPath(import.meta.url)),
@@ -250,9 +251,9 @@ export async function generateConvex(
     [key: string]: unknown;
   };
   const convexDeps: Record<string, string> = {
-    convex: '^1.0.0',
-    '@convex-dev/auth': '^0.0.80',
-    '@auth/core': '^0.37.0',
+    convex: TEMPLATE_VERSIONS.convex,
+    '@convex-dev/auth': TEMPLATE_VERSIONS.convexDevAuth,
+    '@auth/core': TEMPLATE_VERSIONS.authCore,
   };
   pkg.dependencies = { ...pkg.dependencies, ...convexDeps };
   await writeFile(pkgPath, JSON.stringify(pkg, null, 2) + '\n', 'utf8');

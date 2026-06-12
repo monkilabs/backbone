@@ -1,6 +1,7 @@
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { CliOptions } from '../types.js';
+import { TEMPLATE_VERSIONS } from '../versions.js';
 
 const EMPTY_STUBS = ['apps', 'packages', 'backend'];
 
@@ -57,9 +58,9 @@ export async function generateTurborepo(
           test: 'turbo test',
         },
         devDependencies: {
-          turbo: '^2.0.0',
-          typescript: '^5.0.0',
-          vitest: '^3.0.0',
+          turbo: TEMPLATE_VERSIONS.turbo,
+          typescript: TEMPLATE_VERSIONS.typescript,
+          vitest: TEMPLATE_VERSIONS.vitest,
         },
       },
       null,

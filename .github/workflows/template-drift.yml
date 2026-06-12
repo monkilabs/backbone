@@ -1,0 +1,43 @@
+# Weekly provenance check: reports tinybear commits touching template-mapped
+# sources since the last recorded sync (templates/SYNC-MANIFEST.json). Needs a
+# read token for the private tinybear repo — without the TINYBEAR_REPO_TOKEN
+# secret the run is a no-op notice, so the workflow is safe to ship first and
+# wire up later.
+name: Template Drift
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '0 6 * * 1' # Mondays 06:00 UTC
+
+jobs:
+  drift:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check for upstream token
+        id: token
+        env:
+          TINYBEAR_REPO_TOKEN: ${{ secrets.TINYBEAR_REPO_TOKEN }}
+        run: |
+          if [ -z "$TINYBEAR_REPO_TOKEN" ]; then
+            echo "available=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::TINYBEAR_REPO_TOKEN secret not set — skipping drift check. Add a read-only PAT for MonkiLabs/tinybear to enable it."
+          else
+            echo "available=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Checkout tinybear
+        if: steps.token.outputs.available == 'true'
+        uses: actions/checkout@v4
+        with:
+          repository: MonkiLabs/tinybear
+          token: ${{ secrets.TINYBEAR_REPO_TOKEN }}
+          path: tinybear-upstream
+          fetch-depth: 0
+
+      - name: Report drift
+        if: steps.token.outputs.available == 'true'
+        run: node scripts/check-template-drift.mjs --tinybear tinybear-upstream
