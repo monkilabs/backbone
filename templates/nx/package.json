@@ -5,7 +5,9 @@
   "scripts": {
     "build": "nx run-many --target=build --all",
     "test": "nx run-many --target=test --all",
-    "lint": "nx run-many --target=lint --all"
+    "test:coverage": "nx run-many --target=test-coverage --all --parallel=1",
+    "lint": "nx run-many --target=lint --all",
+    "prepare": "git config core.hooksPath .githooks || true"
   },
   "dependencies": {
     "next": "^16.0.0",
@@ -50,6 +52,7 @@
     "jest": "^30.0.0",
     "ts-jest": "^29.0.0",
     "ts-node": "^10.9.0",
+    "tsx": "^4.0.0",
     "@types/jest": "^30.0.0",
     "@types/react": "^19.0.0",
     "@types/react-dom": "^19.0.0",

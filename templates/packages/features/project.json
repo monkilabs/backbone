@@ -3,16 +3,41 @@
   "$schema": "../../node_modules/nx/schemas/project-schema.json",
   "sourceRoot": "packages/features/src",
   "projectType": "library",
-  "tags": ["scope:shared", "type:feature"],
-  "//": "Shared smart screen components/hooks — composes @ui + {{scope}}/domain + {{scope}}/platform + {{scope}}/i18n so web/mobile pages are thin shells. Source-only for the app builds (transitively pulls Convex via {{scope}}/api); consumed via the {{scope}}/features alias.",
+  "tags": [
+    "scope:shared",
+    "type:feature"
+  ],
+  "//": "Shared smart screen components/hooks \u2014 composes @ui + {{scope}}/domain + {{scope}}/platform + {{scope}}/i18n so web/mobile pages are thin shells. Source-only for the app builds (transitively pulls Convex via {{scope}}/api); consumed via the {{scope}}/features alias.",
   "targets": {
     "test": {
       "executor": "@nx/jest:jest",
-      "options": { "jestConfig": "packages/features/jest.config.ts" }
+      "options": {
+        "jestConfig": "packages/features/jest.config.ts"
+      }
+    },
+    "test-coverage": {
+      "executor": "nx:run-commands",
+      "options": {
+        "commands": [
+          "npx jest --config=packages/features/jest.config.ts --coverage",
+          "npx tsx scripts/check-coverage.ts --project features"
+        ],
+        "parallel": false,
+        "env": {
+          "NODE_OPTIONS": "--max-old-space-size=4096"
+        }
+      },
+      "outputs": [
+        "{workspaceRoot}/coverage/packages/features"
+      ]
     },
     "lint": {
       "executor": "@nx/eslint:lint",
-      "options": { "lintFilePatterns": ["packages/features/**/*.{ts,tsx}"] }
+      "options": {
+        "lintFilePatterns": [
+          "packages/features/**/*.{ts,tsx}"
+        ]
+      }
     }
   }
 }

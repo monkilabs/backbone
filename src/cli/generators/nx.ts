@@ -1,4 +1,4 @@
-import { mkdir, readdir, readFile, writeFile, stat } from 'node:fs/promises';
+import { chmod, mkdir, readdir, readFile, writeFile, stat } from 'node:fs/promises';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { CliOptions } from '../types.js';
@@ -79,6 +79,9 @@ export async function generateNxWorkspace(
 
   if (templateExists) {
     await copyInterpolated(TEMPLATE_DIR, outDir, projectName);
+    // copyInterpolated writes plain files — restore the exec bit on git hooks
+    // ("prepare" points core.hooksPath at .githooks).
+    await chmod(join(outDir, '.githooks', 'pre-push'), 0o755).catch(() => undefined);
   }
 
   // Ensure required empty stub directories always exist

@@ -1,0 +1,26 @@
+{
+  "name": "mobile-e2e",
+  "$schema": "../../node_modules/nx/schemas/project-schema.json",
+  "sourceRoot": "apps/mobile-e2e/src",
+  "projectType": "application",
+  "implicitDependencies": ["mobile"],
+  "targets": {
+    "e2e": {
+      "executor": "@nx/playwright:playwright",
+      "outputs": ["{workspaceRoot}/dist/.playwright/apps/mobile-e2e"],
+      "options": {
+        "config": "apps/mobile-e2e/playwright.config.ts",
+        "skipInstall": true
+      },
+      "configurations": {
+        "ci": {
+          "forbidOnly": true
+        }
+      }
+    },
+    "lint": {
+      "executor": "@nx/eslint:lint",
+      "options": { "lintFilePatterns": ["apps/mobile-e2e/**/*.{ts,tsx}"] }
+    }
+  }
+}
