@@ -30,6 +30,7 @@ import { generateSentry } from './generators/sentry.js';
 import { generateStripe } from './generators/stripe.js';
 import { generateGithubActions } from './generators/github-actions.js';
 import { generateReadme } from './generators/readme.js';
+import { generateSharedLibs } from './generators/shared-libs.js';
 import { isValidProjectName, type CliOptions } from './types.js';
 
 const NX_CLEANUP_DIRS = ['apps', 'packages', 'backend', 'convex', 'supabase', 'templates', 'docs'];
@@ -111,6 +112,28 @@ export async function create(options: CliOptions): Promise<void> {
       'AuthCard/Input/Button/FormAlert), so the UI library is required with Next.js. ' +
       'Include the UI package or choose Astro.',
     );
+  }
+
+  if (options.backend === 'convex' && !options.packages.emailLib) {
+    throw new Error(
+      'The Convex backend template sends transactional email through the email package ' +
+      '(OTP verification, welcome, password reset), so the Email library is required with ' +
+      'Convex. Include the email package or choose another backend.',
+    );
+  }
+
+  if (options.preset === 'monkilabs') {
+    const violations: string[] = [];
+    if (options.monorepo !== 'nx') violations.push(`monorepo must be "nx" (got "${options.monorepo}")`);
+    if (options.framework !== 'nextjs') violations.push(`framework must be "nextjs" (got "${options.framework}")`);
+    if (options.backend !== 'convex') violations.push(`backend must be "convex" (got "${options.backend}")`);
+    if (options.mobile === 'expo') violations.push('mobile must be "ionic" or "none" (expo is not wired into the shared-library architecture)');
+    if (violations.length > 0) {
+      throw new Error(
+        'The monkilabs preset scaffolds the shared-library architecture, which is built on ' +
+        `Nx + Next.js + Convex: ${violations.join('; ')}. Drop the conflicting override or the --preset flag.`,
+      );
+    }
   }
 
   if (!isValidProjectName(options.projectName)) {
@@ -211,6 +234,15 @@ export async function create(options: CliOptions): Promise<void> {
       spinner.stop('Drizzle ORM setup created');
     } else {
       throw new Error(`Unsupported backend option: ${options.backend as string}`);
+    }
+
+    // Shared-library architecture (monkilabs preset) — after the framework,
+    // packages, and backend generators: it overlays apps/web + apps/mobile
+    // files and re-points the auth pages at the features package.
+    if (options.preset === 'monkilabs') {
+      spinner.start('Generating shared library architecture…');
+      await generateSharedLibs(options.projectName, tempDir, options);
+      spinner.stop('Shared libraries created');
     }
 
     // CMS

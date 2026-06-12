@@ -1,0 +1,14 @@
+{
+  "name": "convex",
+  "$schema": "../node_modules/nx/schemas/project-schema.json",
+  "sourceRoot": "convex",
+  "projectType": "library",
+  "tags": ["scope:shared", "type:backend"],
+  "//": "Backend functions, schema, and server-side orchestration. Deployed with `npx convex deploy`, not built by Nx — the project exists so the module-boundary tags and `nx affected` cover backend changes.",
+  "targets": {
+    "lint": {
+      "executor": "@nx/eslint:lint",
+      "options": { "lintFilePatterns": ["convex/**/*.ts"] }
+    }
+  }
+}

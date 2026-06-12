@@ -1,0 +1,43 @@
+/**
+ * English message catalog for the mobile app. Mirrors the namespaces in
+ * apps/web/messages/en.json — keep the two in sync when adding keys (the
+ * shared screens in {{scope}}/features read from both through the
+ * {{scope}}/i18n adapter).
+ */
+export const messages = {
+  common: {
+    appName: '{{projectName}}',
+    loading: 'Loading…',
+    error: 'Something went wrong',
+    retry: 'Try again',
+  },
+  auth: {
+    signIn: 'Sign in',
+    signUp: 'Sign up',
+    signOut: 'Sign out',
+    email: 'Email',
+    password: 'Password',
+    forgotPassword: 'Forgot password?',
+    resetPassword: 'Reset password',
+    verificationCode: 'Verification code',
+    verifyEmail: 'Verify your email',
+    enterCode: 'Enter the code we sent to your email',
+    confirmPassword: 'Confirm password',
+    welcomeBack: 'Welcome back! Enter your details to continue.',
+    createAccount: 'Create your account to get started.',
+    firstName: 'First name',
+    lastName: 'Last name',
+    signingIn: 'Signing in…',
+    creatingAccount: 'Creating account…',
+    verify: 'Verify',
+    verifying: 'Verifying…',
+    noAccount: "Don't have an account?",
+    haveAccount: 'Already have an account?',
+    forgotPasswordDescription: 'Enter your email to receive a password reset link.',
+    sendResetLink: 'Send reset link',
+    sending: 'Sending…',
+    emailSent: 'Email sent!',
+    resetLinkSent: 'Reset link sent! Please check your inbox.',
+    rememberPassword: 'Remember your password?',
+  },
+} as const;

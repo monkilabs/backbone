@@ -1,0 +1,71 @@
+{
+  "common": {
+    "appName": "{{projectName}}",
+    "loading": "Loading…",
+    "error": "Something went wrong",
+    "retry": "Try again",
+    "back": "Back",
+    "next": "Next",
+    "save": "Save",
+    "cancel": "Cancel",
+    "delete": "Delete",
+    "confirm": "Confirm",
+    "close": "Close",
+    "search": "Search",
+    "noResults": "No results found"
+  },
+  "auth": {
+    "signIn": "Sign in",
+    "signUp": "Sign up",
+    "signOut": "Sign out",
+    "email": "Email",
+    "password": "Password",
+    "forgotPassword": "Forgot password?",
+    "resetPassword": "Reset password",
+    "verificationCode": "Verification code",
+    "verifyEmail": "Verify your email",
+    "enterCode": "Enter the code we sent to your email",
+    "resendCode": "Resend code",
+    "newPassword": "New password",
+    "confirmPassword": "Confirm password",
+    "passwordChanged": "Password changed successfully",
+    "welcomeBack": "Welcome back! Enter your details to continue.",
+    "createAccount": "Create your account to get started.",
+    "firstName": "First name",
+    "lastName": "Last name",
+    "signingIn": "Signing in…",
+    "creatingAccount": "Creating account…",
+    "verify": "Verify",
+    "verifying": "Verifying…",
+    "noAccount": "Don't have an account?",
+    "haveAccount": "Already have an account?",
+    "forgotPasswordDescription": "Enter your email to receive a password reset link.",
+    "sendResetLink": "Send reset link",
+    "sending": "Sending…",
+    "emailSent": "Email sent!",
+    "resetLinkSent": "Reset link sent! Please check your inbox.",
+    "rememberPassword": "Remember your password?"
+  },
+  "errors": {
+    "notFound": "Page not found",
+    "notFoundDescription": "The page you're looking for doesn't exist.",
+    "unauthorized": "Unauthorized",
+    "unauthorizedDescription": "You need to sign in to access this page.",
+    "serverError": "Server error",
+    "serverErrorDescription": "Something went wrong on our end. Please try again later."
+  },
+  "marketing": {
+    "home": {
+      "heroTitle": "Welcome to {{projectName}}",
+      "heroSubtitle": "Your next great product starts here.",
+      "heroCTA": "Get started"
+    }
+  },
+  "settings": {
+    "title": "Settings",
+    "language": "Language",
+    "languageDescription": "Choose your preferred language",
+    "account": "Account",
+    "changePassword": "Change password"
+  }
+}

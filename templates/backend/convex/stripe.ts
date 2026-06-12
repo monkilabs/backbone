@@ -1,6 +1,7 @@
 import { ConvexError, v } from 'convex/values';
 import { action, httpAction, internalQuery } from './_generated/server';
 import { internal } from './_generated/api';
+import type { Id } from './_generated/dataModel';
 import { getAuthUserId } from '@convex-dev/auth/server';
 import Stripe from 'stripe';
 
@@ -115,8 +116,7 @@ export const handleStripeWebhook = httpAction(async (ctx, request) => {
       const periodEndsAt = subscription.items.data[0].current_period_end * 1000; // Convert to ms
 
       await ctx.runMutation(internal.plans.upgradePlan, {
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        userId: convexUserId as any, // Convex Id stored as string in Stripe metadata
+        userId: convexUserId as Id<'users'>, // Convex Id stored as string in Stripe metadata
         plan: 'pro',
         stripeCustomerId:
           typeof session.customer === 'string' ? session.customer : session.customer.id,

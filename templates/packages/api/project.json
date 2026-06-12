@@ -1,0 +1,14 @@
+{
+  "name": "api",
+  "$schema": "../../node_modules/nx/schemas/project-schema.json",
+  "sourceRoot": "packages/api/src",
+  "projectType": "library",
+  "tags": ["scope:shared", "type:util"],
+  "//": "Source-only pass-through lib: consumed via the {{scope}}/api tsconfig path, never built to its own dist. The re-export pulls in the full Convex type graph, so a standalone tsc build is neither possible nor needed — the web/mobile app builds compile it. Nx still infers the dependency edge from the import for `affected`.",
+  "targets": {
+    "lint": {
+      "executor": "@nx/eslint:lint",
+      "options": { "lintFilePatterns": ["packages/api/**/*.ts"] }
+    }
+  }
+}

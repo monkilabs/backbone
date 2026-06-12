@@ -74,6 +74,9 @@ vi.mock('../cli/generators/github-actions.js', () => ({
 vi.mock('../cli/generators/readme.js', () => ({
   generateReadme: vi.fn().mockResolvedValue(undefined),
 }));
+vi.mock('../cli/generators/shared-libs.js', () => ({
+  generateSharedLibs: vi.fn().mockResolvedValue(undefined),
+}));
 vi.mock('../cli/generators/cloudflare.js', () => ({
   generateCloudflare: vi.fn().mockResolvedValue(undefined),
 }));
@@ -137,6 +140,7 @@ import { generateDrizzle } from '../cli/generators/drizzle.js';
 import { generateExpo } from '../cli/generators/expo.js';
 import { generateSentry } from '../cli/generators/sentry.js';
 import { generateStripe } from '../cli/generators/stripe.js';
+import { generateSharedLibs } from '../cli/generators/shared-libs.js';
 
 function makeOptions(overrides: Partial<CliOptions> = {}): CliOptions {
   return {
@@ -340,8 +344,18 @@ describe('create()', () => {
       expect(generateUiLib).not.toHaveBeenCalled();
     });
 
-    it('skips email library when packages.emailLib is false', async () => {
-      await create(makeOptions({ packages: { uiLib: true, emailLib: false, llmLib: true } }));
+    it('rejects convex without the email library (backend sends transactional email)', async () => {
+      await expect(
+        create(makeOptions({ packages: { uiLib: true, emailLib: false, llmLib: true } })),
+      ).rejects.toThrow(/Email library is required with Convex/);
+      expect(generateNxWorkspace).not.toHaveBeenCalled();
+    });
+
+    it('skips email library for non-convex backends when packages.emailLib is false', async () => {
+      await create(makeOptions({
+        backend: 'supabase',
+        packages: { uiLib: true, emailLib: false, llmLib: true },
+      }));
       expect(generateEmailLib).not.toHaveBeenCalled();
     });
 
@@ -404,6 +418,35 @@ describe('create()', () => {
         packages: { uiLib: false, emailLib: false, llmLib: false },
       }));
       expect(generateVitest).toHaveBeenCalledOnce();
+    });
+  });
+
+  describe('monkilabs preset', () => {
+    it('generates the shared-library architecture', async () => {
+      const opts = makeOptions({ preset: 'monkilabs', deployment: 'coolify', payments: 'stripe' });
+      await create(opts);
+      expect(generateSharedLibs).toHaveBeenCalledWith('test-app', expect.any(String), opts);
+    });
+
+    it('does NOT generate shared libraries without the preset', async () => {
+      await create(makeOptions());
+      expect(generateSharedLibs).not.toHaveBeenCalled();
+    });
+
+    it('rejects preset overrides that break the architecture', async () => {
+      await expect(
+        create(makeOptions({
+          preset: 'monkilabs',
+          backend: 'supabase',
+        })),
+      ).rejects.toThrow(/backend must be "convex"/);
+      expect(generateNxWorkspace).not.toHaveBeenCalled();
+    });
+
+    it('allows disabling mobile within the preset', async () => {
+      await create(makeOptions({ preset: 'monkilabs', mobile: 'none' }));
+      expect(generateSharedLibs).toHaveBeenCalledOnce();
+      expect(generateIonicApp).not.toHaveBeenCalled();
     });
   });
 

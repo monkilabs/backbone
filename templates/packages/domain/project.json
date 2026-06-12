@@ -1,0 +1,18 @@
+{
+  "name": "domain",
+  "$schema": "../../node_modules/nx/schemas/project-schema.json",
+  "sourceRoot": "packages/domain/src",
+  "projectType": "library",
+  "tags": ["scope:shared", "type:data-access"],
+  "//": "Source-only (no build target): the hooks import {{scope}}/api, which re-exports the full Convex type graph, so a standalone tsc build can't own those files. Consumed via the {{scope}}/domain tsconfig path; the web/mobile app builds compile it.",
+  "targets": {
+    "test": {
+      "executor": "@nx/jest:jest",
+      "options": { "jestConfig": "packages/domain/jest.config.ts" }
+    },
+    "lint": {
+      "executor": "@nx/eslint:lint",
+      "options": { "lintFilePatterns": ["packages/domain/**/*.{ts,tsx}"] }
+    }
+  }
+}

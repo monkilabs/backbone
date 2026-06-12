@@ -20,7 +20,7 @@ export async function generateStripe(
         private: true,
         main: './src/index.ts',
         dependencies: {
-          stripe: '^17.0.0',
+          stripe: '^22.0.0',
         },
         devDependencies: {
           '@types/node': '^22.0.0',
@@ -111,7 +111,7 @@ export async function handleWebhook(req: Request): Promise<Response> {
   };
   pkg.dependencies = {
     ...(pkg.dependencies ?? {}),
-    stripe: '^17.0.0',
+    stripe: '^22.0.0',
   };
   await writeFile(pkgPath, JSON.stringify(pkg, null, 2) + '\n', 'utf8');
 }
