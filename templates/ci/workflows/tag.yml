@@ -1,0 +1,184 @@
+name: Create Release Tag
+
+# Tags every product-relevant merge to main with the next semver (bump type
+# auto-detected from conventional commits) and creates a DRAFT GitHub release.
+# Publishing the draft is the deliberate go-live action — it triggers
+# deploy-production.yml.
+on:
+  pull_request:
+    types: [closed]
+    branches:
+      - main
+    paths:
+      - 'apps/**'
+      - 'convex/**'
+      - 'packages/**'
+      - 'package.json'
+  workflow_dispatch:
+    inputs:
+      release_type:
+        description: Semantic version bump to apply to the latest v* tag.
+        required: true
+        default: patch
+        type: choice
+        options:
+          - patch
+          - minor
+          - major
+      ref:
+        description: Branch or commit SHA to tag. Must resolve to a commit on main history.
+        required: false
+        default: main
+        type: string
+      summary:
+        description: Optional release summary included in the tag annotation and GitHub release notes.
+        required: false
+        type: string
+
+jobs:
+  tag:
+    name: Create semantic release tag
+    if: github.event_name == 'workflow_dispatch' || github.event.pull_request.merged == true
+    runs-on: ubuntu-latest
+    concurrency:
+      group: create-release-tag
+      cancel-in-progress: false
+    permissions:
+      contents: write
+
+    steps:
+      - name: Checkout target ref
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref || github.event.pull_request.merge_commit_sha || github.sha }}
+          fetch-depth: 0
+
+      - name: Fetch tags
+        run: |
+          git fetch --force --tags origin
+          git fetch --force origin main:refs/remotes/origin/main
+
+      - name: Build release notes and create tag
+        id: release
+        env:
+          RELEASE_TYPE: ${{ inputs.release_type || '' }}
+          RELEASE_SUMMARY: ${{ inputs.summary || '' }}
+          TARGET_REF: ${{ inputs.ref || github.event.pull_request.merge_commit_sha || github.sha }}
+        run: |
+          set -eu
+
+          if ! git merge-base --is-ancestor HEAD refs/remotes/origin/main; then
+            echo "Ref '$TARGET_REF' is not on main history; only main lineage can be tagged" >&2
+            exit 1
+          fi
+
+          latest_tag=$(git tag --merged HEAD --list 'v[0-9]*' --sort=-version:refname | head -1 || true)
+          if [ -z "$latest_tag" ]; then
+            latest_tag="v0.0.0"
+            previous_tag_exists=false
+          else
+            previous_tag_exists=true
+          fi
+
+          if [ "$previous_tag_exists" = true ]; then
+            commit_range="${latest_tag}..HEAD"
+          else
+            commit_range="HEAD"
+          fi
+
+          # Auto-detect bump type from conventional commits when not specified via workflow_dispatch.
+          # Priority: major (BREAKING CHANGE / ! suffix) > minor (feat) > patch (everything else).
+          if [ -z "$RELEASE_TYPE" ]; then
+            if git log "$commit_range" --pretty="%s%n%B" | grep -qE '(BREAKING[- ]CHANGE|^[a-z]+(\([^)]*\))?!:)'; then
+              RELEASE_TYPE="major"
+            elif git log "$commit_range" --pretty="%s" | grep -qE '^feat(\([^)]*\))?[!:]'; then
+              RELEASE_TYPE="minor"
+            else
+              RELEASE_TYPE="patch"
+            fi
+            echo "Auto-detected release type: $RELEASE_TYPE"
+          fi
+
+          version=${latest_tag#v}
+          major=${version%%.*}
+          rest=${version#*.}
+          minor=${rest%%.*}
+          patch=${rest#*.}
+
+          case "$RELEASE_TYPE" in
+            patch)
+              patch=$((patch + 1))
+              ;;
+            minor)
+              minor=$((minor + 1))
+              patch=0
+              ;;
+            major)
+              major=$((major + 1))
+              minor=0
+              patch=0
+              ;;
+            *)
+              echo "Unsupported release type: $RELEASE_TYPE" >&2
+              exit 1
+              ;;
+          esac
+
+          new_tag="v${major}.${minor}.${patch}"
+          if git rev-parse "$new_tag" >/dev/null 2>&1; then
+            echo "Tag $new_tag already exists" >&2
+            exit 1
+          fi
+
+          commits=$(git log "$commit_range" --pretty=format:'- %h %s')
+          ticket_ids=$(git log "$commit_range" --pretty=%B | grep -oiE '[A-Z][A-Z0-9]+-[0-9]+' | tr '[:lower:]' '[:upper:]' | sort -u || true)
+
+          target_sha=$(git rev-parse HEAD)
+          notes_file=$(mktemp)
+
+          {
+            echo "Release ${new_tag}"
+            echo
+            if [ -n "$RELEASE_SUMMARY" ]; then
+              echo "$RELEASE_SUMMARY"
+              echo
+            fi
+            if [ "$previous_tag_exists" = true ]; then
+              echo "Changes since ${latest_tag}."
+            else
+              echo "Initial semantic release."
+            fi
+            echo
+            echo "Target commit: ${target_sha}"
+            echo
+            if [ -n "$ticket_ids" ]; then
+              echo "Tracker issues:"
+              printf '%s\n' "$ticket_ids" | sed 's/^/- /'
+              echo
+            fi
+            echo "Commits:"
+            if [ -n "$commits" ]; then
+              printf '%s\n' "$commits"
+            else
+              echo "- No commits found in release range"
+            fi
+          } > "$notes_file"
+
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git tag -a "$new_tag" -F "$notes_file"
+          git push origin "$new_tag"
+
+          echo "tag=$new_tag" >> "$GITHUB_OUTPUT"
+          echo "notes_file=$notes_file" >> "$GITHUB_OUTPUT"
+          echo "target_sha=$target_sha" >> "$GITHUB_OUTPUT"
+
+      - name: Create GitHub draft release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release create "${{ steps.release.outputs.tag }}" \
+            --target "${{ steps.release.outputs.target_sha }}" \
+            --title "${{ steps.release.outputs.tag }}" \
+            --notes-file "${{ steps.release.outputs.notes_file }}" \
+            --draft

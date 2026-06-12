@@ -1,0 +1,76 @@
+name: Deploy Production
+
+# Production deploys only when a GitHub release is PUBLISHED (releases created
+# by tag.yml are drafts — publishing one is the deliberate go-live action), or
+# by manually dispatching with a ref on main history.
+on:
+  release:
+    types: [released]
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: Tag, branch, or commit SHA to deploy. Must be on main history. Defaults to the workflow ref.
+        required: false
+        type: string
+
+env:
+  REGISTRY: ghcr.io
+  IMAGE_NAME: ${{ github.repository }}
+
+jobs:
+  deploy:
+    name: Deploy production
+    runs-on: ubuntu-latest
+    environment: production
+    concurrency:
+      group: deploy-production
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      packages: write
+
+    steps:
+      - name: Resolve checkout ref
+        id: checkout-ref
+        env:
+          INPUT_REF: ${{ github.event.inputs.ref || '' }}
+          RELEASE_TAG: ${{ github.event.release.tag_name || '' }}
+        run: |
+          ref="${INPUT_REF:-${RELEASE_TAG:-${GITHUB_REF_NAME}}}"
+          echo "value=$ref" >> "$GITHUB_OUTPUT"
+          echo "Production deploy ref: $ref"
+
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ steps.checkout-ref.outputs.value }}
+          # Enough history to verify main ancestry — production releases always
+          # deploy a recent tag.
+          fetch-depth: 100
+
+      - name: Verify ref is on main history
+        run: |
+          git fetch --depth=100 origin main:refs/remotes/origin/main
+          if ! git merge-base --is-ancestor HEAD refs/remotes/origin/main; then
+            echo "::error::Ref '${{ steps.checkout-ref.outputs.value }}' is not on main history; only main lineage can be deployed to production."
+            exit 1
+          fi
+
+      - name: Deploy
+        uses: ./.github/actions/deploy-app
+        with:
+          image-tags: |
+            ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:production
+            ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:production-${{ github.sha }}
+          ghcr-username: ${{ github.actor }}
+          ghcr-token: ${{ secrets.GITHUB_TOKEN }}
+          convex-deploy-key: ${{ secrets.CONVEX_DEPLOY_KEY }}
+          convex-self-hosted-url: ${{ vars.CONVEX_SELF_HOSTED_URL }}
+          convex-self-hosted-admin-key: ${{ secrets.CONVEX_SELF_HOSTED_ADMIN_KEY }}
+          next-public-convex-url: ${{ vars.NEXT_PUBLIC_CONVEX_URL }}
+          next-public-site-url: ${{ vars.NEXT_PUBLIC_SITE_URL }}
+          coolify-api-token: ${{ secrets.COOLIFY_API_TOKEN }}
+          coolify-base-url: ${{ vars.COOLIFY_BASE_URL }}
+          coolify-app-uuid: ${{ vars.COOLIFY_APP_UUID }}
+          cf-access-client-id: ${{ secrets.CF_ACCESS_CLIENT_ID }}
+          cf-access-client-secret: ${{ secrets.CF_ACCESS_CLIENT_SECRET }}

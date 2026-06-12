@@ -17,7 +17,7 @@ import type { CliOptions } from '../../cli/types.js';
 function makeOptions(overrides: Partial<CliOptions> = {}): CliOptions {
   return {
     projectName: 'my-project',
-    monorepo: 'nx',
+    monorepo: 'turborepo',
     framework: 'nextjs',
     backend: 'convex',
     cms: 'none',
@@ -49,12 +49,22 @@ describe('generateCoolify', () => {
     expect(vol.existsSync(join(OUT_DIR, 'Dockerfile'))).toBe(true);
   });
 
-  it('uses nx build command for nx monorepo', async () => {
+  it('nx + nextjs gets the hardened Dockerfile at apps/web/Dockerfile', async () => {
+    const { join: realJoin, dirname: realDirname, resolve: realResolve } = await import('node:path');
+    const { fileURLToPath } = await import('node:url');
+    const templatesRoot = realResolve(realDirname(fileURLToPath(import.meta.url)), '../../../templates');
+    vol.fromJSON({
+      [realJoin(templatesRoot, 'ci/Dockerfile')]:
+        'FROM --platform=$BUILDPLATFORM node:22-alpine AS deps\nRUN npx nx run web:build\nUSER nextjs\n',
+    });
+
     const { generateCoolify } = await import('../../cli/generators/coolify.js');
     await generateCoolify('my-project', OUT_DIR, makeOptions({ monorepo: 'nx' }));
 
-    const content = vol.readFileSync(join(OUT_DIR, 'Dockerfile'), 'utf8') as string;
-    expect(content).toContain('npx nx build web');
+    expect(vol.existsSync(join(OUT_DIR, 'Dockerfile'))).toBe(false);
+    const content = vol.readFileSync(join(OUT_DIR, 'apps/web/Dockerfile'), 'utf8') as string;
+    expect(content).toContain('BUILDPLATFORM');
+    expect(content).toContain('USER nextjs');
   });
 
   it('uses turbo build command for turborepo', async () => {

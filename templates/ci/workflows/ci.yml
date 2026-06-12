@@ -1,0 +1,189 @@
+name: CI
+
+on:
+  pull_request:
+    branches:
+      - main
+    # Skip drafts — full CI fires again when the PR is marked ready_for_review.
+    types: [opened, synchronize, reopened, ready_for_review]
+    # Doc-only / tooling-only changes don't need to burn CI minutes.
+    paths-ignore:
+      - '**.md'
+      - 'docs/**'
+      - '.opencastle/**'
+      - '.claude/**'
+      - 'LICENSE'
+      - '.gitignore'
+      - '.prettierrc'
+
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: Test
+    if: github.event.pull_request.draft == false
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    permissions:
+      contents: write
+      statuses: write
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.head_ref }}
+          fetch-depth: 1
+
+      - name: Setup CI environment
+        id: setup
+        uses: ./.github/actions/setup-ci
+        with:
+          base-ref: ${{ github.event.pull_request.base.ref }}
+          nx-cache-key-prefix: nx-cache-${{ github.workflow }}
+          pr-or-ref: ${{ github.event.pull_request.number || github.ref_name }}
+          run-id: ${{ github.run_id }}
+
+      # Lint runs first (fast, fail-fast) and enforces the Nx module
+      # boundaries — a shared lib pulling in platform code or an app reaching
+      # across boundaries fails the PR for every affected project.
+      - name: Lint affected projects
+        run: npx nx affected --target=lint --base=origin/main --head=HEAD
+
+      - name: Run tests with coverage
+        # --parallel=1 prevents concurrent writes to coverage-baseline.json
+        # when multiple projects are affected.
+        run: npx nx affected --target=test-coverage --base=origin/main --head=HEAD --parallel=1
+        env:
+          NODE_OPTIONS: --max-old-space-size=4096
+
+      - name: Commit coverage baseline updates
+        id: baseline-commit
+        run: |
+          if git diff --quiet coverage-baseline.json; then
+            echo "No baseline changes"
+            echo "pushed=false" >> "$GITHUB_OUTPUT"
+          else
+            git config user.name "github-actions[bot]"
+            git config user.email "github-actions[bot]@users.noreply.github.com"
+            git add coverage-baseline.json
+            git commit -m "chore: ratchet coverage baseline"
+            git push
+            echo "pushed=true" >> "$GITHUB_OUTPUT"
+            echo "new_sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Forward check status to new commit
+        if: steps.baseline-commit.outputs.pushed == 'true'
+        uses: actions/github-script@v7
+        with:
+          script: |
+            await github.rest.repos.createCommitStatus({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              sha: '${{ steps.baseline-commit.outputs.new_sha }}',
+              state: 'success',
+              context: 'Test',
+              description: 'All tests passed (forwarded from prior commit)',
+              target_url: `https://github.com/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`,
+            });
+
+      - name: Build affected projects
+        run: npx nx affected --target=build --base=origin/main --head=HEAD
+        env:
+          # Convex URL is required at module-init time (ConvexClientProvider).
+          # The placeholder keeps CI builds green before the repo variable is set.
+          NEXT_PUBLIC_CONVEX_URL: ${{ vars.NEXT_PUBLIC_CONVEX_URL || 'https://placeholder.convex.cloud' }}
+          NEXT_PUBLIC_SITE_URL: ${{ vars.NEXT_PUBLIC_SITE_URL || 'http://localhost:3000' }}
+
+      - name: Save Nx cache
+        if: always() && !cancelled()
+        uses: actions/cache/save@v4
+        with:
+          path: .nx/cache
+          key: ${{ steps.setup.outputs.nx-cache-primary-key }}
+
+  e2e:
+    name: E2E Tests
+    if: github.event.pull_request.draft == false
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: Setup CI environment
+        id: setup
+        uses: ./.github/actions/setup-ci
+        with:
+          base-ref: ${{ github.event.pull_request.base.ref }}
+          nx-cache-key-prefix: nx-cache-e2e
+          pr-or-ref: ${{ github.event.pull_request.number || github.ref_name }}
+          run-id: ${{ github.run_id }}
+
+      - name: Resolve Playwright version
+        id: playwright-version
+        run: |
+          version=$(node -p "require('playwright/package.json').version")
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "Playwright version: $version"
+
+      - name: Restore Playwright browser cache
+        id: playwright-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ steps.playwright-version.outputs.version }}
+
+      - name: Install Playwright browsers
+        if: steps.playwright-cache.outputs.cache-hit != 'true'
+        run: npx playwright install chromium --with-deps
+
+      - name: Install Playwright system deps only
+        # System libs aren't part of ~/.cache/ms-playwright, so install them every run.
+        if: steps.playwright-cache.outputs.cache-hit == 'true'
+        run: npx playwright install-deps chromium
+
+      - name: Build web app
+        run: npx nx build web
+        env:
+          NEXT_PUBLIC_CONVEX_URL: ${{ vars.NEXT_PUBLIC_CONVEX_URL || 'https://placeholder.convex.cloud' }}
+          NEXT_PUBLIC_SITE_URL: ${{ vars.NEXT_PUBLIC_SITE_URL || 'http://localhost:3000' }}
+
+      - name: Run E2E tests
+        run: |
+          npx nx affected \
+            --target=e2e \
+            --base=origin/main \
+            --head=HEAD \
+            --configuration=ci \
+            --output-style=stream \
+            -- --max-failures=5
+        env:
+          NEXT_PUBLIC_CONVEX_URL: ${{ vars.NEXT_PUBLIC_CONVEX_URL || 'https://placeholder.convex.cloud' }}
+          NEXT_PUBLIC_SITE_URL: ${{ vars.NEXT_PUBLIC_SITE_URL || 'http://localhost:3000' }}
+          # Mobile (mobile-e2e): the Vite dev server reads VITE_* from the environment.
+          VITE_CONVEX_URL: ${{ vars.NEXT_PUBLIC_CONVEX_URL || 'https://placeholder.convex.cloud' }}
+          FORCE_COLOR: '1'
+
+      - name: Upload Playwright report
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report
+          # Parent dir captures every per-app e2e report.
+          path: dist/.playwright/apps/
+          retention-days: 7
+
+      - name: Save Nx cache
+        if: always() && !cancelled()
+        uses: actions/cache/save@v4
+        with:
+          path: .nx/cache
+          key: ${{ steps.setup.outputs.nx-cache-primary-key }}

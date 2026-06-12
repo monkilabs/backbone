@@ -15,7 +15,7 @@ const OUT_DIR = '/test-output';
 
 import type { CliOptions } from '../../cli/types.js';
 function makeOptions(overrides: Partial<CliOptions> = {}): CliOptions {
-  return { projectName: 'test-app', monorepo: 'nx', framework: 'nextjs', backend: 'convex', cms: 'none', testing: 'playwright', deployment: 'none', mobile: 'ionic', packages: { uiLib: true, emailLib: true, llmLib: true }, payments: 'none', observability: 'none', ...overrides };
+  return { projectName: 'test-app', monorepo: 'turborepo', framework: 'nextjs', backend: 'convex', cms: 'none', testing: 'playwright', deployment: 'none', mobile: 'ionic', packages: { uiLib: true, emailLib: true, llmLib: true }, payments: 'none', observability: 'none', ...overrides };
 }
 
 describe('generateGithubActions', () => {
@@ -171,5 +171,91 @@ describe('generateGithubActions', () => {
       'utf8',
     ) as string;
     expect(content).toContain("if: ${{ secrets.COOLIFY_WEBHOOK_URL != '' }}");
+  });
+
+  describe('rich CI pipeline (nx + nextjs + playwright)', () => {
+    const seedCiTemplates = async () => {
+      const { join: realJoin, dirname: realDirname, resolve: realResolve } = await import('node:path');
+      const { fileURLToPath } = await import('node:url');
+      const ciRoot = realResolve(realDirname(fileURLToPath(import.meta.url)), '../../../templates/ci');
+      vol.fromJSON({
+        [realJoin(ciRoot, 'workflows/ci.yml')]: 'name: CI\n# nx affected pipeline\n',
+        [realJoin(ciRoot, 'workflows/tag.yml')]: 'name: Create Release Tag\n',
+        [realJoin(ciRoot, 'workflows/deploy.yml')]: 'name: Deploy Staging\n',
+        [realJoin(ciRoot, 'workflows/deploy-production.yml')]: 'name: Deploy Production\n',
+        [realJoin(ciRoot, 'workflows/mobile-build.yml')]: 'name: Mobile Build\n',
+        [realJoin(ciRoot, 'renovate.json')]: '{"extends":["config:recommended"]}\n',
+        [realJoin(ciRoot, 'actions/setup-ci/action.yml')]:
+          'name: Setup CI environment\nsteps:\n  - run: npm ci\n  # >>> convex-verify\n  - run: test -f convex/_generated/api.d.ts\n  # <<< convex-verify\n',
+        [realJoin(ciRoot, 'actions/deploy-app/action.yml')]: 'name: Deploy app\n',
+      });
+    };
+
+    const richOptions = (overrides: Partial<CliOptions> = {}) =>
+      makeOptions({ monorepo: 'nx', framework: 'nextjs', testing: 'playwright', ...overrides });
+
+    it('emits ci.yml, tag.yml, renovate.json and the setup-ci action', async () => {
+      await seedCiTemplates();
+      const { generateGithubActions } = await import('../../cli/generators/github-actions.js');
+      await generateGithubActions('my-project', OUT_DIR, richOptions());
+
+      expect(vol.existsSync(join(OUT_DIR, '.github/workflows/ci.yml'))).toBe(true);
+      expect(vol.existsSync(join(OUT_DIR, '.github/workflows/tag.yml'))).toBe(true);
+      expect(vol.existsSync(join(OUT_DIR, 'renovate.json'))).toBe(true);
+      expect(vol.existsSync(join(OUT_DIR, '.github/actions/setup-ci/action.yml'))).toBe(true);
+    });
+
+    it('keeps the convex-verify block for convex backends', async () => {
+      await seedCiTemplates();
+      const { generateGithubActions } = await import('../../cli/generators/github-actions.js');
+      await generateGithubActions('my-project', OUT_DIR, richOptions({ backend: 'convex' }));
+
+      const action = vol.readFileSync(join(OUT_DIR, '.github/actions/setup-ci/action.yml'), 'utf8') as string;
+      expect(action).toContain('convex/_generated/api.d.ts');
+    });
+
+    it('strips the convex-verify block for non-convex backends', async () => {
+      await seedCiTemplates();
+      const { generateGithubActions } = await import('../../cli/generators/github-actions.js');
+      await generateGithubActions('my-project', OUT_DIR, richOptions({ backend: 'supabase' }));
+
+      const action = vol.readFileSync(join(OUT_DIR, '.github/actions/setup-ci/action.yml'), 'utf8') as string;
+      expect(action).not.toContain('convex/_generated');
+      expect(action).not.toContain('convex-verify');
+      expect(action).toContain('npm ci');
+    });
+
+    it('emits the coolify deploy split + deploy-app action when deployment is coolify', async () => {
+      await seedCiTemplates();
+      const { generateGithubActions } = await import('../../cli/generators/github-actions.js');
+      await generateGithubActions('my-project', OUT_DIR, richOptions({ deployment: 'coolify' }));
+
+      const staging = vol.readFileSync(join(OUT_DIR, '.github/workflows/deploy.yml'), 'utf8') as string;
+      expect(staging).toContain('Deploy Staging');
+      expect(vol.existsSync(join(OUT_DIR, '.github/workflows/deploy-production.yml'))).toBe(true);
+      expect(vol.existsSync(join(OUT_DIR, '.github/actions/deploy-app/action.yml'))).toBe(true);
+    });
+
+    it('keeps the simple deploy.yml for non-coolify deployments', async () => {
+      await seedCiTemplates();
+      const { generateGithubActions } = await import('../../cli/generators/github-actions.js');
+      await generateGithubActions('my-project', OUT_DIR, richOptions({ deployment: 'vercel' }));
+
+      const deploy = vol.readFileSync(join(OUT_DIR, '.github/workflows/deploy.yml'), 'utf8') as string;
+      expect(deploy).toContain('Deploy to Vercel');
+      expect(vol.existsSync(join(OUT_DIR, '.github/workflows/deploy-production.yml'))).toBe(false);
+    });
+
+    it('adds mobile-build.yml only when ionic is selected', async () => {
+      await seedCiTemplates();
+      const { generateGithubActions } = await import('../../cli/generators/github-actions.js');
+      await generateGithubActions('my-project', OUT_DIR, richOptions({ mobile: 'ionic' }));
+      expect(vol.existsSync(join(OUT_DIR, '.github/workflows/mobile-build.yml'))).toBe(true);
+
+      vol.reset();
+      await seedCiTemplates();
+      await generateGithubActions('my-project', OUT_DIR, richOptions({ mobile: 'none' }));
+      expect(vol.existsSync(join(OUT_DIR, '.github/workflows/mobile-build.yml'))).toBe(false);
+    });
   });
 });
