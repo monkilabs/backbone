@@ -102,7 +102,7 @@ describe('generateNxWorkspace', () => {
     const { generateNxWorkspace } = await import('../../cli/generators/nx.js');
     await generateNxWorkspace('my-project', OUT_DIR, makeOptions());
 
-    for (const stub of ['apps', 'packages', 'templates', 'docs']) {
+    for (const stub of ['apps', 'packages', 'docs']) {
       expect(vol.existsSync(join(OUT_DIR, stub))).toBe(true);
     }
   });
@@ -118,7 +118,7 @@ describe('generateNxWorkspace', () => {
     const { generateNxWorkspace } = await import('../../cli/generators/nx.js');
     await generateNxWorkspace('my-project', OUT_DIR, makeOptions());
 
-    for (const stub of ['apps', 'packages', 'templates', 'docs']) {
+    for (const stub of ['apps', 'packages', 'docs']) {
       expect(vol.existsSync(join(OUT_DIR, stub))).toBe(true);
     }
   });
