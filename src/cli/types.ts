@@ -62,9 +62,9 @@ export interface CliOptions {
 export type PresetChoice = 'monkilabs';
 
 /**
- * Opinionated stack presets. `monkilabs` is the tinybear-derived golden path:
+ * Opinionated stack presets. `monkilabs` is the golden path:
  * Nx + Next.js + Convex + Playwright + Coolify + Ionic + Stripe, Jest-tested.
- * See docs/tinybear-template-alignment-plan.md.
+ * Provenance and rationale: docs/tinybear-template-alignment-plan.md.
  */
 export const PRESETS: Record<PresetChoice, Omit<CliOptions, 'projectName' | 'preset'>> = {
   monkilabs: {

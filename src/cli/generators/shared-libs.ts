@@ -10,7 +10,7 @@ const TEMPLATES_ROOT = join(
 );
 
 /**
- * The tinybear-derived shared-library layer, scaffolded for the monkilabs
+ * The layered shared-library architecture, scaffolded for the monkilabs
  * preset. `ui`, `email`, and `llm` are handled by their own generators.
  */
 const SHARED_PACKAGES = ['platform', 'i18n', 'util', 'api', 'domain', 'features'];

@@ -8,7 +8,7 @@ Scaffold a production-ready monorepo for scalable projects. The interactive CLI 
 # Interactive — walks you through each choice
 npx @monkilabs/backbone my-app
 
-# Non-interactive — the MonkiLabs golden path (tinybear-derived):
+# Non-interactive — the MonkiLabs golden path:
 # Nx + Next.js + Convex + Playwright + Coolify + Ionic + Stripe, Jest-tested
 npx @monkilabs/backbone my-app --preset monkilabs
 
@@ -86,7 +86,7 @@ my-app/
 │   ├── llm/            # LLM utilities (OpenAI + Langfuse)
 │   └── stripe/         # Stripe client + webhook handler
 ├── convex/             # Convex backend (auth, plans, Stripe webhooks)
-│   └── _generated/     # Committed Convex codegen output (tinybear convention)
+│   └── _generated/     # Committed Convex codegen output (regenerate via npx convex dev)
 ├── e2e/                # Playwright specs
 ├── .github/workflows/
 │   └── deploy.yml      # Deployment workflow

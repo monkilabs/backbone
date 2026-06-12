@@ -144,7 +144,7 @@ async function copyTemplate(
 }
 
 /**
- * Rich path (Nx + Next.js + Playwright): the tinybear-derived pipeline —
+ * Rich path (Nx + Next.js + Playwright): the full pipeline —
  * `ci.yml` (nx affected lint/test-coverage/build + e2e with browser caching
  * and baseline auto-commit), `tag.yml` (semver + draft release), renovate
  * config, and — with Coolify — the staging/production deploy split built on

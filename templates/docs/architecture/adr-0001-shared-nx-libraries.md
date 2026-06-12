@@ -1,7 +1,6 @@
 # ADR-0001: Shared Nx libraries with enforced module boundaries
 
-**Status:** Accepted (scaffolded by the backbone `monkilabs` preset — derived
-from the architecture proven in tinybear, MON-374).
+**Status:** Accepted (scaffolded by the backbone `monkilabs` preset).
 
 ## Context
 

@@ -398,7 +398,7 @@ function buildRichReadme(projectName: string, options: CliOptions): string {
     `# ${projectName}`,
     '',
     'Monorepo scaffolded with [@monkilabs/backbone](https://www.npmjs.com/package/@monkilabs/backbone)' +
-      (isPreset ? ' (`monkilabs` preset — the tinybear-derived golden path).' : '.'),
+      (isPreset ? ' (`monkilabs` preset).' : '.'),
     '',
     '## Tech Stack',
     '',
@@ -515,8 +515,8 @@ export async function generateReadme(
 ): Promise<void> {
   await mkdir(outDir, { recursive: true });
 
-  // Rich path: tinybear-shaped README; .env.local.example is owned by the
-  // env-setup generator there, so the legacy .env.example is skipped.
+  // Rich path: full stack-table/architecture README; .env.local.example is
+  // owned by the env-setup generator there, so the legacy .env.example is skipped.
   if (options.monorepo === 'nx' && options.framework === 'nextjs' && options.backend === 'convex') {
     await writeFile(join(outDir, 'README.md'), buildRichReadme(projectName, options), 'utf8');
     return;

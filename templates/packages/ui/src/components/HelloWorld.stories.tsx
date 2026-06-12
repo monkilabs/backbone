@@ -15,5 +15,5 @@ type Story = StoryObj<typeof HelloWorld>;
 export const Default: Story = {};
 
 export const WithName: Story = {
-  args: { name: 'Tinybear' },
+  args: { name: '{{projectName}}' },
 };
