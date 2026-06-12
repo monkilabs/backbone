@@ -52,9 +52,10 @@ export interface CliOptions {
   payments: PaymentsChoice;
   observability: ObservabilityChoice;
   /**
-   * Set only when the user passed `--preset` explicitly. Generators use it to
-   * emit preset-only assets (e.g. the monkilabs shared-library architecture);
-   * `--yes` borrows the preset's *values* without claiming the preset itself.
+   * Set by an explicit `--preset`, or by `--yes` when the resolved stack is
+   * still preset-shaped (nx + nextjs + convex). Generators use it to emit
+   * preset-only assets (e.g. the monkilabs shared-library architecture);
+   * `--yes` with divergent flags borrows the preset's *values* only.
    */
   preset?: PresetChoice;
 }

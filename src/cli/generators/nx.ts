@@ -11,7 +11,7 @@ const TEMPLATE_DIR = join(
   'nx',
 );
 
-const EMPTY_STUBS = ['apps', 'packages', 'templates', 'docs'];
+const EMPTY_STUBS = ['apps', 'packages', 'docs'];
 
 /**
  * Interpolates `{{projectName}}` placeholders in a string.

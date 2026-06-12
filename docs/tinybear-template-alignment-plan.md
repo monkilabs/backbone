@@ -2,9 +2,11 @@
 
 **Date:** 2026-06-12 · **Backbone:** v0.5.0 (last substantive work early April 2026) · **Reference:** tinybear @ `main` (June 2026)
 
-> **Status (2026-06-12):** Phases 0–5 implemented on `feat/tinybear-template-alignment`
-> (one commit per phase, each verified against a clean scaffold). Remaining from §6:
-> the SYNC-MANIFEST drift report and the central versions.ts manifest.
+> **Status (2026-06-12):** Phases 0–5 AND §6 implemented (one commit per phase, each
+> verified against a clean scaffold; merged as PR #10). §6 scope note: versions.ts
+> centralizes the ~9 versions that appear in more than one place (generators and/or
+> templates), not every dependency — single-site versions live where they're used.
+> Panel-reviewed: PASS 3/0 (.opencastle/panel/backbone-alignment.md).
 
 ## 1. Goal
 
@@ -82,7 +84,7 @@ Scaffold the MON-374 layered architecture so a new app starts with enforced boun
 2. **Tags everywhere:** `scope:shared|web|mobile` + `type:app|feature|ui|data-access|util|backend` on every generated `project.json`, including `convex/` (`scope:shared`, `type:backend`).
 3. **Full `eslint.config.mjs`** from tinybear: flat config, `@nx/enforce-module-boundaries` with the dep-constraint matrix and `bannedExternalImports`, `convex/_generated` allow-rule.
 4. **`tsconfig.base.json` paths** for all libs (`@ui`, `{{scope}}/api`, `{{scope}}/domain`, `{{scope}}/features`, `{{scope}}/platform`, `{{scope}}/i18n`, `{{scope}}/util`, `@llm`, `@email`).
-5. **Thin-shell app wiring:** web app page renders the features screen inside next-intl + platform providers (next adapters); mobile (when selected) renders the same screen with ionic adapters. Refresh the mobile template to tinybear current: react-router v6 pairing, `cap-sync`/`cap-add-*`/`cap-assets` targets, Capacitor 8 plugin set.
+5. **Thin-shell app wiring:** web app page renders the features screen inside next-intl + platform providers (next adapters); mobile (when selected) renders the same screen with ionic adapters. Refresh the mobile template to tinybear current: stock react-router v5 pairing (Ionic 8 peer; the v6 plan wording predated checking the peer range), `cap-sync`/`cap-add-*`/`cap-assets` targets, Capacitor 8 plugin set.
 6. **`jest.preset.cjs`** (nx preset, `maxWorkers: '50%'`, coverage reporters) + coherent per-project `jest.config.ts` files, including the `next-intl` ESM `transformIgnorePatterns` + `jsx: react-jsx` lessons (tinybear LES-001) baked in.
 
 **Acceptance:** fresh preset scaffold → `nx run-many -t lint,test,build` green; deliberately importing `next/link` inside `packages/features` fails lint.
@@ -134,7 +136,7 @@ The original drift happened because nothing connected tinybear's evolution to ba
 - **Jest over Vitest for the preset** — chosen for tinybear fidelity (LES-001/LES-002 lessons, jest.preset, moduleNameMapper patterns all assume Jest). Revisit only if tinybear itself migrates.
 - **Stripe/Langfuse/Unleash/Turnstile depth** — Phase 3–4 gate these behind options but do not reproduce tinybear's full integrations (admin panel, cost caps, Telegram alerts are product features, not template).
 - **Vendored Ionic 9 router** — do not vendor in the template; pair Ionic 8 + react-router v6 per tinybear's Renovate hold, and drop when Ionic 9 ships.
-- **`workflow_dispatch` secrets-in-`if` quirk:** backbone's generated `deploy.yml` uses `secrets.X != ''` inside step `if:` — GitHub Actions doesn't support `secrets` context in `if` on all event types; verify during Phase 3 rewrite.
+- **`workflow_dispatch` secrets-in-`if` quirk:** backbone's generated `deploy.yml` uses `secrets.X != ''` inside step `if:` — ~~verify during Phase 3 rewrite~~ **verified (panel follow-up):** the secrets context IS available in step-level `if:` (only job-level `if:` lacks it), so the legacy workflow is valid as generated.
 
 ## 8. Effort summary
 

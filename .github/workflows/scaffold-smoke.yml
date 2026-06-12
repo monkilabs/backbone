@@ -5,10 +5,9 @@
 name: Scaffold Smoke
 
 on:
-  push:
-    branches-ignore: [main]
   pull_request:
     branches: [main]
+  workflow_dispatch:
 
 concurrency:
   group: smoke-${{ github.ref }}
@@ -26,6 +25,7 @@ jobs:
           - name: monkilabs-full
             args: '--preset monkilabs'
             convex: true
+            e2e: true
           - name: monkilabs-lean
             args: '--preset monkilabs --mobile none --payments none'
             convex: true
@@ -76,3 +76,31 @@ jobs:
           # no backend is contacted during the build.
           NEXT_PUBLIC_CONVEX_URL: https://placeholder.convex.cloud
         run: npm run build
+
+      - name: Boundary enforcement check (negative lint)
+        # The phase-1 acceptance criterion, codified: a banned platform import
+        # inside a scope:shared package MUST fail lint. Guards the
+        # module-boundary config against silent erosion.
+        if: ${{ !matrix.scaffold-only }}
+        working-directory: ${{ runner.temp }}/smoke-app
+        run: |
+          echo "import Link from 'next/link'; export const Bad = Link;" > packages/features/src/bad-import.ts
+          if npx nx lint features --skip-nx-cache; then
+            echo "::error::banned next/link import in scope:shared did NOT fail lint"
+            exit 1
+          fi
+          rm packages/features/src/bad-import.ts
+          echo "Boundary ban verified — banned import fails lint as expected"
+
+      - name: Install Playwright browsers
+        if: ${{ matrix.e2e }}
+        working-directory: ${{ runner.temp }}/smoke-app
+        run: npx playwright install chromium --with-deps
+
+      - name: Run web e2e against the production build
+        if: ${{ matrix.e2e }}
+        working-directory: ${{ runner.temp }}/smoke-app
+        env:
+          NEXT_PUBLIC_CONVEX_URL: https://placeholder.convex.cloud
+        # The ci configuration starts `next start` from the build above.
+        run: npx nx e2e web-e2e --configuration=ci
