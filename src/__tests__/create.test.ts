@@ -80,6 +80,9 @@ vi.mock('../cli/generators/shared-libs.js', () => ({
 vi.mock('../cli/generators/env-setup.js', () => ({
   generateEnvSetup: vi.fn().mockResolvedValue(undefined),
 }));
+vi.mock('../cli/generators/docs.js', () => ({
+  generateDocs: vi.fn().mockResolvedValue(undefined),
+}));
 vi.mock('../cli/generators/cloudflare.js', () => ({
   generateCloudflare: vi.fn().mockResolvedValue(undefined),
 }));

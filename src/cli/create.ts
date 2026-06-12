@@ -32,6 +32,7 @@ import { generateGithubActions } from './generators/github-actions.js';
 import { generateReadme } from './generators/readme.js';
 import { generateSharedLibs } from './generators/shared-libs.js';
 import { generateEnvSetup } from './generators/env-setup.js';
+import { generateDocs } from './generators/docs.js';
 import { isValidProjectName, type CliOptions } from './types.js';
 
 const NX_CLEANUP_DIRS = ['apps', 'packages', 'backend', 'convex', 'supabase', 'templates', 'docs'];
@@ -328,6 +329,12 @@ export async function create(options: CliOptions): Promise<void> {
     await generateGithubActions(options.projectName, tempDir, options);
     spinner.stop('GitHub Actions workflows created');
 
+    if (options.monorepo === 'nx' && options.framework === 'nextjs') {
+      spinner.start('Generating docs scaffold…');
+      await generateDocs(options.projectName, tempDir, options);
+      spinner.stop('Docs scaffold created');
+    }
+
     spinner.start('Generating README…');
     await generateReadme(options.projectName, tempDir, options);
     spinner.stop('README created');
@@ -400,7 +407,11 @@ export async function create(options: CliOptions): Promise<void> {
       'Next steps:',
       `  cd ${options.projectName}`,
       '  npm install',
+      ...(options.backend === 'convex' ? ['  npx convex dev   # terminal 1 — backend + codegen'] : []),
       `  ${options.monorepo === 'nx' ? 'npx nx serve web' : 'npx turbo dev'}`,
+      ...(options.monorepo === 'nx' && options.framework === 'nextjs'
+        ? ['', 'Agent layer: run `opencastle init` to add skills/lessons/observability.']
+        : []),
     ].join('\n'),
   );
 }
