@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { vol } from 'memfs';
-import { join } from 'node:path';
+import { join, dirname, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 vi.mock('node:fs', async () => {
   const { fs } = await import('memfs');
@@ -11,7 +12,19 @@ vi.mock('node:fs/promises', async () => {
   return { ...fs.promises, default: fs.promises };
 });
 
+const __filename = fileURLToPath(import.meta.url);
+const TEMPLATES_ROOT = resolve(dirname(__filename), '../../../templates');
 const OUT_DIR = '/test-output';
+
+const E2E_TEMPLATE_FILES = {
+  [join(TEMPLATES_ROOT, 'apps/web-e2e/project.json')]: '{"name":"web-e2e","implicitDependencies":["web"]}',
+  [join(TEMPLATES_ROOT, 'apps/web-e2e/playwright.config.ts')]: "export default { baseURL: 'http://localhost:4200' };",
+  [join(TEMPLATES_ROOT, 'apps/web-e2e/src/home.spec.ts')]: "import { test } from '@playwright/test';",
+  [join(TEMPLATES_ROOT, 'apps/web-e2e/src/auth/sign-in.spec.ts')]: "// {{projectName}} golden path",
+  [join(TEMPLATES_ROOT, 'apps/mobile-e2e/project.json')]: '{"name":"mobile-e2e","implicitDependencies":["mobile"]}',
+  [join(TEMPLATES_ROOT, 'apps/mobile-e2e/playwright.config.ts')]: "export default { baseURL: 'http://localhost:4301' };",
+  [join(TEMPLATES_ROOT, 'apps/mobile-e2e/src/app-boot.spec.ts')]: "import { test } from '@playwright/test';",
+};
 
 import type { CliOptions } from '../../cli/types.js';
 function makeOptions(overrides: Partial<CliOptions> = {}): CliOptions {
@@ -23,47 +36,90 @@ describe('generatePlaywright', () => {
     vol.reset();
   });
 
-  it('resolves without throwing', async () => {
-    const { generatePlaywright } = await import('../../cli/generators/playwright.js');
-    await expect(generatePlaywright('my-project', OUT_DIR, makeOptions())).resolves.toBeUndefined();
+  describe('nx + nextjs (per-app e2e projects)', () => {
+    beforeEach(() => {
+      vol.fromJSON(E2E_TEMPLATE_FILES);
+    });
+
+    it('scaffolds apps/web-e2e instead of a root config', async () => {
+      const { generatePlaywright } = await import('../../cli/generators/playwright.js');
+      await generatePlaywright('my-project', OUT_DIR, makeOptions());
+
+      expect(vol.existsSync(join(OUT_DIR, 'apps/web-e2e/project.json'))).toBe(true);
+      expect(vol.existsSync(join(OUT_DIR, 'apps/web-e2e/playwright.config.ts'))).toBe(true);
+      expect(vol.existsSync(join(OUT_DIR, 'apps/web-e2e/src/home.spec.ts'))).toBe(true);
+      expect(vol.existsSync(join(OUT_DIR, 'playwright.config.ts'))).toBe(false);
+      expect(vol.existsSync(join(OUT_DIR, 'e2e'))).toBe(false);
+    });
+
+    it('interpolates project tokens in copied specs', async () => {
+      const { generatePlaywright } = await import('../../cli/generators/playwright.js');
+      await generatePlaywright('my-project', OUT_DIR, makeOptions());
+
+      const spec = vol.readFileSync(join(OUT_DIR, 'apps/web-e2e/src/auth/sign-in.spec.ts'), 'utf8') as string;
+      expect(spec).toContain('my-project golden path');
+    });
+
+    it('adds apps/mobile-e2e when ionic is selected', async () => {
+      const { generatePlaywright } = await import('../../cli/generators/playwright.js');
+      await generatePlaywright('my-project', OUT_DIR, makeOptions({ mobile: 'ionic' }));
+
+      expect(vol.existsSync(join(OUT_DIR, 'apps/mobile-e2e/project.json'))).toBe(true);
+      expect(vol.existsSync(join(OUT_DIR, 'apps/mobile-e2e/src/app-boot.spec.ts'))).toBe(true);
+    });
+
+    it('skips apps/mobile-e2e without a mobile app', async () => {
+      const { generatePlaywright } = await import('../../cli/generators/playwright.js');
+      await generatePlaywright('my-project', OUT_DIR, makeOptions({ mobile: 'none' }));
+
+      expect(vol.existsSync(join(OUT_DIR, 'apps/mobile-e2e'))).toBe(false);
+    });
+
+    it('throws when the web-e2e template is missing', async () => {
+      vol.reset();
+      const { generatePlaywright } = await import('../../cli/generators/playwright.js');
+      await expect(generatePlaywright('my-project', OUT_DIR, makeOptions())).rejects.toThrow(
+        /web-e2e template directory not found/,
+      );
+    });
   });
 
-  it('creates playwright.config.ts', async () => {
-    const { generatePlaywright } = await import('../../cli/generators/playwright.js');
-    await generatePlaywright('my-project', OUT_DIR, makeOptions());
+  describe('flat layout (turborepo / astro)', () => {
+    it('creates a root playwright.config.ts for turborepo', async () => {
+      const { generatePlaywright } = await import('../../cli/generators/playwright.js');
+      await generatePlaywright('my-project', OUT_DIR, makeOptions({ monorepo: 'turborepo' }));
 
-    expect(vol.existsSync(join(OUT_DIR, 'playwright.config.ts'))).toBe(true);
-  });
+      expect(vol.existsSync(join(OUT_DIR, 'playwright.config.ts'))).toBe(true);
+      expect(vol.existsSync(join(OUT_DIR, 'e2e', 'home.spec.ts'))).toBe(true);
+    });
 
-  it('playwright config contains baseURL with localhost:3000 for nextjs', async () => {
-    const { generatePlaywright } = await import('../../cli/generators/playwright.js');
-    await generatePlaywright('my-project', OUT_DIR, makeOptions());
+    it('playwright config contains baseURL with localhost:3000 for nextjs', async () => {
+      const { generatePlaywright } = await import('../../cli/generators/playwright.js');
+      await generatePlaywright('my-project', OUT_DIR, makeOptions({ monorepo: 'turborepo' }));
 
-    const content = vol.readFileSync(join(OUT_DIR, 'playwright.config.ts'), 'utf8') as string;
-    expect(content).toContain('http://localhost:3000');
-  });
+      const content = vol.readFileSync(join(OUT_DIR, 'playwright.config.ts'), 'utf8') as string;
+      expect(content).toContain('http://localhost:3000');
+    });
 
-  it('creates e2e/home.spec.ts', async () => {
-    const { generatePlaywright } = await import('../../cli/generators/playwright.js');
-    await generatePlaywright('my-project', OUT_DIR, makeOptions());
+    it('home spec imports from @playwright/test', async () => {
+      const { generatePlaywright } = await import('../../cli/generators/playwright.js');
+      await generatePlaywright('my-project', OUT_DIR, makeOptions({ monorepo: 'turborepo' }));
 
-    expect(vol.existsSync(join(OUT_DIR, 'e2e', 'home.spec.ts'))).toBe(true);
-  });
+      const content = vol.readFileSync(join(OUT_DIR, 'e2e', 'home.spec.ts'), 'utf8') as string;
+      expect(content).toContain('@playwright/test');
+    });
 
-  it('home spec imports from @playwright/test', async () => {
-    const { generatePlaywright } = await import('../../cli/generators/playwright.js');
-    await generatePlaywright('my-project', OUT_DIR, makeOptions());
+    it('uses port 4321 for astro framework (nx falls back to flat layout)', async () => {
+      const { generatePlaywright } = await import('../../cli/generators/playwright.js');
+      await generatePlaywright('my-project', OUT_DIR, makeOptions({
+        framework: 'astro',
+        backend: 'supabase',
+        packages: { uiLib: false, emailLib: false, llmLib: false },
+      }));
 
-    const content = vol.readFileSync(join(OUT_DIR, 'e2e', 'home.spec.ts'), 'utf8') as string;
-    expect(content).toContain('@playwright/test');
-  });
-
-  it('uses port 4321 for astro framework', async () => {
-    const { generatePlaywright } = await import('../../cli/generators/playwright.js');
-    await generatePlaywright('my-project', OUT_DIR, makeOptions({ framework: 'astro' }));
-
-    const content = vol.readFileSync(join(OUT_DIR, 'playwright.config.ts'), 'utf8') as string;
-    expect(content).toContain('http://localhost:4321');
-    expect(content).not.toContain('http://localhost:3000');
+      const content = vol.readFileSync(join(OUT_DIR, 'playwright.config.ts'), 'utf8') as string;
+      expect(content).toContain('http://localhost:4321');
+      expect(content).not.toContain('http://localhost:3000');
+    });
   });
 });

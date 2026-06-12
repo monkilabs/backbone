@@ -3,9 +3,48 @@
   "$schema": "../../node_modules/nx/schemas/project-schema.json",
   "sourceRoot": "packages/llm/src",
   "projectType": "library",
+  "tags": [
+    "scope:shared",
+    "type:util"
+  ],
   "targets": {
-    "build": { "executor": "@nx/js:tsc", "options": { "outputPath": "dist/packages/llm", "main": "packages/llm/src/index.ts", "tsConfig": "packages/llm/tsconfig.json" } },
-    "test": { "executor": "@nx/jest:jest", "options": { "jestConfig": "packages/llm/jest.config.ts" } },
-    "lint": { "executor": "@nx/eslint:lint", "options": { "lintFilePatterns": ["packages/llm/**/*.{ts,tsx}"] } }
+    "build": {
+      "executor": "@nx/js:tsc",
+      "options": {
+        "outputPath": "dist/packages/llm",
+        "main": "packages/llm/src/index.ts",
+        "tsConfig": "packages/llm/tsconfig.json"
+      }
+    },
+    "test": {
+      "executor": "@nx/jest:jest",
+      "options": {
+        "jestConfig": "packages/llm/jest.config.ts"
+      }
+    },
+    "test-coverage": {
+      "executor": "nx:run-commands",
+      "options": {
+        "commands": [
+          "npx jest --config=packages/llm/jest.config.ts --coverage",
+          "npx tsx scripts/check-coverage.ts --project llm"
+        ],
+        "parallel": false,
+        "env": {
+          "NODE_OPTIONS": "--max-old-space-size=4096"
+        }
+      },
+      "outputs": [
+        "{workspaceRoot}/coverage/packages/llm"
+      ]
+    },
+    "lint": {
+      "executor": "@nx/eslint:lint",
+      "options": {
+        "lintFilePatterns": [
+          "packages/llm/**/*.{ts,tsx}"
+        ]
+      }
+    }
   }
 }

@@ -3,10 +3,53 @@
   "$schema": "../../node_modules/nx/schemas/project-schema.json",
   "sourceRoot": "apps/web/src",
   "projectType": "application",
+  "tags": [
+    "scope:web",
+    "type:app"
+  ],
   "targets": {
-    "build": { "executor": "@nx/next:build", "options": { "outputPath": "dist/apps/web" } },
-    "serve": { "executor": "@nx/next:server", "options": { "buildTarget": "web:build", "dev": true } },
-    "test": { "executor": "@nx/jest:jest", "options": { "jestConfig": "apps/web/jest.config.ts" } },
-    "lint": { "executor": "@nx/eslint:lint", "options": { "lintFilePatterns": ["apps/web/**/*.{ts,tsx}"] } }
+    "build": {
+      "executor": "@nx/next:build",
+      "options": {
+        "outputPath": "dist/apps/web"
+      }
+    },
+    "serve": {
+      "executor": "@nx/next:server",
+      "options": {
+        "buildTarget": "web:build",
+        "dev": true
+      }
+    },
+    "test": {
+      "executor": "@nx/jest:jest",
+      "options": {
+        "jestConfig": "apps/web/jest.config.ts"
+      }
+    },
+    "test-coverage": {
+      "executor": "nx:run-commands",
+      "options": {
+        "commands": [
+          "npx jest --config=apps/web/jest.config.ts --coverage",
+          "npx tsx scripts/check-coverage.ts --project web"
+        ],
+        "parallel": false,
+        "env": {
+          "NODE_OPTIONS": "--max-old-space-size=4096"
+        }
+      },
+      "outputs": [
+        "{workspaceRoot}/coverage/apps/web"
+      ]
+    },
+    "lint": {
+      "executor": "@nx/eslint:lint",
+      "options": {
+        "lintFilePatterns": [
+          "apps/web/**/*.{ts,tsx}"
+        ]
+      }
+    }
   }
 }

@@ -33,9 +33,8 @@ export const init = mutation({
 
     if (existing) return existing._id;
 
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const user = await ctx.db.get(userId);
-    const userName = (user as any)?.name as string | undefined;
+    const userName = user?.name;
 
     const settingsId = await ctx.db.insert('userSettings', {
       userId,
@@ -61,8 +60,7 @@ export const getUserEmail = query({
     const userId = await getAuthUserId(ctx);
     if (userId === null) return null;
     const user = await ctx.db.get(userId);
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    return (user as any)?.email as string | null ?? null;
+    return user?.email ?? null;
   },
 });
 

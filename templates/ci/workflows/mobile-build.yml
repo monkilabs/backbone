@@ -1,0 +1,78 @@
+name: Mobile Build
+
+# Builds the Ionic/Capacitor app's web bundle and an UNSIGNED Android debug
+# APK. The native projects (apps/mobile/{ios,android}) are git-ignored and
+# regenerated here via `cap add` — dev machines may lack the Android SDK.
+#
+# Release signing (Android keystore, iOS certificates + provisioning) is a
+# per-project setup — wire it up by gating signed jobs on the corresponding
+# secrets once you have them.
+
+on:
+  workflow_dispatch:
+  push:
+    tags: ['mobile-v*']
+  pull_request:
+    branches: [main]
+    paths:
+      - 'apps/mobile/**'
+      - 'packages/**'
+      - '.github/workflows/mobile-build.yml'
+
+concurrency:
+  group: mobile-build-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  VITE_CONVEX_URL: ${{ vars.NEXT_PUBLIC_CONVEX_URL || 'https://placeholder.convex.cloud' }}
+
+jobs:
+  web-bundle:
+    name: Web bundle
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 1 }
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - name: Build mobile web bundle
+        run: npx nx build mobile
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mobile-web-bundle
+          path: dist/apps/mobile
+          retention-days: 7
+
+  android-debug:
+    name: Android debug APK (unsigned)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    needs: web-bundle
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 1 }
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - run: npm ci
+      - name: Build mobile web bundle
+        run: npx nx build mobile
+      - name: Add Android platform
+        working-directory: apps/mobile
+        run: npx cap add android
+      - name: Sync Capacitor
+        working-directory: apps/mobile
+        run: npx cap sync android
+      - name: Assemble debug APK
+        working-directory: apps/mobile/android
+        run: ./gradlew assembleDebug --no-daemon
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android-debug-apk
+          path: apps/mobile/android/app/build/outputs/apk/debug/app-debug.apk
+          retention-days: 7

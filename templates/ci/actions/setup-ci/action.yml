@@ -1,0 +1,75 @@
+name: Setup CI environment
+description: >
+  Shared setup for the CI test and e2e jobs: fetches the base branch, installs
+  Node + npm dependencies, and restores the Nx cache.
+
+inputs:
+  base-ref:
+    description: Base ref to fetch for `nx affected` (typically the PR base, e.g. `main`).
+    required: true
+  nx-cache-key-prefix:
+    description: >
+      Prefix for the Nx cache key. Pass distinct values per job (e.g. `nx-cache-CI`,
+      `nx-cache-e2e`) so test and e2e don't trample each other's caches.
+    required: true
+  pr-or-ref:
+    description: PR number or ref-name component of the cache key.
+    required: true
+  run-id:
+    description: GitHub run id — appended to primary keys so each run saves a fresh cache.
+    required: true
+
+outputs:
+  nx-cache-primary-key:
+    description: Primary key used for the Nx cache restore — pass to the save step at the end of the job.
+    value: ${{ steps.nx-cache-restore.outputs.cache-primary-key }}
+
+runs:
+  using: composite
+  steps:
+    - name: Fetch base branch
+      shell: bash
+      run: |
+        git fetch --no-tags --depth=1 origin \
+          ${{ inputs.base-ref }}:refs/remotes/origin/${{ inputs.base-ref }}
+
+    - name: Setup Node.js
+      uses: actions/setup-node@v4
+      with:
+        node-version: 22
+        cache: 'npm'
+
+    - name: Cache node_modules
+      id: node-modules-cache
+      uses: actions/cache@v4
+      with:
+        path: node_modules
+        # Exact match only — partial restores of node_modules are subtly broken
+        # (mismatched native binaries from esbuild/sharp/etc.). On a miss the
+        # next step runs a fresh `npm ci` and the post-step saves the cache.
+        key: node-modules-${{ runner.os }}-${{ runner.arch }}-node22-${{ hashFiles('package-lock.json') }}
+
+    - name: Install dependencies
+      if: steps.node-modules-cache.outputs.cache-hit != 'true'
+      shell: bash
+      run: npm ci
+
+    - name: Restore Nx cache
+      id: nx-cache-restore
+      uses: actions/cache/restore@v4
+      with:
+        path: .nx/cache
+        key: ${{ inputs.nx-cache-key-prefix }}-${{ runner.os }}-${{ inputs.pr-or-ref }}-${{ inputs.run-id }}
+        restore-keys: |
+          ${{ inputs.nx-cache-key-prefix }}-${{ runner.os }}-${{ inputs.pr-or-ref }}-
+          ${{ inputs.nx-cache-key-prefix }}-${{ runner.os }}-
+
+    # >>> convex-verify
+    - name: Verify Convex generated types
+      shell: bash
+      run: |
+        if [ ! -f convex/_generated/api.d.ts ]; then
+          echo "::error::convex/_generated/ types missing. Run 'npx convex dev' (codegen) and commit."
+          exit 1
+        fi
+    # <<< convex-verify

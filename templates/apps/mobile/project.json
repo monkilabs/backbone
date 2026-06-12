@@ -3,11 +3,58 @@
   "$schema": "../../node_modules/nx/schemas/project-schema.json",
   "sourceRoot": "apps/mobile/src",
   "projectType": "application",
+  "tags": [
+    "scope:mobile",
+    "type:app"
+  ],
   "targets": {
-    "build": { "executor": "@nx/vite:build", "options": { "outputPath": "dist/apps/mobile" } },
-    "serve": { "executor": "@nx/vite:dev-server", "options": { "buildTarget": "mobile:build" } },
-    "cap-sync": { "executor": "nx:run-commands", "options": { "command": "npx cap sync" } },
-    "test": { "executor": "@nx/jest:jest", "options": { "jestConfig": "apps/mobile/jest.config.ts" } },
-    "lint": { "executor": "@nx/eslint:lint", "options": { "lintFilePatterns": ["apps/mobile/**/*.{ts,tsx}"] } }
+    "build": {
+      "executor": "@nx/vite:build",
+      "options": {
+        "outputPath": "dist/apps/mobile"
+      }
+    },
+    "serve": {
+      "executor": "@nx/vite:dev-server",
+      "options": {
+        "buildTarget": "mobile:build"
+      }
+    },
+    "cap-sync": {
+      "executor": "nx:run-commands",
+      "options": {
+        "command": "npx cap sync"
+      }
+    },
+    "test": {
+      "executor": "@nx/jest:jest",
+      "options": {
+        "jestConfig": "apps/mobile/jest.config.ts"
+      }
+    },
+    "test-coverage": {
+      "executor": "nx:run-commands",
+      "options": {
+        "commands": [
+          "npx jest --config=apps/mobile/jest.config.ts --coverage",
+          "npx tsx scripts/check-coverage.ts --project mobile"
+        ],
+        "parallel": false,
+        "env": {
+          "NODE_OPTIONS": "--max-old-space-size=4096"
+        }
+      },
+      "outputs": [
+        "{workspaceRoot}/coverage/apps/mobile"
+      ]
+    },
+    "lint": {
+      "executor": "@nx/eslint:lint",
+      "options": {
+        "lintFilePatterns": [
+          "apps/mobile/**/*.{ts,tsx}"
+        ]
+      }
+    }
   }
 }

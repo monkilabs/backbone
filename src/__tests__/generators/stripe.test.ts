@@ -66,7 +66,7 @@ describe('generateStripe', () => {
     await generateStripe('my-project', OUT_DIR, makeOptions());
 
     const pkg = JSON.parse(vol.readFileSync(join(OUT_DIR, 'package.json'), 'utf8') as string);
-    expect(pkg.dependencies?.stripe).toBe('^17.0.0');
+    expect(pkg.dependencies?.stripe).toBe('^22.0.0');
   });
 
   it('handles root package.json without dependencies key', async () => {
@@ -75,7 +75,7 @@ describe('generateStripe', () => {
     await expect(generateStripe('my-project', OUT_DIR, makeOptions())).resolves.toBeUndefined();
 
     const pkg = JSON.parse(vol.readFileSync(join(OUT_DIR, 'package.json'), 'utf8') as string);
-    expect(pkg.dependencies?.stripe).toBe('^17.0.0');
+    expect(pkg.dependencies?.stripe).toBe('^22.0.0');
   });
 
   it('webhook validates stripe-signature header', async () => {

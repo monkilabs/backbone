@@ -30,6 +30,9 @@ import { generateSentry } from './generators/sentry.js';
 import { generateStripe } from './generators/stripe.js';
 import { generateGithubActions } from './generators/github-actions.js';
 import { generateReadme } from './generators/readme.js';
+import { generateSharedLibs } from './generators/shared-libs.js';
+import { generateEnvSetup } from './generators/env-setup.js';
+import { generateDocs } from './generators/docs.js';
 import { isValidProjectName, type CliOptions } from './types.js';
 
 const NX_CLEANUP_DIRS = ['apps', 'packages', 'backend', 'convex', 'supabase', 'templates', 'docs'];
@@ -103,6 +106,36 @@ export async function create(options: CliOptions): Promise<void> {
       'The UI library package uses React and is not compatible with the Astro framework. ' +
       'Choose Next.js as the framework or deselect the UI library package.',
     );
+  }
+
+  if (options.framework === 'nextjs' && !options.packages.uiLib) {
+    throw new Error(
+      'The Next.js web template imports components from the @ui package (auth pages use ' +
+      'AuthCard/Input/Button/FormAlert), so the UI library is required with Next.js. ' +
+      'Include the UI package or choose Astro.',
+    );
+  }
+
+  if (options.backend === 'convex' && !options.packages.emailLib) {
+    throw new Error(
+      'The Convex backend template sends transactional email through the email package ' +
+      '(OTP verification, welcome, password reset), so the Email library is required with ' +
+      'Convex. Include the email package or choose another backend.',
+    );
+  }
+
+  if (options.preset === 'monkilabs') {
+    const violations: string[] = [];
+    if (options.monorepo !== 'nx') violations.push(`monorepo must be "nx" (got "${options.monorepo}")`);
+    if (options.framework !== 'nextjs') violations.push(`framework must be "nextjs" (got "${options.framework}")`);
+    if (options.backend !== 'convex') violations.push(`backend must be "convex" (got "${options.backend}")`);
+    if (options.mobile === 'expo') violations.push('mobile must be "ionic" or "none" (expo is not wired into the shared-library architecture)');
+    if (violations.length > 0) {
+      throw new Error(
+        'The monkilabs preset scaffolds the shared-library architecture, which is built on ' +
+        `Nx + Next.js + Convex: ${violations.join('; ')}. Drop the conflicting override or the --preset flag.`,
+      );
+    }
   }
 
   if (!isValidProjectName(options.projectName)) {
@@ -205,6 +238,15 @@ export async function create(options: CliOptions): Promise<void> {
       throw new Error(`Unsupported backend option: ${options.backend as string}`);
     }
 
+    // Shared-library architecture (monkilabs preset) — after the framework,
+    // packages, and backend generators: it overlays apps/web + apps/mobile
+    // files and re-points the auth pages at the features package.
+    if (options.preset === 'monkilabs') {
+      spinner.start('Generating shared library architecture…');
+      await generateSharedLibs(options.projectName, tempDir, options);
+      spinner.stop('Shared libraries created');
+    }
+
     // CMS
     if (options.cms === 'sanity') {
       spinner.start('Generating Sanity CMS…');
@@ -231,10 +273,15 @@ export async function create(options: CliOptions): Promise<void> {
       spinner.stop('Playwright setup created');
     }
 
-    // Unit testing — always included
-    spinner.start('Generating Vitest config…');
-    await generateVitest(options.projectName, tempDir);
-    spinner.stop('Vitest config created');
+    // Unit testing — one runner per repo. The Nx + Next.js path is fully
+    // Jest-based (per-project jest.config.ts templates + jest deps in the
+    // root package.json), so the root Vitest config is only emitted where
+    // it is the actual runner: Turborepo workspaces and Astro apps.
+    if (options.monorepo === 'turborepo' || options.framework === 'astro') {
+      spinner.start('Generating Vitest config…');
+      await generateVitest(options.projectName, tempDir);
+      spinner.stop('Vitest config created');
+    }
 
     // Deployment
     if (options.deployment === 'vercel') {
@@ -269,10 +316,24 @@ export async function create(options: CliOptions): Promise<void> {
       spinner.stop('Sentry config created');
     }
 
+    // Env + agent tooling (composed from all selected options, so it runs
+    // after every option-specific generator).
+    if (options.monorepo === 'nx' && options.framework === 'nextjs') {
+      spinner.start('Generating env + MCP setup…');
+      await generateEnvSetup(options.projectName, tempDir, options);
+      spinner.stop('Env + MCP setup created');
+    }
+
     // Always-on generators
     spinner.start('Generating GitHub Actions workflows…');
     await generateGithubActions(options.projectName, tempDir, options);
     spinner.stop('GitHub Actions workflows created');
+
+    if (options.monorepo === 'nx' && options.framework === 'nextjs') {
+      spinner.start('Generating docs scaffold…');
+      await generateDocs(options.projectName, tempDir, options);
+      spinner.stop('Docs scaffold created');
+    }
 
     spinner.start('Generating README…');
     await generateReadme(options.projectName, tempDir, options);
@@ -346,7 +407,11 @@ export async function create(options: CliOptions): Promise<void> {
       'Next steps:',
       `  cd ${options.projectName}`,
       '  npm install',
+      ...(options.backend === 'convex' ? ['  npx convex dev   # terminal 1 — backend + codegen'] : []),
       `  ${options.monorepo === 'nx' ? 'npx nx serve web' : 'npx turbo dev'}`,
+      ...(options.monorepo === 'nx' && options.framework === 'nextjs'
+        ? ['', 'Agent layer: run `opencastle init` to add skills/lessons/observability.']
+        : []),
     ].join('\n'),
   );
 }

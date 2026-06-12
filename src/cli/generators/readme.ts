@@ -346,12 +346,182 @@ function buildEnvExample(options: CliOptions): string {
   return lines.join('\n');
 }
 
+function buildRichReadme(projectName: string, options: CliOptions): string {
+  const { mobile, packages, payments, deployment, preset } = options;
+  const hasMobile = mobile === 'ionic';
+  const isPreset = preset === 'monkilabs';
+  const scope = `@${projectName}`;
+
+  const stackRows = [
+    '| Layer | Technology |',
+    '|-------|-----------|',
+    '| Frontend | Next.js, React, Tailwind CSS v4 |',
+    ...(hasMobile ? ['| Mobile | Ionic React + Capacitor (apps/mobile) |'] : []),
+    '| Backend | Convex (serverless functions, DB, auth, real-time) |',
+    '| Email | Resend (auth OTP + transactional templates) |',
+    ...(packages.llmLib ? ['| LLM | OpenAI (+ optional Langfuse tracing) via packages/llm |'] : []),
+    ...(payments === 'stripe' ? ['| Payments | Stripe (checkout + webhooks) |'] : []),
+    ...(deployment === 'coolify' ? ['| Deployment | Docker → GHCR → Coolify (staging on main, production on published release) |'] : []),
+    '| Unit tests | Jest (per-project, coverage ratchet) |',
+    '| E2E | Playwright (apps/web-e2e' + (hasMobile ? ', apps/mobile-e2e' : '') + ') |',
+    '| Monorepo | Nx (apps/, packages/) |',
+  ];
+
+  const structure = [
+    '```',
+    'apps/',
+    '  web/          Next.js app — pages are thin shells + web adapters',
+    ...(hasMobile ? ['  mobile/       Ionic app (Capacitor) — same screens, mobile adapters'] : []),
+    '  web-e2e/      Playwright e2e against apps/web',
+    ...(hasMobile ? ['  mobile-e2e/   Playwright e2e against apps/mobile'] : []),
+    'packages/       Shared Nx libraries — imported by alias, never by relative path',
+    ...(isPreset
+      ? [
+          `  features/     ${scope}/features  shared smart screens + hooks (SignInScreen, useAuth, …)`,
+          `  domain/       ${scope}/domain    Convex data-access hooks`,
+          '  ui/           @ui                pure presentational components',
+          `  platform/     ${scope}/platform  host-injected Link / Image / router`,
+          `  i18n/         ${scope}/i18n      host-injected translations`,
+          `  util/         ${scope}/util      platform-free shared logic`,
+          `  api/          ${scope}/api       typed Convex api (re-export of convex/_generated)`,
+        ]
+      : ['  ui/, email/, llm/ …']),
+    ...(packages.emailLib ? ['  email/        @email             email templates (Resend)'] : []),
+    ...(packages.llmLib ? ['  llm/          @llm               LLM provider utilities'] : []),
+    'convex/         Backend functions, schema, auth (scope:shared, type:backend)',
+    'docs/           HLD, LLD, env guide' + (isPreset ? ', architecture/ (ADRs)' : ''),
+    ...(deployment === 'coolify' ? ['infra/coolify/  Self-hosted Convex compose snapshots'] : []),
+    '```',
+  ];
+
+  const lines: string[] = [
+    `# ${projectName}`,
+    '',
+    'Monorepo scaffolded with [@monkilabs/backbone](https://www.npmjs.com/package/@monkilabs/backbone)' +
+      (isPreset ? ' (`monkilabs` preset).' : '.'),
+    '',
+    '## Tech Stack',
+    '',
+    ...stackRows,
+    '',
+    '## Project Structure',
+    '',
+    ...structure,
+    '',
+  ];
+
+  if (isPreset) {
+    lines.push(
+      '### Architecture & module boundaries',
+      '',
+      'The workspace is layered so the web' + (hasMobile ? ' and mobile apps' : ' app') + ' share everything',
+      'platform-agnostic. Rules are enforced by `@nx/enforce-module-boundaries`',
+      '(see [eslint.config.mjs](eslint.config.mjs)) via `scope:*` / `type:*` tags on each `project.json`:',
+      '',
+      '- **Shared code is platform-free** — `next`, `next-intl`, `@capacitor/*`, `@ionic/*`',
+      '  are banned in `scope:shared` libs. Shared screens reach navigation/translations through',
+      `  \`${scope}/platform\` / \`${scope}/i18n\` (each app injects its adapter in \`providers.tsx\`).`,
+      `- **Cross-package imports use the lib alias** (\`@ui\`, \`${scope}/domain\`, …), never a relative path.`,
+      `- **Apps are thin shells** — screens, hooks and context live in \`${scope}/features\`;`,
+      '  each app page just renders the feature inside its providers.',
+      '- **Layering:** apps → features → domain / ui → platform · i18n · util → api → convex.',
+      '',
+      'See [docs/architecture/adr-0001-shared-nx-libraries.md](docs/architecture/adr-0001-shared-nx-libraries.md) for the full rationale.',
+      '',
+    );
+  }
+
+  lines.push(
+    '## Prerequisites',
+    '',
+    '- Node.js 22+',
+    '- npm',
+    '',
+    '## Quickstart (development)',
+    '',
+    '```bash',
+    'npm install',
+    '# Terminal 1 — Convex backend (creates a dev deployment on first run)',
+    'npx convex dev',
+    '# Terminal 2 — Next.js web app',
+    'npx nx serve web',
+    ...(hasMobile ? ['# Terminal 3 (optional) — mobile app in the browser', 'npx nx serve mobile'] : []),
+    '```',
+    '',
+    'First-time Convex setup:',
+    '',
+    '```bash',
+    'npx @convex-dev/auth                                  # JWT keys + SITE_URL',
+    'npx convex env set AUTH_RESEND_KEY re_xxxxxxxxxxxx    # resend.com/api-keys',
+    'npx convex env set AUTH_EMAIL_FROM noreply@yourdomain.com',
+    ...(payments === 'stripe'
+      ? [
+          'npx convex env set STRIPE_SECRET_KEY sk_test_xxx',
+          'npx convex env set STRIPE_WEBHOOK_SECRET whsec_xxx',
+        ]
+      : []),
+    '```',
+    '',
+    '## Helpful Commands',
+    '',
+    '- Run tests: `npx nx test features` (or any project)',
+    '- Coverage ratchet: `npm run test:coverage` (baseline in `coverage-baseline.json`)',
+    '- Lint + module boundaries: `npm run lint`',
+    '- E2E: `npx nx e2e web-e2e`' + (hasMobile ? ' / `npx nx e2e mobile-e2e`' : ''),
+    ...(packages.uiLib ? ['- Storybook: `npx nx storybook ui`'] : []),
+    '- Project graph: `npx nx graph`',
+    '- Sync local env: `npm run env:sync` (see [.env.d/README.md](.env.d/README.md))',
+    '',
+    '## CI / CD',
+    '',
+    '- `ci.yml` — PRs run `nx affected` lint → test-coverage → build, plus Playwright e2e;',
+    '  the coverage baseline auto-ratchets.',
+    ...(deployment === 'coolify'
+      ? [
+          '- `deploy.yml` — pushes to `main` deploy **staging** (Docker → GHCR → Coolify + `convex deploy`).',
+          '- `tag.yml` — merged PRs get a semver tag + **draft** GitHub release.',
+          '- `deploy-production.yml` — **publishing** a release deploys production.',
+        ]
+      : ['- `deploy.yml` — deploys on pushes to `main`.']),
+    ...(hasMobile ? ['- `mobile-build.yml` — mobile web bundle + unsigned Android debug APK.'] : []),
+    '- Pre-push hook runs the same affected targets locally (`.githooks/pre-push`).',
+    '',
+    '## Environment Variables',
+    '',
+    'The canonical list is [.env.local.example](.env.local.example). Local values live in',
+    'scoped files under [.env.d/](.env.d/README.md), aggregated with `npm run env:sync`.',
+    'See [docs/env-vars-management.md](docs/env-vars-management.md) for which plane each',
+    'variable belongs to.',
+    '',
+    '## Docs',
+    '',
+    '- [High-Level Design](docs/HLD.md) · [Low-Level Design](docs/LLD.md)',
+    ...(isPreset ? ['- [Architecture ADRs](docs/architecture/README.md)'] : []),
+    '',
+    '## Agent layer',
+    '',
+    'This repo is agent-ready (`.mcp.json` ships MCP servers for the stack). To add the',
+    'full MonkiLabs agent workflow (skills, lessons, observability), run `opencastle init`.',
+    '',
+  );
+
+  return lines.join('\n');
+}
+
 export async function generateReadme(
   projectName: string,
   outDir: string,
   options: CliOptions,
 ): Promise<void> {
   await mkdir(outDir, { recursive: true });
+
+  // Rich path: full stack-table/architecture README; .env.local.example is
+  // owned by the env-setup generator there, so the legacy .env.example is skipped.
+  if (options.monorepo === 'nx' && options.framework === 'nextjs' && options.backend === 'convex') {
+    await writeFile(join(outDir, 'README.md'), buildRichReadme(projectName, options), 'utf8');
+    return;
+  }
+
   await writeFile(join(outDir, 'README.md'), buildReadme(projectName, options), 'utf8');
   await writeFile(join(outDir, '.env.example'), buildEnvExample(options), 'utf8');
 }

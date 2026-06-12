@@ -1,0 +1,78 @@
+# Scaffolds real projects from the built CLI and verifies the generated output
+# installs, lints, and tests. This is the guard that keeps the templates from
+# rotting (tinybear alignment plan, Phase 0.5) — generator unit tests only
+# assert that files are written, not that the result is a working repo.
+name: Scaffold Smoke
+
+on:
+  push:
+    branches-ignore: [main]
+  pull_request:
+    branches: [main]
+
+concurrency:
+  group: smoke-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  smoke:
+    name: ${{ matrix.name }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: monkilabs-full
+            args: '--preset monkilabs'
+            convex: true
+          - name: monkilabs-lean
+            args: '--preset monkilabs --mobile none --payments none'
+            convex: true
+          # Legacy à-la-carte path: scaffold-only for now (its output predates
+          # the alignment work and is not yet install-verified).
+          - name: turbo-astro-scaffold-only
+            args: '--monorepo turborepo --framework astro --backend supabase --cms none --testing playwright --deployment netlify --mobile none --packages none --payments none --observability none'
+            scaffold-only: true
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: package-lock.json
+
+      - name: Build the CLI
+        run: |
+          npm ci
+          npm run build
+
+      - name: Scaffold project
+        working-directory: ${{ runner.temp }}
+        run: node "$GITHUB_WORKSPACE/bin/cli.mjs" smoke-app ${{ matrix.args }}
+
+      - name: Install generated dependencies
+        if: ${{ !matrix.scaffold-only }}
+        working-directory: ${{ runner.temp }}/smoke-app
+        run: npm install --no-audit --no-fund
+
+      - name: Lint generated project
+        if: ${{ !matrix.scaffold-only }}
+        working-directory: ${{ runner.temp }}/smoke-app
+        run: npm run lint
+
+      - name: Test generated project
+        if: ${{ !matrix.scaffold-only }}
+        working-directory: ${{ runner.temp }}/smoke-app
+        run: npm test
+
+      - name: Build generated project
+        if: ${{ !matrix.scaffold-only }}
+        working-directory: ${{ runner.temp }}/smoke-app
+        env:
+          # Placeholder — the Convex provider needs a URL at module init;
+          # no backend is contacted during the build.
+          NEXT_PUBLIC_CONVEX_URL: https://placeholder.convex.cloud
+        run: npm run build

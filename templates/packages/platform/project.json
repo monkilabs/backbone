@@ -1,0 +1,43 @@
+{
+  "name": "platform",
+  "$schema": "../../node_modules/nx/schemas/project-schema.json",
+  "sourceRoot": "packages/platform/src",
+  "projectType": "library",
+  "tags": [
+    "scope:shared",
+    "type:util"
+  ],
+  "//": "Source-only lib consumed via the {{scope}}/platform tsconfig path + jest mappers; the app builds compile it. Pure React \u2014 no next/ionic/capacitor imports (enforced by module boundaries).",
+  "targets": {
+    "test": {
+      "executor": "@nx/jest:jest",
+      "options": {
+        "jestConfig": "packages/platform/jest.config.ts"
+      }
+    },
+    "test-coverage": {
+      "executor": "nx:run-commands",
+      "options": {
+        "commands": [
+          "npx jest --config=packages/platform/jest.config.ts --coverage",
+          "npx tsx scripts/check-coverage.ts --project platform"
+        ],
+        "parallel": false,
+        "env": {
+          "NODE_OPTIONS": "--max-old-space-size=4096"
+        }
+      },
+      "outputs": [
+        "{workspaceRoot}/coverage/packages/platform"
+      ]
+    },
+    "lint": {
+      "executor": "@nx/eslint:lint",
+      "options": {
+        "lintFilePatterns": [
+          "packages/platform/**/*.{ts,tsx}"
+        ]
+      }
+    }
+  }
+}

@@ -1,0 +1,51 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": [
+    "config:recommended",
+    ":dependencyDashboard",
+    ":semanticCommits"
+  ],
+  "labels": ["renovate"],
+  "prConcurrentLimit": 10,
+  "prHourlyLimit": 0,
+  "packageRules": [
+    {
+      "description": "fix(deps): → patch release tag",
+      "matchUpdateTypes": ["patch"],
+      "semanticCommitType": "fix",
+      "semanticCommitScope": "deps"
+    },
+    {
+      "description": "feat(deps): → minor release tag",
+      "matchUpdateTypes": ["minor"],
+      "semanticCommitType": "feat",
+      "semanticCommitScope": "deps"
+    },
+    {
+      "description": "feat(deps)!: → major release tag (! triggers tag.yml major detection)",
+      "matchUpdateTypes": ["major"],
+      "commitMessagePrefix": "feat(deps)!:",
+      "addLabels": ["major-update"]
+    },
+    {
+      "description": "Hold react-router at v5 — @ionic/react-router (Ionic 8) peer-pins to react-router v5. Remove once the workspace moves to an Ionic release that supports v6+.",
+      "matchPackageNames": ["react-router", "react-router-dom", "@types/react-router", "@types/react-router-dom"],
+      "allowedVersions": "<6"
+    },
+    {
+      "description": "Hold typescript at v5 — Nx 22 doesn't support TypeScript 6 yet. Remove once Nx ships TS 6 support.",
+      "matchPackageNames": ["typescript"],
+      "allowedVersions": "<6"
+    },
+    {
+      "description": "Group Nx packages — breaking changes are common across the suite",
+      "matchPackageNames": ["/^nx$/", "/^@nx\\//"],
+      "groupName": "Nx packages"
+    },
+    {
+      "description": "Group React and Next.js — tightly coupled, upgrade together",
+      "matchPackageNames": ["next", "react", "react-dom", "@types/react", "@types/react-dom"],
+      "groupName": "React & Next.js"
+    }
+  ]
+}

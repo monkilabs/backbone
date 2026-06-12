@@ -1,0 +1,64 @@
+import type { ReactNode } from 'react';
+import {
+  Link as RouterLink,
+  useHistory,
+  useLocation,
+  useParams as useRouteParams,
+} from 'react-router-dom';
+import {
+  PlatformProvider,
+  type PlatformAdapter,
+  type PlatformImageProps,
+  type PlatformLinkProps,
+} from '{{scope}}/platform';
+import { createCatalogAdapter, I18nProvider } from '{{scope}}/i18n';
+import { messages } from './i18n/messages.en';
+
+// The mobile halves of the shared-code seam: same contracts as the web
+// adapters (apps/web/src/app/providers.tsx), implemented with react-router
+// and a static message catalog instead of next/* and next-intl.
+
+function MobileLink({ href, children, ...rest }: PlatformLinkProps) {
+  return (
+    <RouterLink to={href} {...rest}>
+      {children}
+    </RouterLink>
+  );
+}
+
+function MobileImage({ priority: _priority, ...props }: PlatformImageProps) {
+  return <img {...props} />;
+}
+
+const platformAdapter: PlatformAdapter = {
+  Link: MobileLink,
+  Image: MobileImage,
+  usePathname: () => useLocation().pathname,
+  useRouter: () => {
+    const history = useHistory();
+    return {
+      push: (href) => history.push(href),
+      replace: (href) => history.replace(href),
+      back: () => history.goBack(),
+    };
+  },
+  useSearchParams: () => {
+    const { search } = useLocation();
+    const params = new URLSearchParams(search);
+    return { get: (key) => params.get(key) };
+  },
+  useParams: () => useRouteParams(),
+  track: () => {},
+  // Mobile has no addressable URL bar — replacing the URL is meaningless.
+  replaceUrl: () => {},
+};
+
+const i18nAdapter = createCatalogAdapter(messages);
+
+export function AppProviders({ children }: { children: ReactNode }) {
+  return (
+    <PlatformProvider adapter={platformAdapter}>
+      <I18nProvider adapter={i18nAdapter}>{children}</I18nProvider>
+    </PlatformProvider>
+  );
+}

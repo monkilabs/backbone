@@ -1,0 +1,67 @@
+# Snapshot of the self-hosted Convex STAGING service docker-compose for
+# Coolify. Coolify owns the live config; this file exists so changes are
+# reviewable in PRs and survive in git history — keep it in sync (see
+# ./README.md).
+#
+# Before first use: replace db-staging.example.com / dbdash-staging.example.com
+# with your domains, and pin the convex-backend/dashboard images to a tested
+# release (https://github.com/get-convex/convex-backend/releases).
+
+services:
+  backend:
+    image: 'ghcr.io/get-convex/convex-backend:latest'
+    volumes:
+      - '/opt/convex-data-stg:/convex/data'
+    tmpfs:
+      - /convex/data/tmp
+    environment:
+      - SERVICE_URL_BACKEND_3210
+      - 'INSTANCE_NAME=${INSTANCE_NAME:-{{projectName}}-staging}'
+      # Must be set per-environment in Coolify env vars; never commit the
+      # literal value. Staging value MUST differ from production.
+      - 'INSTANCE_SECRET=${INSTANCE_SECRET:?required - set in Coolify env vars}'
+      - 'CONVEX_SITE_ORIGIN=https://db-staging.example.com'
+      - 'CONVEX_CLOUD_ORIGIN=https://db-staging.example.com'
+      - 'DISABLE_BEACON=${DISABLE_BEACON:-false}'
+      - 'REDACT_LOGS_TO_CLIENT=${REDACT_LOGS_TO_CLIENT:-false}'
+      - 'DO_NOT_REQUIRE_SSL=${DO_NOT_REQUIRE_SSL:-true}'
+      - 'RUST_LOG=${RUST_LOG:-info}'
+    labels:
+      - 'traefik.http.routers.convex-stg-api.rule=Host(`db-staging.example.com`) && PathPrefix(`/api`)'
+      - traefik.http.routers.convex-stg-api.entrypoints=https
+      - traefik.http.routers.convex-stg-api.service=convex-stg-api-svc
+      - traefik.http.services.convex-stg-api-svc.loadbalancer.server.port=3210
+      - traefik.http.routers.convex-stg-api.tls=true
+      - traefik.http.routers.convex-stg-api.tls.certresolver=letsencrypt
+      - traefik.http.routers.convex-stg-api.priority=10
+      - 'traefik.http.routers.convex-stg-site.rule=Host(`db-staging.example.com`)'
+      - traefik.http.routers.convex-stg-site.entrypoints=https
+      - traefik.http.routers.convex-stg-site.service=convex-stg-site-svc
+      - traefik.http.services.convex-stg-site-svc.loadbalancer.server.port=3211
+      - traefik.http.routers.convex-stg-site.tls=true
+      - traefik.http.routers.convex-stg-site.tls.certresolver=letsencrypt
+      - traefik.http.routers.convex-stg-site.priority=1
+    healthcheck:
+      test: 'curl -f http://127.0.0.1:3210/version'
+      interval: 5s
+      start_period: 10s
+
+  dashboard:
+    image: 'ghcr.io/get-convex/convex-dashboard:latest'
+    environment:
+      - SERVICE_URL_DASHBOARD_6791
+      - 'NEXT_PUBLIC_DEPLOYMENT_URL=https://db-staging.example.com'
+    labels:
+      - 'traefik.http.routers.convex-stg-dashboard.rule=Host(`dbdash-staging.example.com`)'
+      - traefik.http.routers.convex-stg-dashboard.entrypoints=https
+      - traefik.http.routers.convex-stg-dashboard.service=convex-stg-dashboard-svc
+      - traefik.http.services.convex-stg-dashboard-svc.loadbalancer.server.port=6791
+      - traefik.http.routers.convex-stg-dashboard.tls=true
+      - traefik.http.routers.convex-stg-dashboard.tls.certresolver=letsencrypt
+    depends_on:
+      backend:
+        condition: service_healthy
+    healthcheck:
+      test: 'curl -f http://127.0.0.1:6791/'
+      interval: 5s
+      start_period: 5s

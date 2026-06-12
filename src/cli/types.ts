@@ -51,7 +51,35 @@ export interface CliOptions {
   packages: PackageOptions;
   payments: PaymentsChoice;
   observability: ObservabilityChoice;
+  /**
+   * Set only when the user passed `--preset` explicitly. Generators use it to
+   * emit preset-only assets (e.g. the monkilabs shared-library architecture);
+   * `--yes` borrows the preset's *values* without claiming the preset itself.
+   */
+  preset?: PresetChoice;
 }
+
+export type PresetChoice = 'monkilabs';
+
+/**
+ * Opinionated stack presets. `monkilabs` is the golden path:
+ * Nx + Next.js + Convex + Playwright + Coolify + Ionic + Stripe, Jest-tested.
+ * Provenance and rationale: docs/tinybear-template-alignment-plan.md.
+ */
+export const PRESETS: Record<PresetChoice, Omit<CliOptions, 'projectName' | 'preset'>> = {
+  monkilabs: {
+    monorepo: 'nx',
+    framework: 'nextjs',
+    backend: 'convex',
+    cms: 'none',
+    testing: 'playwright',
+    deployment: 'coolify',
+    mobile: 'ionic',
+    packages: { uiLib: true, emailLib: true, llmLib: true },
+    payments: 'stripe',
+    observability: 'none',
+  },
+};
 
 /** Thrown when the user cancels a prompt. Callers should catch and exit gracefully. */
 export class CancelledError extends Error {

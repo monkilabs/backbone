@@ -8,10 +8,17 @@
     "test": {
       "cache": true
     },
+    "test-coverage": {
+      "cache": false
+    },
     "lint": {
+      "cache": true
+    },
+    "e2e": {
       "cache": true
     }
   },
+  "analytics": false,
   "generators": {
     "@nx/js:library": {
       "bundler": "tsc",

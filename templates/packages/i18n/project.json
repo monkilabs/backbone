@@ -1,0 +1,43 @@
+{
+  "name": "i18n",
+  "$schema": "../../node_modules/nx/schemas/project-schema.json",
+  "sourceRoot": "packages/i18n/src",
+  "projectType": "library",
+  "tags": [
+    "scope:shared",
+    "type:util"
+  ],
+  "//": "Source-only lib consumed via the {{scope}}/i18n tsconfig path + jest mappers; the app builds compile it. Pure React \u2014 no next-intl/next/ionic/capacitor imports (enforced by module boundaries).",
+  "targets": {
+    "test": {
+      "executor": "@nx/jest:jest",
+      "options": {
+        "jestConfig": "packages/i18n/jest.config.ts"
+      }
+    },
+    "test-coverage": {
+      "executor": "nx:run-commands",
+      "options": {
+        "commands": [
+          "npx jest --config=packages/i18n/jest.config.ts --coverage",
+          "npx tsx scripts/check-coverage.ts --project i18n"
+        ],
+        "parallel": false,
+        "env": {
+          "NODE_OPTIONS": "--max-old-space-size=4096"
+        }
+      },
+      "outputs": [
+        "{workspaceRoot}/coverage/packages/i18n"
+      ]
+    },
+    "lint": {
+      "executor": "@nx/eslint:lint",
+      "options": {
+        "lintFilePatterns": [
+          "packages/i18n/**/*.{ts,tsx}"
+        ]
+      }
+    }
+  }
+}

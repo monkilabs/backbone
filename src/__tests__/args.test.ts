@@ -1,0 +1,144 @@
+import { describe, it, expect } from 'vitest';
+import { parseCliArgs, resolveNonInteractiveOptions, UsageError } from '../cli/args.js';
+import { PRESETS } from '../cli/types.js';
+
+describe('parseCliArgs()', () => {
+  it('returns the positional as projectName with empty provided options', () => {
+    const parsed = parseCliArgs(['my-app']);
+    expect(parsed.projectName).toBe('my-app');
+    expect(parsed.provided).toEqual({});
+    expect(parsed.nonInteractive).toBe(false);
+    expect(parsed.help).toBe(false);
+  });
+
+  it('returns projectName undefined when no positional is given', () => {
+    const parsed = parseCliArgs([]);
+    expect(parsed.projectName).toBeUndefined();
+  });
+
+  it('sets help for -h / --help', () => {
+    expect(parseCliArgs(['--help']).help).toBe(true);
+    expect(parseCliArgs(['-h']).help).toBe(true);
+  });
+
+  describe('enum flags', () => {
+    it('collects valid enum flags into provided', () => {
+      const parsed = parseCliArgs([
+        'my-app',
+        '--monorepo', 'turborepo',
+        '--framework', 'astro',
+        '--backend', 'supabase',
+        '--deployment', 'netlify',
+      ]);
+      expect(parsed.provided).toEqual({
+        monorepo: 'turborepo',
+        framework: 'astro',
+        backend: 'supabase',
+        deployment: 'netlify',
+      });
+      expect(parsed.nonInteractive).toBe(false);
+    });
+
+    it('throws UsageError for an invalid enum value', () => {
+      expect(() => parseCliArgs(['my-app', '--backend', 'mongodb'])).toThrow(UsageError);
+      expect(() => parseCliArgs(['my-app', '--backend', 'mongodb'])).toThrow(/--backend/);
+    });
+
+    it('throws UsageError for an unknown flag', () => {
+      expect(() => parseCliArgs(['my-app', '--bogus', 'x'])).toThrow(UsageError);
+    });
+
+    it('throws UsageError for extra positionals', () => {
+      expect(() => parseCliArgs(['my-app', 'second-app'])).toThrow(UsageError);
+    });
+  });
+
+  describe('--packages', () => {
+    it('parses comma-separated aliases', () => {
+      const parsed = parseCliArgs(['my-app', '--packages', 'ui,email']);
+      expect(parsed.provided.packages).toEqual({ uiLib: true, emailLib: true, llmLib: false });
+    });
+
+    it('accepts the lib-suffixed spellings', () => {
+      const parsed = parseCliArgs(['my-app', '--packages', 'uiLib,llmLib']);
+      expect(parsed.provided.packages).toEqual({ uiLib: true, emailLib: false, llmLib: true });
+    });
+
+    it('parses "none" as all-false', () => {
+      const parsed = parseCliArgs(['my-app', '--packages', 'none']);
+      expect(parsed.provided.packages).toEqual({ uiLib: false, emailLib: false, llmLib: false });
+    });
+
+    it('throws UsageError for unknown package names', () => {
+      expect(() => parseCliArgs(['my-app', '--packages', 'ui,payments'])).toThrow(UsageError);
+    });
+  });
+
+  describe('--preset', () => {
+    it('fills provided from the preset and marks nonInteractive', () => {
+      const parsed = parseCliArgs(['my-app', '--preset', 'monkilabs']);
+      expect(parsed.nonInteractive).toBe(true);
+      expect(parsed.provided.preset).toBe('monkilabs');
+      expect(parsed.provided.monorepo).toBe('nx');
+      expect(parsed.provided.framework).toBe('nextjs');
+      expect(parsed.provided.backend).toBe('convex');
+      expect(parsed.provided.deployment).toBe('coolify');
+      expect(parsed.provided.mobile).toBe('ionic');
+      expect(parsed.provided.payments).toBe('stripe');
+      expect(parsed.provided.packages).toEqual({ uiLib: true, emailLib: true, llmLib: true });
+    });
+
+    it('lets explicit flags override preset values', () => {
+      const parsed = parseCliArgs(['my-app', '--preset', 'monkilabs', '--mobile', 'none', '--payments', 'none']);
+      expect(parsed.provided.mobile).toBe('none');
+      expect(parsed.provided.payments).toBe('none');
+      expect(parsed.provided.backend).toBe('convex');
+    });
+
+    it('throws UsageError for an unknown preset', () => {
+      expect(() => parseCliArgs(['my-app', '--preset', 'unicorn'])).toThrow(UsageError);
+    });
+
+    it('does not mutate the PRESETS constant via overrides', () => {
+      const parsed = parseCliArgs(['my-app', '--preset', 'monkilabs', '--packages', 'none']);
+      expect(parsed.provided.packages).toEqual({ uiLib: false, emailLib: false, llmLib: false });
+      expect(PRESETS.monkilabs.packages).toEqual({ uiLib: true, emailLib: true, llmLib: true });
+    });
+  });
+
+  describe('--yes', () => {
+    it('marks nonInteractive without filling provided', () => {
+      const parsed = parseCliArgs(['my-app', '--yes']);
+      expect(parsed.nonInteractive).toBe(true);
+      expect(parsed.provided).toEqual({});
+    });
+
+    it('supports the -y short form', () => {
+      expect(parseCliArgs(['my-app', '-y']).nonInteractive).toBe(true);
+    });
+  });
+});
+
+describe('resolveNonInteractiveOptions()', () => {
+  it('falls back to monkilabs defaults for everything with --yes alone', () => {
+    const parsed = parseCliArgs(['my-app', '--yes']);
+    const options = resolveNonInteractiveOptions('my-app', parsed);
+    expect(options).toEqual({ ...PRESETS.monkilabs, projectName: 'my-app' });
+    // --yes borrows values but does not claim the preset
+    expect(options.preset).toBeUndefined();
+  });
+
+  it('marks the preset when --preset was passed', () => {
+    const parsed = parseCliArgs(['my-app', '--preset', 'monkilabs']);
+    const options = resolveNonInteractiveOptions('my-app', parsed);
+    expect(options.preset).toBe('monkilabs');
+  });
+
+  it('applies flag overrides on top of the preset', () => {
+    const parsed = parseCliArgs(['my-app', '--preset', 'monkilabs', '--mobile', 'none', '--packages', 'email,llm']);
+    const options = resolveNonInteractiveOptions('my-app', parsed);
+    expect(options.mobile).toBe('none');
+    expect(options.packages).toEqual({ uiLib: false, emailLib: true, llmLib: true });
+    expect(options.backend).toBe('convex');
+  });
+});

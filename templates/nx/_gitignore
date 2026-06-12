@@ -6,6 +6,12 @@ out/
 *.log
 .env
 .env.local
+# Scoped local credentials — only the README + .gitignore are tracked
+# (defense in depth; .env.d/.gitignore is the primary rule).
+.env.d/*.env
 .DS_Store
 ios/
 android/
+coverage/
+test-results/
+playwright-report/

@@ -1,6 +1,7 @@
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { CliOptions } from '../types.js';
+import { TEMPLATE_VERSIONS } from '../versions.js';
 
 export async function generateStripe(
   projectName: string,
@@ -20,11 +21,11 @@ export async function generateStripe(
         private: true,
         main: './src/index.ts',
         dependencies: {
-          stripe: '^17.0.0',
+          stripe: TEMPLATE_VERSIONS.stripe,
         },
         devDependencies: {
           '@types/node': '^22.0.0',
-          typescript: '^5.0.0',
+          typescript: TEMPLATE_VERSIONS.typescript,
         },
       },
       null,
@@ -111,7 +112,7 @@ export async function handleWebhook(req: Request): Promise<Response> {
   };
   pkg.dependencies = {
     ...(pkg.dependencies ?? {}),
-    stripe: '^17.0.0',
+    stripe: TEMPLATE_VERSIONS.stripe,
   };
   await writeFile(pkgPath, JSON.stringify(pkg, null, 2) + '\n', 'utf8');
 }

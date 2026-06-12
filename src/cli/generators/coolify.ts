@@ -1,12 +1,34 @@
-import { writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { copyFile, mkdir, stat, writeFile } from 'node:fs/promises';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import type { CliOptions } from '../types.js';
+
+const CI_TEMPLATE_DIR = join(
+  dirname(fileURLToPath(import.meta.url)),
+  '../../..',
+  'templates',
+  'ci',
+);
 
 export async function generateCoolify(
   _projectName: string,
   outDir: string,
   options: CliOptions,
 ): Promise<void> {
+  // Nx + Next.js gets the hardened Dockerfile (BUILDPLATFORM cross-compile,
+  // non-root runner, NEXT_PUBLIC build args) at apps/web/Dockerfile — the
+  // path the deploy-app composite action builds from.
+  if (options.monorepo === 'nx' && options.framework === 'nextjs') {
+    const dockerfileTemplate = join(CI_TEMPLATE_DIR, 'Dockerfile');
+    const s = await stat(dockerfileTemplate).catch(() => null);
+    if (!s?.isFile()) {
+      throw new Error(`[Coolify] Dockerfile template not found: ${dockerfileTemplate}`);
+    }
+    await mkdir(join(outDir, 'apps', 'web'), { recursive: true });
+    await copyFile(dockerfileTemplate, join(outDir, 'apps', 'web', 'Dockerfile'));
+    return;
+  }
+
   const buildCommand =
     options.monorepo === 'nx'
       ? 'npx nx build web'

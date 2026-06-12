@@ -1,8 +1,52 @@
-import { mkdir, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { copyFile, mkdir, readFile, stat, writeFile } from 'node:fs/promises';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import type { CliOptions } from '../types.js';
 
-function buildWorkflow(projectName: string, options: CliOptions): string {
+const CI_TEMPLATE_DIR = join(
+  dirname(fileURLToPath(import.meta.url)),
+  '../../..',
+  'templates',
+  'ci',
+);
+
+/**
+ * True for the stack the rich CI pipeline is written against: Nx `affected`
+ * fan-out, the per-app Playwright projects, and the Jest coverage-ratchet
+ * targets all exist only on the Nx + Next.js + Playwright path.
+ */
+function hasRichCi(options: CliOptions): boolean {
+  return (
+    options.monorepo === 'nx' &&
+    options.framework === 'nextjs' &&
+    options.testing === 'playwright'
+  );
+}
+
+/**
+ * Removes a `# >>> <marker>` … `# <<< <marker>` block (inclusive) from
+ * template content — used to strip steps that don't apply to the selected
+ * options (e.g. the Convex codegen check on non-Convex backends).
+ */
+export function stripMarkedBlock(content: string, marker: string): string {
+  const lines = content.split('\n');
+  const out: string[] = [];
+  let inBlock = false;
+  for (const line of lines) {
+    if (line.includes(`# >>> ${marker}`)) {
+      inBlock = true;
+      continue;
+    }
+    if (line.includes(`# <<< ${marker}`)) {
+      inBlock = false;
+      continue;
+    }
+    if (!inBlock) out.push(line);
+  }
+  return out.join('\n');
+}
+
+function buildSimpleWorkflow(projectName: string, options: CliOptions): string {
   const lines = [
     'name: Deploy',
     '',
@@ -86,13 +130,83 @@ function buildWorkflow(projectName: string, options: CliOptions): string {
   return lines.join('\n');
 }
 
+async function copyTemplate(
+  src: string,
+  dest: string,
+  transform?: (content: string) => string,
+): Promise<void> {
+  if (transform) {
+    const content = await readFile(src, 'utf8');
+    await writeFile(dest, transform(content), 'utf8');
+  } else {
+    await copyFile(src, dest);
+  }
+}
+
+/**
+ * Rich path (Nx + Next.js + Playwright): the full pipeline —
+ * `ci.yml` (nx affected lint/test-coverage/build + e2e with browser caching
+ * and baseline auto-commit), `tag.yml` (semver + draft release), renovate
+ * config, and — with Coolify — the staging/production deploy split built on
+ * the `deploy-app` composite action (ghcr + buildx + Coolify API trigger).
+ * `mobile-build.yml` is added when Ionic is selected.
+ *
+ * Every other combination keeps the original single `deploy.yml`.
+ */
 export async function generateGithubActions(
   projectName: string,
   outDir: string,
   options: CliOptions,
 ): Promise<void> {
-  const content = buildWorkflow(projectName, options);
-  const destDir = join(outDir, '.github', 'workflows');
-  await mkdir(destDir, { recursive: true });
-  await writeFile(join(destDir, 'deploy.yml'), content, 'utf8');
+  const workflowsDir = join(outDir, '.github', 'workflows');
+  await mkdir(workflowsDir, { recursive: true });
+
+  if (!hasRichCi(options)) {
+    await writeFile(join(workflowsDir, 'deploy.yml'), buildSimpleWorkflow(projectName, options), 'utf8');
+    return;
+  }
+
+  const templateStat = await stat(CI_TEMPLATE_DIR).catch(() => null);
+  if (!templateStat?.isDirectory()) {
+    throw new Error(`[GitHub Actions] CI template directory not found: ${CI_TEMPLATE_DIR}`);
+  }
+
+  const stripConvex = options.backend !== 'convex';
+
+  await copyTemplate(join(CI_TEMPLATE_DIR, 'workflows', 'ci.yml'), join(workflowsDir, 'ci.yml'));
+  await copyTemplate(join(CI_TEMPLATE_DIR, 'workflows', 'tag.yml'), join(workflowsDir, 'tag.yml'));
+  await copyTemplate(join(CI_TEMPLATE_DIR, 'renovate.json'), join(outDir, 'renovate.json'));
+
+  const setupCiDir = join(outDir, '.github', 'actions', 'setup-ci');
+  await mkdir(setupCiDir, { recursive: true });
+  await copyTemplate(
+    join(CI_TEMPLATE_DIR, 'actions', 'setup-ci', 'action.yml'),
+    join(setupCiDir, 'action.yml'),
+    stripConvex ? (content) => stripMarkedBlock(content, 'convex-verify') : undefined,
+  );
+
+  if (options.mobile === 'ionic') {
+    await copyTemplate(
+      join(CI_TEMPLATE_DIR, 'workflows', 'mobile-build.yml'),
+      join(workflowsDir, 'mobile-build.yml'),
+    );
+  }
+
+  if (options.deployment === 'coolify') {
+    await copyTemplate(join(CI_TEMPLATE_DIR, 'workflows', 'deploy.yml'), join(workflowsDir, 'deploy.yml'));
+    await copyTemplate(
+      join(CI_TEMPLATE_DIR, 'workflows', 'deploy-production.yml'),
+      join(workflowsDir, 'deploy-production.yml'),
+    );
+    const deployAppDir = join(outDir, '.github', 'actions', 'deploy-app');
+    await mkdir(deployAppDir, { recursive: true });
+    await copyTemplate(
+      join(CI_TEMPLATE_DIR, 'actions', 'deploy-app', 'action.yml'),
+      join(deployAppDir, 'action.yml'),
+    );
+  } else {
+    // Vercel/Netlify/Cloudflare/none keep the simple deploy workflow alongside
+    // the rich CI pipeline.
+    await writeFile(join(workflowsDir, 'deploy.yml'), buildSimpleWorkflow(projectName, options), 'utf8');
+  }
 }

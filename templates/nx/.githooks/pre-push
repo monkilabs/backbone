@@ -1,0 +1,39 @@
+#!/bin/bash
+set -euo pipefail
+
+REMOTE="${1:-}"
+
+# CI environments run their own dedicated check steps — skip the hook there.
+if [ "${CI:-}" = "true" ]; then
+  exit 0
+fi
+
+# Only enforce checks when pushing to origin.
+if [ "$REMOTE" != "origin" ]; then
+  exit 0
+fi
+
+BASE="origin/main"
+HEAD="HEAD"
+
+echo "Running pre-push checks (affected since $BASE)..."
+
+echo ""
+echo "--- lint ---"
+npx nx affected --target=lint --base="$BASE" --head="$HEAD"
+
+echo ""
+echo "--- build ---"
+npx nx affected --target=build --base="$BASE" --head="$HEAD"
+
+echo ""
+echo "--- test ---"
+npx nx affected --target=test --base="$BASE" --head="$HEAD"
+
+echo ""
+echo "--- test-coverage ---"
+# Run sequentially (--parallel=1) to prevent concurrent writes to coverage-baseline.json.
+npx nx affected --target=test-coverage --base="$BASE" --head="$HEAD" --parallel=1
+
+echo ""
+echo "Pre-push checks passed."

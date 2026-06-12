@@ -1,7 +1,8 @@
-import { mkdir, readdir, readFile, writeFile, stat } from 'node:fs/promises';
+import { chmod, mkdir, readdir, readFile, writeFile, stat } from 'node:fs/promises';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { CliOptions } from '../types.js';
+import { TEMPLATE_VERSIONS } from '../versions.js';
 
 const TEMPLATE_DIR = join(
   dirname(fileURLToPath(import.meta.url)),
@@ -79,6 +80,10 @@ export async function generateNxWorkspace(
 
   if (templateExists) {
     await copyInterpolated(TEMPLATE_DIR, outDir, projectName);
+    // copyInterpolated writes plain files — restore the exec bit on scripts
+    // ("prepare" points core.hooksPath at .githooks).
+    await chmod(join(outDir, '.githooks', 'pre-push'), 0o755).catch(() => undefined);
+    await chmod(join(outDir, 'scripts', 'sync-env-local.sh'), 0o755).catch(() => undefined);
   }
 
   // Ensure required empty stub directories always exist
@@ -117,17 +122,27 @@ export async function generateNxWorkspace(
     delete deps['@capacitor/core'];
     delete deps['react-router-dom'];
     delete devDeps['@nxext/ionic-react'];
+    delete devDeps['@capacitor/cli'];
+    delete devDeps['@types/react-router-dom'];
   }
 
   if (!options.packages.emailLib) {
     delete deps['resend'];
   }
 
+  if (!options.packages.llmLib) {
+    delete deps['langfuse'];
+    delete deps['openai'];
+  }
+
   if (options.framework === 'astro') {
     delete deps['next'];
     delete devDeps['@nx/next'];
-    deps['astro'] = deps['astro'] ?? '^5.0.0';
-    deps['@astrojs/node'] = deps['@astrojs/node'] ?? '^9.0.0';
+    deps['astro'] = deps['astro'] ?? TEMPLATE_VERSIONS.astro;
+    deps['@astrojs/node'] = deps['@astrojs/node'] ?? TEMPLATE_VERSIONS.astrojsNode;
+    // Astro is the one nx-workspace path that tests with Vitest (the Jest
+    // configs ship only with the React templates) — see create.ts.
+    devDeps['vitest'] = devDeps['vitest'] ?? TEMPLATE_VERSIONS.vitest;
     // Only remove React if nothing else needs it (mobile app or UI library)
     if (options.mobile === 'none' && !options.packages.uiLib) {
       delete deps['react'];

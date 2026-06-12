@@ -1,0 +1,12 @@
+export default {
+  displayName: 'domain',
+  preset: '../../jest.preset.cjs',
+  transform: { '^.+\\.[tj]sx?$': ['ts-jest', { tsconfig: '<rootDir>/tsconfig.json' }] },
+  moduleFileExtensions: ['ts', 'tsx', 'js', 'jsx'],
+  moduleNameMapper: {
+    // The real {{scope}}/api pulls the ESM Convex runtime into Jest's CJS
+    // world — tests only need stable function references (see the mock).
+    '^{{scope}}/api$': '<rootDir>/../api/src/__mocks__/api.ts',
+  },
+  coverageDirectory: '../../coverage/packages/domain',
+};
