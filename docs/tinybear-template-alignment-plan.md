@@ -2,6 +2,10 @@
 
 **Date:** 2026-06-12 · **Backbone:** v0.5.0 (last substantive work early April 2026) · **Reference:** tinybear @ `main` (June 2026)
 
+> **Status (2026-06-12):** Phases 0–5 implemented on `feat/tinybear-template-alignment`
+> (one commit per phase, each verified against a clean scaffold). Remaining from §6:
+> the SYNC-MANIFEST drift report and the central versions.ts manifest.
+
 ## 1. Goal
 
 Make `npx @monkilabs/backbone <name>` produce a repo that matches the **current** tinybear template — architecture, quality gates, CI/CD, and ops — so a new MonkiLabs app starts where tinybear is today, not where it was in March.
