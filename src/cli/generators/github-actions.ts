@@ -46,6 +46,10 @@ export function stripMarkedBlock(content: string, marker: string): string {
   return out.join('\n');
 }
 
+// Note: the `if: ${{ secrets.X != '' }}` guards below are STEP-level
+// conditions, where the secrets context is available (it's only job-level
+// `if:` that can't read secrets). Verified against the GitHub Actions
+// context-availability matrix — see the alignment plan §7.
 function buildSimpleWorkflow(projectName: string, options: CliOptions): string {
   const lines = [
     'name: Deploy',

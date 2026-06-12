@@ -27,7 +27,7 @@ npx turbo dev        # Turborepo
 
 ## Non-interactive usage
 
-Every prompt has a matching flag; any flag skips its prompt. `--preset` (or `--yes`) makes the run fully non-interactive — anything not set by a flag falls back to the `monkilabs` preset defaults. Run `npx @monkilabs/backbone --help` for the full list.
+Every prompt has a matching flag; any flag skips its prompt. `--preset` (or `--yes`) makes the run fully non-interactive — anything not set by a flag falls back to the `monkilabs` preset defaults, and when the resolved stack stays preset-shaped (Nx + Next.js + Convex) the full preset architecture is scaffolded. Run `npx @monkilabs/backbone --help` for the full list.
 
 ```
 --preset monkilabs
@@ -78,32 +78,53 @@ The exact layout depends on your choices. The `monkilabs` preset produces:
 ```
 my-app/
 ├── apps/
-│   ├── web/            # Next.js app (next-intl, Tailwind v4, auth pages)
-│   └── mobile/         # Ionic + Capacitor app
-├── packages/
-│   ├── ui/             # Shared React component library (+ Storybook)
-│   ├── email/          # Email templates with Resend
-│   ├── llm/            # LLM utilities (OpenAI + Langfuse)
+│   ├── web/            # Next.js app (next-intl, Tailwind v4) — pages are thin shells
+│   ├── mobile/         # Ionic + Capacitor app rendering the same shared screens
+│   ├── web-e2e/        # Playwright project (home + auth smoke)
+│   └── mobile-e2e/     # Playwright project (Ionic shell boot)
+├── packages/           # Shared Nx libraries, scope:*/type:* tagged, boundary-enforced
+│   ├── features/       # @my-app/features — shared smart screens + useAuth
+│   ├── domain/         # @my-app/domain   — Convex data-access hooks
+│   ├── ui/             # @ui              — presentational components (+ Storybook)
+│   ├── platform/       # @my-app/platform — host-injected Link/Image/router
+│   ├── i18n/           # @my-app/i18n     — host-injected translations
+│   ├── util/           # @my-app/util     — platform-free helpers
+│   ├── api/            # @my-app/api      — typed re-export of convex/_generated
+│   ├── email/          # @email           — Resend templates
+│   ├── llm/            # @llm             — OpenAI + Langfuse utilities
 │   └── stripe/         # Stripe client + webhook handler
 ├── convex/             # Convex backend (auth, plans, Stripe webhooks)
-│   └── _generated/     # Committed Convex codegen output (regenerate via npx convex dev)
-├── e2e/                # Playwright specs
-├── .github/workflows/
-│   └── deploy.yml      # Deployment workflow
-├── eslint.config.mjs   # Flat ESLint config (shared by all lint targets)
-├── jest.preset.cjs     # Shared Jest preset
-├── nx.json
-├── tsconfig.base.json
-└── package.json
+│   └── _generated/     # Committed codegen output (regenerate via npx convex dev)
+├── docs/               # HLD/LLD skeletons, env-vars guide, architecture ADR
+├── infra/coolify/      # Self-hosted Convex compose snapshots
+├── .github/
+│   ├── workflows/      # ci.yml (nx affected + e2e), deploy.yml (staging),
+│   │                   # deploy-production.yml (on published release),
+│   │                   # tag.yml (semver + draft release), mobile-build.yml
+│   └── actions/        # setup-ci + deploy-app composite actions
+├── .env.d/ + .env.local.example + .envrc + .mcp.json
+├── .githooks/pre-push  # nx affected lint/build/test/coverage
+├── eslint.config.mjs   # Flat config + @nx/enforce-module-boundaries
+├── coverage-baseline.json  # Coverage ratchet state (auto-committed by CI)
+├── jest.preset.cjs
+├── apps/web/Dockerfile # Multi-stage, non-root, NEXT_PUBLIC build args
+├── nx.json · tsconfig.base.json · renovate.json · package.json
 ```
 
 > **Note:** `convex/_generated/` ships pre-generated and should be regenerated
 > with `npx convex dev` once you have a deployment — `npx convex codegen`
 > alone requires a configured deployment.
 
-## Deployment
+## CI / CD in generated projects
 
-When you select Vercel, Netlify, Cloudflare, or Coolify, the generated project includes the corresponding configuration files and a GitHub Actions deployment workflow (`.github/workflows/deploy.yml`). A richer CI pipeline (lint/test/build fan-out) is planned — see `docs/tinybear-template-alignment-plan.md`, Phase 3.
+The preset ships a full pipeline: `ci.yml` runs `nx affected` lint → coverage
+ratchet → build plus a Playwright e2e job on every PR; pushes to `main` deploy
+**staging** (Docker → GHCR → Coolify + `convex deploy`); merged PRs get a
+semver tag and a **draft** GitHub release; publishing the release deploys
+**production** (with main-ancestry verification).
+
+For à-la-carte stacks, Vercel/Netlify/Cloudflare/Coolify selections generate
+the corresponding config plus a simple `deploy.yml`.
 
 ## Development
 

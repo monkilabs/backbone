@@ -68,7 +68,10 @@ Options:
   --payments stripe|none
   --observability sentry|none
   -y, --yes                    Non-interactive: anything not set by a flag
-                               falls back to the monkilabs preset defaults
+                               falls back to the monkilabs preset defaults.
+                               If the resolved stack stays preset-shaped
+                               (nx + nextjs + convex), the full preset
+                               architecture is scaffolded.
   -h, --help                   Show this help
 `;
 
@@ -171,10 +174,26 @@ export function resolveNonInteractiveOptions(
   parsed: ParsedCliArgs,
 ): CliOptions {
   const defaults = structuredClone(PRESETS.monkilabs);
-  return {
+  const options: CliOptions = {
     ...defaults,
     ...parsed.provided,
     packages: parsed.provided.packages ?? defaults.packages,
     projectName,
   };
+
+  // Bare --yes (no explicit --preset): when the resolved stack is still
+  // preset-shaped, scaffold the full preset — architecture included — so
+  // "falls back to the monkilabs preset defaults" means what it says.
+  // Divergent stacks (e.g. `--yes --framework astro`) stay à-la-carte.
+  if (
+    options.preset === undefined &&
+    options.monorepo === 'nx' &&
+    options.framework === 'nextjs' &&
+    options.backend === 'convex' &&
+    options.mobile !== 'expo'
+  ) {
+    options.preset = 'monkilabs';
+  }
+
+  return options;
 }

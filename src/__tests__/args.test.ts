@@ -120,12 +120,24 @@ describe('parseCliArgs()', () => {
 });
 
 describe('resolveNonInteractiveOptions()', () => {
-  it('falls back to monkilabs defaults for everything with --yes alone', () => {
+  it('--yes alone resolves to the full monkilabs preset, architecture included', () => {
     const parsed = parseCliArgs(['my-app', '--yes']);
     const options = resolveNonInteractiveOptions('my-app', parsed);
-    expect(options).toEqual({ ...PRESETS.monkilabs, projectName: 'my-app' });
-    // --yes borrows values but does not claim the preset
+    expect(options).toEqual({ ...PRESETS.monkilabs, projectName: 'my-app', preset: 'monkilabs' });
+  });
+
+  it('--yes with preset-shaped overrides still claims the preset', () => {
+    const parsed = parseCliArgs(['my-app', '--yes', '--mobile', 'none', '--payments', 'none']);
+    const options = resolveNonInteractiveOptions('my-app', parsed);
+    expect(options.preset).toBe('monkilabs');
+    expect(options.mobile).toBe('none');
+  });
+
+  it('--yes with a divergent stack stays à-la-carte (no preset)', () => {
+    const parsed = parseCliArgs(['my-app', '--yes', '--framework', 'astro', '--backend', 'supabase', '--mobile', 'none', '--packages', 'none']);
+    const options = resolveNonInteractiveOptions('my-app', parsed);
     expect(options.preset).toBeUndefined();
+    expect(options.framework).toBe('astro');
   });
 
   it('marks the preset when --preset was passed', () => {

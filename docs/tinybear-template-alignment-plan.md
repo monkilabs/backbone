@@ -136,7 +136,7 @@ The original drift happened because nothing connected tinybear's evolution to ba
 - **Jest over Vitest for the preset** — chosen for tinybear fidelity (LES-001/LES-002 lessons, jest.preset, moduleNameMapper patterns all assume Jest). Revisit only if tinybear itself migrates.
 - **Stripe/Langfuse/Unleash/Turnstile depth** — Phase 3–4 gate these behind options but do not reproduce tinybear's full integrations (admin panel, cost caps, Telegram alerts are product features, not template).
 - **Vendored Ionic 9 router** — do not vendor in the template; pair Ionic 8 + react-router v6 per tinybear's Renovate hold, and drop when Ionic 9 ships.
-- **`workflow_dispatch` secrets-in-`if` quirk:** backbone's generated `deploy.yml` uses `secrets.X != ''` inside step `if:` — GitHub Actions doesn't support `secrets` context in `if` on all event types; verify during Phase 3 rewrite.
+- **`workflow_dispatch` secrets-in-`if` quirk:** backbone's generated `deploy.yml` uses `secrets.X != ''` inside step `if:` — ~~verify during Phase 3 rewrite~~ **verified (panel follow-up):** the secrets context IS available in step-level `if:` (only job-level `if:` lacks it), so the legacy workflow is valid as generated.
 
 ## 8. Effort summary
 
