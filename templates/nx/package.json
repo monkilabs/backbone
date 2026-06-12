@@ -7,6 +7,8 @@
     "test": "nx run-many --target=test --all",
     "test:coverage": "nx run-many --target=test-coverage --all --parallel=1",
     "lint": "nx run-many --target=lint --all",
+    "env:sync": "bash scripts/sync-env-local.sh",
+    "verify:security-headers": "node scripts/verify-security-headers.mjs",
     "prepare": "git config core.hooksPath .githooks || true"
   },
   "dependencies": {

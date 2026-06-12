@@ -31,6 +31,7 @@ import { generateStripe } from './generators/stripe.js';
 import { generateGithubActions } from './generators/github-actions.js';
 import { generateReadme } from './generators/readme.js';
 import { generateSharedLibs } from './generators/shared-libs.js';
+import { generateEnvSetup } from './generators/env-setup.js';
 import { isValidProjectName, type CliOptions } from './types.js';
 
 const NX_CLEANUP_DIRS = ['apps', 'packages', 'backend', 'convex', 'supabase', 'templates', 'docs'];
@@ -312,6 +313,14 @@ export async function create(options: CliOptions): Promise<void> {
       spinner.start('Generating Sentry config…');
       await generateSentry(options.projectName, tempDir, options);
       spinner.stop('Sentry config created');
+    }
+
+    // Env + agent tooling (composed from all selected options, so it runs
+    // after every option-specific generator).
+    if (options.monorepo === 'nx' && options.framework === 'nextjs') {
+      spinner.start('Generating env + MCP setup…');
+      await generateEnvSetup(options.projectName, tempDir, options);
+      spinner.stop('Env + MCP setup created');
     }
 
     // Always-on generators
