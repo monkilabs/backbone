@@ -10,7 +10,15 @@ vi.mock('node:fs/promises', async () => {
   return { ...fs.promises, default: fs.promises };
 });
 
-import { runChecks, formatReport, checkCommand } from '../cli/check.js';
+import {
+  runChecks,
+  formatReport,
+  checkCommand,
+  writeFixCommands,
+  fixInstructionIds,
+  checkIds,
+  FIX_COMMANDS_SUBDIR,
+} from '../cli/check.js';
 
 const DIR = '/repo';
 
@@ -197,6 +205,58 @@ describe('formatReport', () => {
     const output = formatReport(await runChecks(DIR));
     expect(output).toMatch(/FAIL — \d+ required check\(s\) failed\./);
     expect(output).toContain('package.json not found');
+  });
+});
+
+describe('writeFixCommands', () => {
+  it('has fix instructions for every check', () => {
+    expect(fixInstructionIds().sort()).toEqual(checkIds().sort());
+  });
+
+  it('writes a command file per failing check with frontmatter and verify step', async () => {
+    vol.fromJSON({ [`${DIR}/.keep`]: '' });
+    const report = await runChecks(DIR);
+    const { written, removed } = await writeFixCommands(DIR, report);
+    expect(removed).toEqual([]);
+    expect(written.length).toBe(report.requiredFailed + report.recommendedFailed);
+
+    const ciCommand = String(
+      vol.readFileSync(`${DIR}/${FIX_COMMANDS_SUBDIR}/fix-ci-workflow.md`),
+    );
+    expect(ciCommand).toMatch(/^---\ndescription: /);
+    expect(ciCommand).toContain('ci.yml');
+    expect(ciCommand).toContain('npx @monkilabs/backbone check .');
+    expect(ciCommand).not.toContain('undefined');
+  });
+
+  it('writes nothing for a compliant repo and removes stale commands', async () => {
+    vol.fromJSON(compliantRepo());
+    vol.mkdirSync(`${DIR}/${FIX_COMMANDS_SUBDIR}`, { recursive: true });
+    vol.writeFileSync(`${DIR}/${FIX_COMMANDS_SUBDIR}/fix-renovate.md`, 'stale');
+    const report = await runChecks(DIR);
+    const { written, removed } = await writeFixCommands(DIR, report);
+    expect(written).toEqual([]);
+    expect(removed).toEqual([`${FIX_COMMANDS_SUBDIR}/fix-renovate.md`]);
+    expect(vol.existsSync(`${DIR}/${FIX_COMMANDS_SUBDIR}/fix-renovate.md`)).toBe(false);
+  });
+
+  it('is triggered by the --fix-commands flag on checkCommand', async () => {
+    vol.fromJSON({ [`${DIR}/.keep`]: '' });
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+    expect(await checkCommand([DIR, '--fix-commands'])).toBe(1);
+    expect(vol.existsSync(`${DIR}/${FIX_COMMANDS_SUBDIR}/fix-readme.md`)).toBe(true);
+    const output = log.mock.calls.map((c) => String(c[0])).join('\n');
+    expect(output).toContain('fix command(s) ready');
+    log.mockRestore();
+  });
+
+  it('prints the --fix-commands tip when checks fail without the flag', async () => {
+    vol.fromJSON({ [`${DIR}/.keep`]: '' });
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+    await checkCommand([DIR]);
+    const output = log.mock.calls.map((c) => String(c[0])).join('\n');
+    expect(output).toContain('--fix-commands');
+    log.mockRestore();
   });
 });
 

@@ -82,6 +82,14 @@ It prints a pass/fail report in two tiers and exits `0` only when all **required
 
 Each failed check names exactly what's missing, so the report doubles as a remediation list.
 
+### Let Claude fix the failures
+
+```bash
+npx @monkilabs/backbone check --fix-commands
+```
+
+For every failing check this writes a [Claude Code](https://claude.com/claude-code) slash command into the audited repo at `.claude/commands/backbone/fix-<check>.md`. Open Claude Code in that repo and run the matching command — e.g. `/fix-ci-workflow` or `/fix-e2e-tests` — and Claude applies the fix, then re-runs `backbone check` to verify the check passes before declaring success. Commands whose checks pass on a later `--fix-commands` run are cleaned up automatically.
+
 ## Requirements
 
 - Node.js ≥ 22.5.0
