@@ -2,8 +2,15 @@ import { isValidProjectName, CancelledError } from './types.js';
 import { parseCliArgs, resolveNonInteractiveOptions, UsageError, USAGE, type ParsedCliArgs } from './args.js';
 import { collectOptions } from './prompts.js';
 import { create } from './create.js';
+import { checkCommand } from './check.js';
 
 export async function main(): Promise<void> {
+  const argv = process.argv.slice(2);
+  if (argv[0] === 'check') {
+    process.exitCode = await checkCommand(argv.slice(1));
+    return;
+  }
+
   let parsed: ParsedCliArgs;
   try {
     parsed = parseCliArgs(process.argv.slice(2));
