@@ -47,9 +47,13 @@ const PACKAGE_ALIASES: Record<string, keyof PackageOptions> = {
 };
 
 export const USAGE = `Usage: backbone <project-name> [options]
+       backbone check [path]
 
 Scaffold a production-ready monorepo. Without flags, every choice is prompted
 interactively. Any option given as a flag skips its prompt.
+
+The check subcommand audits an existing repo against the minimal MonkiLabs
+requirements; run \`backbone check --help\` for details.
 
 Options:
   --preset monkilabs           The MonkiLabs golden path (Nx + Next.js + Convex

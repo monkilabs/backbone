@@ -14,6 +14,9 @@ npx @monkilabs/backbone my-app --preset monkilabs
 
 # Preset with overrides
 npx @monkilabs/backbone my-app --preset monkilabs --mobile none --payments none
+
+# Audit an existing repo against the minimal MonkiLabs requirements
+npx @monkilabs/backbone check ../my-repo
 ```
 
 Then:
@@ -63,13 +66,29 @@ Unit testing is included on every path: **Jest** (per-project configs) on Nx + N
 - **Astro** is not compatible with Ionic, Expo, Convex, or the UI library (all require React). The interactive CLI prevents these selections automatically.
 - **Next.js requires the UI library** — the web template's auth pages import `@ui` components.
 
+## Check an existing repo
+
+`backbone check` audits any existing repository against the **minimal MonkiLabs requirements** — the baseline every MonkiLabs repo should meet, derived from what the `monkilabs` preset scaffolds:
+
+```bash
+npx @monkilabs/backbone check           # audit the current directory
+npx @monkilabs/backbone check ../my-repo
+```
+
+It prints a pass/fail report in two tiers and exits `0` only when all **required** checks pass (so it can gate CI):
+
+- **Required** — root `package.json` with `lint`/`test`/`build` scripts; a monorepo config (`nx.json` or `turbo.json`); `apps/` and `packages/` with content; workspace `tsconfig`; ESLint module-boundary enforcement (Nx workspaces); a CI workflow; a unit-test runner; an e2e project; a non-empty `README.md`; `.gitignore` covering `.env` files.
+- **Recommended** — env var docs (`.env.d/` or `.env.local.example`), `docs/` scaffold, `.mcp.json`, a pre-push hook, Renovate, a deploy workflow, and a coverage ratchet (`coverage-baseline.json`). These flag golden-path conveniences worth adopting but never fail the run.
+
+Each failed check names exactly what's missing, so the report doubles as a remediation list.
+
 ## Requirements
 
 - Node.js ≥ 22.5.0
 
 ## Project name rules
 
-Must start with a lowercase letter, contain only lowercase letters, digits, hyphens, or underscores, and be at most 214 characters. Reserved names (`node_modules`, `dist`, `build`, `test`, `src`, `lib`, `bin`, `tmp`, `temp`, `cache`, `coverage`) are not allowed.
+Must start with a lowercase letter, contain only lowercase letters, digits, hyphens, or underscores, and be at most 214 characters. Reserved names (`node_modules`, `dist`, `build`, `test`, `src`, `lib`, `bin`, `tmp`, `temp`, `cache`, `coverage`, `check`) are not allowed.
 
 ## Generated project structure
 
@@ -138,6 +157,11 @@ npm test
 # Watch mode
 npm run dev        # TypeScript
 npm run test:watch # Vitest
+
+# Check templates against the upstream reference repo (maintainers)
+npm run check:drift
 ```
+
+Templates are derived from an internal reference implementation; `npm run check:drift` reports upstream changes not yet ported. It needs a local checkout of the reference repo — see [docs/template-sync.md](docs/template-sync.md) for the flags, the full sync workflow, and how to record a completed sync with `--update`.
 
 CI for this repo runs the unit suite plus a **scaffold smoke test** (`.github/workflows/scaffold-smoke.yml`) that scaffolds real projects from the built CLI and runs `npm install && lint && test && build` inside them — template changes that break generated repos fail the build.
