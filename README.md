@@ -138,6 +138,11 @@ npm test
 # Watch mode
 npm run dev        # TypeScript
 npm run test:watch # Vitest
+
+# Check templates against the upstream reference repo (maintainers)
+npm run check:drift
 ```
+
+Templates are derived from an internal reference implementation; `npm run check:drift` reports upstream changes not yet ported. It needs a local checkout of the reference repo — see [docs/template-sync.md](docs/template-sync.md) for the flags, the full sync workflow, and how to record a completed sync with `--update`.
 
 CI for this repo runs the unit suite plus a **scaffold smoke test** (`.github/workflows/scaffold-smoke.yml`) that scaffolds real projects from the built CLI and runs `npm install && lint && test && build` inside them — template changes that break generated repos fail the build.
