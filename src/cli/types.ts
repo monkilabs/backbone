@@ -14,6 +14,7 @@ export const PROJECT_NAME_RE = /^[a-z][a-z0-9_-]{0,213}$/;
 const RESERVED_PROJECT_NAMES = new Set([
   'node_modules', 'dist', 'build', 'test', 'src', 'lib',
   'bin', 'tmp', 'temp', 'cache', 'coverage',
+  'check', // subcommand
 ]);
 
 /** Returns true if the name passes the regex and is not a reserved name. */
