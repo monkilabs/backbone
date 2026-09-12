@@ -1,8 +1,5 @@
 name: Deploy Production
 
-# Production deploys only when a GitHub release is PUBLISHED (releases created
-# by tag.yml are drafts — publishing one is the deliberate go-live action), or
-# by manually dispatching with a ref on main history.
 on:
   release:
     types: [released]
@@ -13,22 +10,30 @@ on:
         required: false
         type: string
 
+# Workflow-level, never cancelled: a half-finished production deploy must not be
+# interrupted by a newer one.
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
 env:
   REGISTRY: ghcr.io
   IMAGE_NAME: ${{ github.repository }}
 
+# Three jobs: prepare -> build+sign -> deploy.
+# The ref resolution + main-ancestry gate runs ONCE in `prepare`, which exports
+# the verified SHA; every later job checks out that SHA, so what gets built is
+# exactly what passed the gate.
 jobs:
-  deploy:
-    name: Deploy production
-    runs-on: ubuntu-latest
+  prepare:
+    name: Prepare (once)
+    runs-on: ubuntu-24.04
     environment: production
-    concurrency:
-      group: deploy-production
-      cancel-in-progress: false
     permissions:
       contents: read
-      packages: write
-
+    outputs:
+      sha: ${{ steps.deploy-ref.outputs.sha }}
+      image_tag: ${{ steps.deploy-ref.outputs.image_tag }}
     steps:
       - name: Resolve checkout ref
         id: checkout-ref
@@ -41,36 +46,102 @@ jobs:
           echo "Production deploy ref: $ref"
 
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           ref: ${{ steps.checkout-ref.outputs.value }}
-          # Enough history to verify main ancestry — production releases always
-          # deploy a recent tag.
+          # Shallow clone with enough history to verify main-ancestry. Production
+          # releases always deploy a recent tag, so 100 commits is comfortably
+          # more than the merge-base distance.
           fetch-depth: 100
 
-      - name: Verify ref is on main history
+      - name: Verify production deploy ref is on main history
+        id: deploy-ref
+        env:
+          DEPLOY_REF: ${{ steps.checkout-ref.outputs.value }}
         run: |
-          git fetch --depth=100 origin main:refs/remotes/origin/main
+          set -eu
+          git fetch --force --depth=100 origin main:refs/remotes/origin/main
           if ! git merge-base --is-ancestor HEAD refs/remotes/origin/main; then
-            echo "::error::Ref '${{ steps.checkout-ref.outputs.value }}' is not on main history; only main lineage can be deployed to production."
+            echo "Ref '$DEPLOY_REF' is not on main history; refusing production deploy" >&2
             exit 1
           fi
+          deploy_sha="$(git rev-parse HEAD)"
+          image_tag="$(printf '%s' "$DEPLOY_REF" \
+            | sed 's#^refs/tags/##; s#^refs/heads/##; s#[^A-Za-z0-9_.-]#-#g')"
+          if [ -z "$image_tag" ]; then
+            image_tag="$deploy_sha"
+          fi
+          echo "sha=$deploy_sha" >> "$GITHUB_OUTPUT"
+          echo "image_tag=$image_tag" >> "$GITHUB_OUTPUT"
+          echo "Production deploy SHA: $deploy_sha"
+          echo "Production image tag: $image_tag"
 
-      - name: Deploy
-        uses: ./.github/actions/deploy-app
+      - name: Prepare
+        uses: ./.github/actions/prepare-web-build
+        # >>> convex-deploy
         with:
-          image-tags: |
-            ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:production
-            ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:production-${{ github.sha }}
-          ghcr-username: ${{ github.actor }}
-          ghcr-token: ${{ secrets.GITHUB_TOKEN }}
           convex-deploy-key: ${{ secrets.CONVEX_DEPLOY_KEY }}
           convex-self-hosted-url: ${{ vars.CONVEX_SELF_HOSTED_URL }}
           convex-self-hosted-admin-key: ${{ secrets.CONVEX_SELF_HOSTED_ADMIN_KEY }}
+          # <<< convex-deploy
+
+  build:
+    name: Build + sign
+    needs: prepare
+    runs-on: ubuntu-24.04
+    environment: production
+    outputs:
+      digest: ${{ steps.image.outputs.digest }}
+    permissions:
+      contents: read
+      packages: write
+      id-token: write # keyless cosign signing (OIDC)
+    steps:
+      - name: Checkout the resolved SHA
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ needs.prepare.outputs.sha }}
+
+      - name: Build and sign the web image
+        id: image
+        uses: ./.github/actions/build-web-image
+        with:
+          image-repo: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}
+          tags: |
+            ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:production
+            ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:${{ needs.prepare.outputs.image_tag }}
+            ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:sha-${{ needs.prepare.outputs.sha }}
+          ghcr-username: ${{ github.actor }}
+          ghcr-token: ${{ secrets.GITHUB_TOKEN }}
           next-public-convex-url: ${{ vars.NEXT_PUBLIC_CONVEX_URL }}
           next-public-site-url: ${{ vars.NEXT_PUBLIC_SITE_URL }}
-          coolify-api-token: ${{ secrets.COOLIFY_API_TOKEN }}
-          coolify-base-url: ${{ vars.COOLIFY_BASE_URL }}
-          coolify-app-uuid: ${{ vars.COOLIFY_APP_UUID }}
-          cf-access-client-id: ${{ secrets.CF_ACCESS_CLIENT_ID }}
-          cf-access-client-secret: ${{ secrets.CF_ACCESS_CLIENT_SECRET }}
+
+  deploy:
+    name: Deploy production
+    needs: build
+    runs-on: ubuntu-24.04
+    environment: production
+    permissions:
+      contents: read
+      # No `packages: write` needed: the signature is read with GHCR_READ_TOKEN,
+      # because GITHUB_TOKEN is refused for a private package's `.sig` tag at
+      # any scope.
+      packages: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - name: Deploy to Dokku
+        uses: ./.github/actions/deploy-dokku
+        with:
+          image: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}@${{ needs.build.outputs.digest }}
+          app: ${{ vars.DOKKU_APP }}
+          host: ${{ vars.DOKKU_HOST }}
+          ssh-private-key: ${{ secrets.DOKKU_DEPLOY_SSH_KEY }}
+          ssh-known-hosts: ${{ vars.DOKKU_SSH_KNOWN_HOSTS }}
+          # Must match the infra factory's value for this product.
+          cosign-identity-regexp: ^https://github.com/${{ github.repository }}/
+          registry-username: ${{ github.actor }}
+          registry-password: ${{ secrets.GHCR_READ_TOKEN }}
+          access-client-id: ${{ vars.DOKKU_ACCESS_CLIENT_ID }}
+          access-client-secret: ${{ secrets.DOKKU_ACCESS_CLIENT_SECRET }}

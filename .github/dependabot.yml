@@ -1,0 +1,68 @@
+# Dependency updates for backbone itself. The scaffolded equivalent lives in
+# templates/ci/dependabot.yml — keep the two in step.
+#
+# ⚠️ WHY MAJORS ARE IGNORED
+#   .github/workflows/publish.yml derives the npm version bump from the
+#   conventional commit prefix, and Dependabot has exactly ONE prefix per
+#   ecosystem — it cannot vary it per update type. Left unhandled, a breaking
+#   dependency upgrade would merge as `fix(deps):` and get PUBLISHED as a patch.
+#
+#   So majors are ignored outright: doing one is a deliberate human act — bump
+#   it by hand and write the `feat(deps)!:` commit yourself. Minors and patches,
+#   where the security fixes are, keep flowing automatically.
+version: 2
+
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+      time: '06:00'
+      timezone: Europe/Prague
+    open-pull-requests-limit: 5
+    versioning-strategy: increase
+    commit-message:
+      prefix: fix(deps)
+      prefix-development: chore(deps-dev)
+    labels:
+      - dependencies
+    ignore:
+      - dependency-name: '*'
+        update-types:
+          - version-update:semver-major
+    groups:
+      security:
+        applies-to: security-updates
+        patterns:
+          - '*'
+      dev-tooling:
+        patterns:
+          - vitest
+          - '@vitest/*'
+          - typescript
+          - '@types/*'
+
+  # The workflows are SHA-pinned with the version in a trailing comment.
+  # Dependabot understands that form and updates both together.
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+      time: '06:00'
+      timezone: Europe/Prague
+    open-pull-requests-limit: 3
+    commit-message:
+      prefix: fix(ci)
+    labels:
+      - dependencies
+      - ci
+    groups:
+      security:
+        applies-to: security-updates
+        patterns:
+          - '*'
+      actions:
+        patterns:
+          - '*'

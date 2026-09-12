@@ -23,7 +23,7 @@ import { generateVitest } from './generators/vitest.js';
 import { generateVercel } from './generators/vercel.js';
 import { generateNetlify } from './generators/netlify.js';
 import { generateCloudflare } from './generators/cloudflare.js';
-import { generateCoolify } from './generators/coolify.js';
+import { generateDokku } from './generators/dokku.js';
 import { generateDrizzle } from './generators/drizzle.js';
 import { generateExpo } from './generators/expo.js';
 import { generateSentry } from './generators/sentry.js';
@@ -296,10 +296,10 @@ export async function create(options: CliOptions): Promise<void> {
       spinner.start('Generating Cloudflare config…');
       await generateCloudflare(options.projectName, tempDir, options);
       spinner.stop('Cloudflare config created');
-    } else if (options.deployment === 'coolify') {
-      spinner.start('Generating Coolify config…');
-      await generateCoolify(options.projectName, tempDir, options);
-      spinner.stop('Coolify config created');
+    } else if (options.deployment === 'dokku') {
+      spinner.start('Generating Dokku config…');
+      await generateDokku(options.projectName, tempDir, options);
+      spinner.stop('Dokku config created');
     }
 
     // Payments

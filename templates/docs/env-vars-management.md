@@ -12,7 +12,7 @@ The canonical list of variables the app reads is
 | Mobile build-time | `VITE_*` inlined by Vite | `VITE_CONVEX_URL` |
 | Web server runtime | Read from `process.env` at request time | LLM keys when called from API routes |
 | Convex backend | `npx convex env set KEY value` — never in `.env.local` | `AUTH_RESEND_KEY`, `STRIPE_SECRET_KEY` |
-| CI / deploy | GitHub Actions secrets/vars + deploy-platform env | `COOLIFY_API_TOKEN`, `CONVEX_SELF_HOSTED_ADMIN_KEY` |
+| CI / deploy | GitHub Actions secrets/vars + deploy-platform env | `DOKKU_DEPLOY_SSH_KEY`, `GHCR_READ_TOKEN`, `CONVEX_SELF_HOSTED_ADMIN_KEY` |
 
 Build-time values are **baked in** — changing them requires a rebuild, and
 the same value must also be present at runtime for server-side reads. The

@@ -36,7 +36,7 @@ describe('generateGithubActions', () => {
     expect(vol.existsSync(destFile)).toBe(true);
   });
 
-  it('workflow file contains actions/checkout@v4', async () => {
+  it('workflow file pins actions/checkout to a SHA', async () => {
     const { generateGithubActions } = await import('../../cli/generators/github-actions.js');
     await generateGithubActions('my-project', OUT_DIR, makeOptions({ backend: 'convex' }));
 
@@ -44,10 +44,10 @@ describe('generateGithubActions', () => {
       join(OUT_DIR, '.github', 'workflows', 'deploy.yml'),
       'utf8',
     ) as string;
-    expect(content).toContain('actions/checkout@v4');
+    expect(content).toContain('actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7');
   });
 
-  it('workflow file contains actions/setup-node@v4', async () => {
+  it('workflow file pins actions/setup-node to a SHA', async () => {
     const { generateGithubActions } = await import('../../cli/generators/github-actions.js');
     await generateGithubActions('my-project', OUT_DIR, makeOptions({ backend: 'convex' }));
 
@@ -55,7 +55,7 @@ describe('generateGithubActions', () => {
       join(OUT_DIR, '.github', 'workflows', 'deploy.yml'),
       'utf8',
     ) as string;
-    expect(content).toContain('actions/setup-node@v4');
+    expect(content).toContain('actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7');
   });
 
   it('interpolates project name in workflow file', async () => {
@@ -113,8 +113,8 @@ describe('generateGithubActions', () => {
       join(OUT_DIR, '.github', 'workflows', 'deploy.yml'),
       'utf8',
     ) as string;
-    expect(content).not.toContain('Trigger Coolify deployment');
-    expect(content).not.toContain('COOLIFY_WEBHOOK_URL');
+    expect(content).not.toContain('Deploy to Dokku');
+    expect(content).not.toContain('DOKKU_DEPLOY_SSH_KEY');
   });
 
   it('includes if-guard for CONVEX_DEPLOY_KEY when backend is convex', async () => {
@@ -150,27 +150,46 @@ describe('generateGithubActions', () => {
     expect(content).toContain("if: ${{ secrets.NETLIFY_AUTH_TOKEN != '' }}");
   });
 
-  it('includes Coolify webhook step when deployment is coolify', async () => {
+  it('includes the Dokku git-push step when deployment is dokku', async () => {
     const { generateGithubActions } = await import('../../cli/generators/github-actions.js');
-    await generateGithubActions('my-project', OUT_DIR, makeOptions({ deployment: 'coolify' }));
+    await generateGithubActions('my-project', OUT_DIR, makeOptions({ deployment: 'dokku' }));
 
     const content = vol.readFileSync(
       join(OUT_DIR, '.github', 'workflows', 'deploy.yml'),
       'utf8',
     ) as string;
-    expect(content).toContain('Trigger Coolify deployment');
-    expect(content).toContain('COOLIFY_WEBHOOK_URL');
+    expect(content).toContain('Deploy to Dokku');
+    expect(content).toContain('DOKKU_DEPLOY_SSH_KEY');
+    expect(content).toContain('git push dokku');
   });
 
-  it('includes if-guard for COOLIFY_WEBHOOK_URL when deployment is coolify', async () => {
+  it('includes if-guard for DOKKU_DEPLOY_SSH_KEY when deployment is dokku', async () => {
     const { generateGithubActions } = await import('../../cli/generators/github-actions.js');
-    await generateGithubActions('my-project', OUT_DIR, makeOptions({ deployment: 'coolify' }));
+    await generateGithubActions('my-project', OUT_DIR, makeOptions({ deployment: 'dokku' }));
 
     const content = vol.readFileSync(
       join(OUT_DIR, '.github', 'workflows', 'deploy.yml'),
       'utf8',
     ) as string;
-    expect(content).toContain("if: ${{ secrets.COOLIFY_WEBHOOK_URL != '' }}");
+    expect(content).toContain("if: ${{ secrets.DOKKU_DEPLOY_SSH_KEY != '' }}");
+  });
+
+  // Outside the rich path there is no Dockerfile pipeline, so the fallback must
+  // never pin a host key off and must refuse an empty known_hosts.
+  it('pins the host key on the fallback dokku deploy', async () => {
+    const { generateGithubActions } = await import('../../cli/generators/github-actions.js');
+    await generateGithubActions('my-project', OUT_DIR, makeOptions({ deployment: 'dokku' }));
+
+    const content = vol.readFileSync(
+      join(OUT_DIR, '.github', 'workflows', 'deploy.yml'),
+      'utf8',
+    ) as string;
+    expect(content).toContain('StrictHostKeyChecking=yes');
+    // A shallow clone makes `git push dokku` fail with "shallow update not allowed".
+    expect(content).toContain('fetch-depth: 0');
+    expect(content).toContain('DOKKU_SSH_KNOWN_HOSTS');
+    expect(content).toContain('refusing an unverified deploy channel');
+    expect(content).not.toContain('StrictHostKeyChecking=no');
   });
 
   describe('rich CI pipeline (nx + nextjs + playwright)', () => {
@@ -181,27 +200,33 @@ describe('generateGithubActions', () => {
       vol.fromJSON({
         [realJoin(ciRoot, 'workflows/ci.yml')]: 'name: CI\n# nx affected pipeline\n',
         [realJoin(ciRoot, 'workflows/tag.yml')]: 'name: Create Release Tag\n',
-        [realJoin(ciRoot, 'workflows/deploy.yml')]: 'name: Deploy Staging\n',
-        [realJoin(ciRoot, 'workflows/deploy-production.yml')]: 'name: Deploy Production\n',
+        [realJoin(ciRoot, 'workflows/deploy.yml')]:
+          'name: Deploy Staging\n        # >>> convex-deploy\n        with:\n          convex-deploy-key: x\n          # <<< convex-deploy\n',
+        [realJoin(ciRoot, 'workflows/deploy-production.yml')]:
+          'name: Deploy Production\n        # >>> convex-deploy\n        with:\n          convex-deploy-key: x\n          # <<< convex-deploy\n',
         [realJoin(ciRoot, 'workflows/mobile-build.yml')]: 'name: Mobile Build\n',
-        [realJoin(ciRoot, 'renovate.json')]: '{"extends":["config:recommended"]}\n',
+        [realJoin(ciRoot, 'dependabot.yml')]: 'version: 2\nupdates: []\n',
         [realJoin(ciRoot, 'actions/setup-ci/action.yml')]:
           'name: Setup CI environment\nsteps:\n  - run: npm ci\n  # >>> convex-verify\n  - run: test -f convex/_generated/api.d.ts\n  # <<< convex-verify\n',
-        [realJoin(ciRoot, 'actions/deploy-app/action.yml')]: 'name: Deploy app\n',
+        [realJoin(ciRoot, 'actions/prepare-web-build/action.yml')]:
+          'name: Prepare web build\nsteps:\n  - run: npm ci\n  # >>> convex-deploy\n  - run: npx convex deploy\n  # <<< convex-deploy\n',
+        [realJoin(ciRoot, 'actions/build-web-image/action.yml')]: 'name: Build web image\n',
+        [realJoin(ciRoot, 'actions/deploy-dokku/action.yml')]: 'name: Deploy app (Dokku)\n',
       });
     };
 
     const richOptions = (overrides: Partial<CliOptions> = {}) =>
       makeOptions({ monorepo: 'nx', framework: 'nextjs', testing: 'playwright', ...overrides });
 
-    it('emits ci.yml, tag.yml, renovate.json and the setup-ci action', async () => {
+    it('emits ci.yml, tag.yml, dependabot.yml and the setup-ci action', async () => {
       await seedCiTemplates();
       const { generateGithubActions } = await import('../../cli/generators/github-actions.js');
       await generateGithubActions('my-project', OUT_DIR, richOptions());
 
       expect(vol.existsSync(join(OUT_DIR, '.github/workflows/ci.yml'))).toBe(true);
       expect(vol.existsSync(join(OUT_DIR, '.github/workflows/tag.yml'))).toBe(true);
-      expect(vol.existsSync(join(OUT_DIR, 'renovate.json'))).toBe(true);
+      expect(vol.existsSync(join(OUT_DIR, '.github/dependabot.yml'))).toBe(true);
+      expect(vol.existsSync(join(OUT_DIR, 'renovate.json'))).toBe(false);
       expect(vol.existsSync(join(OUT_DIR, '.github/actions/setup-ci/action.yml'))).toBe(true);
     });
 
@@ -225,18 +250,50 @@ describe('generateGithubActions', () => {
       expect(action).toContain('npm ci');
     });
 
-    it('emits the coolify deploy split + deploy-app action when deployment is coolify', async () => {
+    it('emits the dokku deploy split + the three seam actions when deployment is dokku', async () => {
       await seedCiTemplates();
       const { generateGithubActions } = await import('../../cli/generators/github-actions.js');
-      await generateGithubActions('my-project', OUT_DIR, richOptions({ deployment: 'coolify' }));
+      await generateGithubActions('my-project', OUT_DIR, richOptions({ deployment: 'dokku' }));
 
       const staging = vol.readFileSync(join(OUT_DIR, '.github/workflows/deploy.yml'), 'utf8') as string;
       expect(staging).toContain('Deploy Staging');
       expect(vol.existsSync(join(OUT_DIR, '.github/workflows/deploy-production.yml'))).toBe(true);
-      expect(vol.existsSync(join(OUT_DIR, '.github/actions/deploy-app/action.yml'))).toBe(true);
+      expect(vol.existsSync(join(OUT_DIR, '.github/actions/prepare-web-build/action.yml'))).toBe(true);
+      expect(vol.existsSync(join(OUT_DIR, '.github/actions/build-web-image/action.yml'))).toBe(true);
+      expect(vol.existsSync(join(OUT_DIR, '.github/actions/deploy-dokku/action.yml'))).toBe(true);
+      expect(vol.existsSync(join(OUT_DIR, '.github/actions/deploy-app/action.yml'))).toBe(false);
     });
 
-    it('keeps the simple deploy.yml for non-coolify deployments', async () => {
+    // A stripped action must not be handed inputs it no longer declares, so the
+    // workflows lose the same block.
+    it('strips the convex-deploy block from the action AND the workflows on a non-convex backend', async () => {
+      await seedCiTemplates();
+      const { generateGithubActions } = await import('../../cli/generators/github-actions.js');
+      await generateGithubActions('my-project', OUT_DIR, richOptions({ deployment: 'dokku', backend: 'supabase' }));
+
+      const action = vol.readFileSync(join(OUT_DIR, '.github/actions/prepare-web-build/action.yml'), 'utf8') as string;
+      expect(action).not.toContain('convex deploy');
+      expect(action).toContain('npm ci');
+
+      for (const wf of ['deploy.yml', 'deploy-production.yml']) {
+        const content = vol.readFileSync(join(OUT_DIR, '.github/workflows/', wf), 'utf8') as string;
+        expect(content).not.toContain('convex-deploy-key');
+        expect(content).not.toContain('convex-deploy');
+      }
+    });
+
+    it('keeps the convex-deploy block on a convex backend', async () => {
+      await seedCiTemplates();
+      const { generateGithubActions } = await import('../../cli/generators/github-actions.js');
+      await generateGithubActions('my-project', OUT_DIR, richOptions({ deployment: 'dokku', backend: 'convex' }));
+
+      const action = vol.readFileSync(join(OUT_DIR, '.github/actions/prepare-web-build/action.yml'), 'utf8') as string;
+      expect(action).toContain('convex deploy');
+      const staging = vol.readFileSync(join(OUT_DIR, '.github/workflows/deploy.yml'), 'utf8') as string;
+      expect(staging).toContain('convex-deploy-key');
+    });
+
+    it('keeps the simple deploy.yml for non-dokku deployments', async () => {
       await seedCiTemplates();
       const { generateGithubActions } = await import('../../cli/generators/github-actions.js');
       await generateGithubActions('my-project', OUT_DIR, richOptions({ deployment: 'vercel' }));

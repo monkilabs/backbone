@@ -9,7 +9,7 @@ Scaffold a production-ready monorepo for scalable projects. The interactive CLI 
 npx @monkilabs/backbone my-app
 
 # Non-interactive — the MonkiLabs golden path:
-# Nx + Next.js + Convex + Playwright + Coolify + Ionic + Stripe, Jest-tested
+# Nx + Next.js + Convex + Playwright + Dokku + Ionic + Stripe, Jest-tested
 npx @monkilabs/backbone my-app --preset monkilabs
 
 # Preset with overrides
@@ -38,7 +38,7 @@ Every prompt has a matching flag; any flag skips its prompt. `--preset` (or `--y
 --backend convex|supabase|prisma|drizzle
 --cms sanity|contentful|strapi|none
 --testing playwright|cypress
---deployment vercel|netlify|cloudflare|coolify|none
+--deployment vercel|netlify|cloudflare|dokku|none
 --mobile ionic|expo|none         --packages ui,email,llm|none
 --payments stripe|none           --observability sentry|none
 -y, --yes
@@ -53,7 +53,7 @@ Every prompt has a matching flag; any flag skips its prompt. `--preset` (or `--y
 | **Backend** | Convex, Supabase, Prisma, Drizzle |
 | **CMS** | Sanity, Contentful, Strapi, None |
 | **E2E Testing** | Playwright, Cypress |
-| **Deployment** | Vercel, Netlify, Cloudflare, Coolify, None |
+| **Deployment** | Vercel, Netlify, Cloudflare, Dokku, None |
 | **Mobile** | Ionic + Capacitor, Expo, None |
 | **Packages** | UI library (React), Email library (Resend), LLM library |
 | **Payments** | Stripe, None |
@@ -123,19 +123,20 @@ my-app/
 ├── convex/             # Convex backend (auth, plans, Stripe webhooks)
 │   └── _generated/     # Committed codegen output (regenerate via npx convex dev)
 ├── docs/               # HLD/LLD skeletons, env-vars guide, architecture ADR
-├── infra/coolify/      # Self-hosted Convex compose snapshots
 ├── .github/
 │   ├── workflows/      # ci.yml (nx affected + e2e), deploy.yml (staging),
 │   │                   # deploy-production.yml (on published release),
 │   │                   # tag.yml (semver + draft release), mobile-build.yml
-│   └── actions/        # setup-ci + deploy-app composite actions
+│   ├── actions/        # setup-ci + the deploy seam: prepare-web-build,
+│   │                   # build-web-image, deploy-dokku
+│   └── dependabot.yml  # npm + actions + docker, majors ignored
 ├── .env.d/ + .env.local.example + .envrc + .mcp.json
 ├── .githooks/pre-push  # nx affected lint/build/test/coverage
 ├── eslint.config.mjs   # Flat config + @nx/enforce-module-boundaries
 ├── coverage-baseline.json  # Coverage ratchet state (auto-committed by CI)
 ├── jest.preset.cjs
 ├── apps/web/Dockerfile # Multi-stage, non-root, NEXT_PUBLIC build args
-├── nx.json · tsconfig.base.json · renovate.json · package.json
+├── nx.json · tsconfig.base.json · package.json
 ```
 
 > **Note:** `convex/_generated/` ships pre-generated and should be regenerated
@@ -146,12 +147,47 @@ my-app/
 
 The preset ships a full pipeline: `ci.yml` runs `nx affected` lint → coverage
 ratchet → build plus a Playwright e2e job on every PR; pushes to `main` deploy
-**staging** (Docker → GHCR → Coolify + `convex deploy`); merged PRs get a
-semver tag and a **draft** GitHub release; publishing the release deploys
-**production** (with main-ancestry verification).
+**staging**; merged PRs get a semver tag and a **draft** GitHub release;
+publishing the release deploys **production** (with main-ancestry verification).
 
-For à-la-carte stacks, Vercel/Netlify/Cloudflare/Coolify selections generate
-the corresponding config plus a simple `deploy.yml`.
+The deploy seam is the one MonkiLabs runs in production, ported from tinybear:
+
+1. **prepare** — `convex deploy`, once per deploy (with a retry loop for the
+   transient Cloudflare origin errors a proxied backend throws).
+2. **build** — a native image pushed to GHCR **by digest**, then signed with
+   keyless cosign (OIDC — no key to store or rotate).
+3. **deploy** — `deploy-dokku` verifies that signature and ships the **digest**,
+   never a tag: a tag is mutable, so `deploy :production` could otherwise ship
+   different bytes than the ones CI signed. SSH runs through a Cloudflare Tunnel
+   with a pinned host key, so port 22 stays shut to the internet.
+
+Single-arch (amd64) by design — the app nodes are x86. The action comments spell
+out how to add an arm64 leg if you ever need one.
+
+For à-la-carte stacks, Vercel/Netlify/Cloudflare/Dokku selections generate the
+corresponding config plus a simple `deploy.yml`.
+
+### Wiring a generated repo to the Dokku infra
+
+The workflows ship ready to run; they need these set per environment
+(`staging` and `production` GitHub Environments). Nothing here is baked into
+the scaffold — a fresh repo is inert until they exist.
+
+| | Name | Where it comes from |
+|---|---|---|
+| **Secrets** | `DOKKU_DEPLOY_SSH_KEY` | Deploy-only key accepted for the `dokku` user |
+| | `GHCR_READ_TOKEN` | PAT with `read:packages`. **Not optional:** `GITHUB_TOKEN` is refused for a private package's `.sig` tag at any scope, so signature verification fails without it |
+| | `DOKKU_ACCESS_CLIENT_SECRET` | Cloudflare Access service token |
+| | `CONVEX_SELF_HOSTED_ADMIN_KEY` | Convex deployment admin key |
+| **Variables** | `DOKKU_APP`, `DOKKU_HOST` | The app name and node from the infra factory |
+| | `DOKKU_SSH_KNOWN_HOSTS` | Pinned host key line(s). The deploy **refuses to run** if empty — an unauthenticated channel to production is MITM-able |
+| | `DOKKU_ACCESS_CLIENT_ID` | Cloudflare Access service token ID |
+| | `NEXT_PUBLIC_CONVEX_URL`, `NEXT_PUBLIC_SITE_URL`, `CONVEX_SELF_HOSTED_URL` | Per-environment URLs |
+
+The factory's `cosign verify` runs `--certificate-identity-regexp` against the
+repo that built the image; the generated workflows pass
+`^https://github.com/<owner>/<repo>/` to match. If the factory pins something
+else for your product, change it in both places or the deploy is refused.
 
 ## Development
 

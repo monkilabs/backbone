@@ -82,7 +82,7 @@ describe('parseCliArgs()', () => {
       expect(parsed.provided.monorepo).toBe('nx');
       expect(parsed.provided.framework).toBe('nextjs');
       expect(parsed.provided.backend).toBe('convex');
-      expect(parsed.provided.deployment).toBe('coolify');
+      expect(parsed.provided.deployment).toBe('dokku');
       expect(parsed.provided.mobile).toBe('ionic');
       expect(parsed.provided.payments).toBe('stripe');
       expect(parsed.provided.packages).toEqual({ uiLib: true, emailLib: true, llmLib: true });

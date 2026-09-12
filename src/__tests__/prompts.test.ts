@@ -208,7 +208,7 @@ describe('collectOptions()', () => {
         backend: 'convex',
         cms: 'none',
         testing: 'playwright',
-        deployment: 'coolify',
+        deployment: 'dokku',
         mobile: 'ionic',
         packages: { uiLib: true, emailLib: true, llmLib: true },
         payments: 'stripe',
@@ -216,7 +216,7 @@ describe('collectOptions()', () => {
 
       expect(vi.mocked(clack.select)).toHaveBeenCalledTimes(1);
       expect(vi.mocked(clack.multiselect)).not.toHaveBeenCalled();
-      expect(result.deployment).toBe('coolify');
+      expect(result.deployment).toBe('dokku');
       expect(result.payments).toBe('stripe');
       expect(result.observability).toBe('none');
     });
@@ -228,7 +228,7 @@ describe('collectOptions()', () => {
         backend: 'convex',
         cms: 'none',
         testing: 'playwright',
-        deployment: 'coolify',
+        deployment: 'dokku',
         mobile: 'ionic',
         packages: { uiLib: true, emailLib: true, llmLib: true },
         payments: 'stripe',

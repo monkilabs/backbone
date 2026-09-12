@@ -1,13 +1,6 @@
-import { mkdir, readdir, readFile, stat, writeFile } from 'node:fs/promises';
-import { dirname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import type { CliOptions } from '../types.js';
-
-const TEMPLATES_ROOT = join(
-  dirname(fileURLToPath(import.meta.url)),
-  '../../..',
-  'templates',
-);
 
 /**
  * Composes `.env.local.example` from the selected options — each integration
@@ -131,10 +124,11 @@ function buildMcpJson(options: CliOptions): string {
  *
  * - `.env.local.example` composed from the selected options
  * - `.mcp.json` with envFile-scoped MCP servers (see .env.d/README.md)
- * - `infra/coolify/` Convex compose snapshots (Coolify + Convex only)
  *
  * The static pieces (.env.d/, .envrc, sync/verify scripts) ship with the nx
- * workspace template.
+ * workspace template. Self-hosted service definitions are not scaffolded: on
+ * the Dokku path the infra factory (monkilabs/infra) owns them, so a compose
+ * snapshot committed here would only drift away from the live config.
  */
 export async function generateEnvSetup(
   projectName: string,
@@ -143,22 +137,4 @@ export async function generateEnvSetup(
 ): Promise<void> {
   await writeFile(join(outDir, '.env.local.example'), buildEnvExample(projectName, options), 'utf8');
   await writeFile(join(outDir, '.mcp.json'), buildMcpJson(options), 'utf8');
-
-  if (options.deployment === 'coolify' && options.backend === 'convex') {
-    const infraTemplate = join(TEMPLATES_ROOT, 'infra', 'coolify');
-    const s = await stat(infraTemplate).catch(() => null);
-    if (!s?.isDirectory()) {
-      throw new Error(`[env-setup] infra template directory not found: ${infraTemplate}`);
-    }
-    const destDir = join(outDir, 'infra', 'coolify');
-    await mkdir(destDir, { recursive: true });
-    for (const entry of await readdir(infraTemplate)) {
-      const content = await readFile(join(infraTemplate, entry), 'utf8');
-      await writeFile(
-        join(destDir, entry),
-        content.replaceAll('{{projectName}}', projectName),
-        'utf8',
-      );
-    }
-  }
 }

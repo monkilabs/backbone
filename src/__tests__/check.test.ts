@@ -45,7 +45,7 @@ function compliantRepo(): Record<string, string> {
     [`${DIR}/docs/index.md`]: 'docs',
     [`${DIR}/.mcp.json`]: '{}',
     [`${DIR}/.githooks/pre-push`]: '#!/bin/sh',
-    [`${DIR}/renovate.json`]: '{}',
+    [`${DIR}/.github/dependabot.yml`]: 'version: 2',
     [`${DIR}/coverage-baseline.json`]: '{}',
   };
 }
@@ -180,11 +180,23 @@ describe('runChecks', () => {
     expect(resultById(report.results, 'git-hooks').passed).toBe(true);
   });
 
+  // A repo that hasn't migrated yet is covered, not unprotected — but the
+  // Renovate app is uninstalled org-wide, so the detail has to say so.
+  it('passes dependency-updates on a legacy renovate.json, with a migration note', async () => {
+    const files = compliantRepo();
+    vol.fromJSON(files);
+    vol.unlinkSync(`${DIR}/.github/dependabot.yml`);
+    vol.writeFileSync(`${DIR}/renovate.json`, '{}');
+    const result = resultById((await runChecks(DIR)).results, 'dependency-updates');
+    expect(result.passed).toBe(true);
+    expect(result.detail).toContain('dependabot.yml');
+  });
+
   it('treats recommended failures as non-blocking', async () => {
     const files = compliantRepo();
     vol.fromJSON(files);
     vol.unlinkSync(`${DIR}/.mcp.json`);
-    vol.unlinkSync(`${DIR}/renovate.json`);
+    vol.unlinkSync(`${DIR}/.github/dependabot.yml`);
     const report = await runChecks(DIR);
     expect(report.requiredFailed).toBe(0);
     expect(report.recommendedFailed).toBe(2);
@@ -232,11 +244,23 @@ describe('writeFixCommands', () => {
   it('writes nothing for a compliant repo and removes stale commands', async () => {
     vol.fromJSON(compliantRepo());
     vol.mkdirSync(`${DIR}/${FIX_COMMANDS_SUBDIR}`, { recursive: true });
-    vol.writeFileSync(`${DIR}/${FIX_COMMANDS_SUBDIR}/fix-renovate.md`, 'stale');
+    vol.writeFileSync(`${DIR}/${FIX_COMMANDS_SUBDIR}/fix-dependency-updates.md`, 'stale');
     const report = await runChecks(DIR);
     const { written, removed } = await writeFixCommands(DIR, report);
     expect(written).toEqual([]);
-    expect(removed).toEqual([`${FIX_COMMANDS_SUBDIR}/fix-renovate.md`]);
+    expect(removed).toEqual([`${FIX_COMMANDS_SUBDIR}/fix-dependency-updates.md`]);
+    expect(vol.existsSync(`${DIR}/${FIX_COMMANDS_SUBDIR}/fix-dependency-updates.md`)).toBe(false);
+  });
+
+  // A check that has been renamed or dropped since the repo last ran
+  // --fix-commands leaves a command file no id matches; it must still go.
+  it('sweeps orphaned commands from checks that no longer exist', async () => {
+    vol.fromJSON(compliantRepo());
+    vol.mkdirSync(`${DIR}/${FIX_COMMANDS_SUBDIR}`, { recursive: true });
+    vol.writeFileSync(`${DIR}/${FIX_COMMANDS_SUBDIR}/fix-renovate.md`, 'stale — check was renamed');
+    const report = await runChecks(DIR);
+    const { removed } = await writeFixCommands(DIR, report);
+    expect(removed).toContain(`${FIX_COMMANDS_SUBDIR}/fix-renovate.md`);
     expect(vol.existsSync(`${DIR}/${FIX_COMMANDS_SUBDIR}/fix-renovate.md`)).toBe(false);
   });
 

@@ -1,7 +1,6 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { vol } from 'memfs';
-import { join, dirname, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { join } from 'node:path';
 import type { CliOptions } from '../../cli/types.js';
 
 vi.mock('node:fs', async () => {
@@ -13,8 +12,6 @@ vi.mock('node:fs/promises', async () => {
   return { ...fs.promises, default: fs.promises };
 });
 
-const __filename = fileURLToPath(import.meta.url);
-const INFRA_DIR = resolve(dirname(__filename), '../../../templates/infra/coolify');
 const OUT_DIR = '/test-output';
 
 function makeOptions(overrides: Partial<CliOptions> = {}): CliOptions {
@@ -25,7 +22,7 @@ function makeOptions(overrides: Partial<CliOptions> = {}): CliOptions {
     backend: 'convex',
     cms: 'none',
     testing: 'playwright',
-    deployment: 'coolify',
+    deployment: 'dokku',
     mobile: 'ionic',
     packages: { uiLib: true, emailLib: true, llmLib: true },
     payments: 'stripe',
@@ -34,13 +31,8 @@ function makeOptions(overrides: Partial<CliOptions> = {}): CliOptions {
   };
 }
 
-function seedInfra() {
-  vol.fromJSON({
-    [join(INFRA_DIR, 'convex-staging.compose.yml')]: 'services: # {{projectName}} staging',
-    [join(INFRA_DIR, 'convex-production.compose.yml')]: 'services: # {{projectName}} production',
-    [join(INFRA_DIR, 'README.md')]: '# Coolify infra snapshots',
-    [join(OUT_DIR, '.keep')]: '',
-  });
+function seedOutDir() {
+  vol.fromJSON({ [join(OUT_DIR, '.keep')]: '' });
 }
 
 describe('generateEnvSetup', () => {
@@ -49,7 +41,7 @@ describe('generateEnvSetup', () => {
   });
 
   it('writes .env.local.example with option-specific sections', async () => {
-    seedInfra();
+    seedOutDir();
     const { generateEnvSetup } = await import('../../cli/generators/env-setup.js');
     await generateEnvSetup('my-project', OUT_DIR, makeOptions());
 
@@ -61,7 +53,7 @@ describe('generateEnvSetup', () => {
   });
 
   it('omits sections for deselected options', async () => {
-    seedInfra();
+    seedOutDir();
     const { generateEnvSetup } = await import('../../cli/generators/env-setup.js');
     await generateEnvSetup('my-project', OUT_DIR, makeOptions({
       mobile: 'none',
@@ -76,7 +68,7 @@ describe('generateEnvSetup', () => {
   });
 
   it('composes .mcp.json from selections with envFile scoping', async () => {
-    seedInfra();
+    seedOutDir();
     const { generateEnvSetup } = await import('../../cli/generators/env-setup.js');
     await generateEnvSetup('my-project', OUT_DIR, makeOptions());
 
@@ -91,7 +83,7 @@ describe('generateEnvSetup', () => {
   });
 
   it('drops Convex/Resend/Stripe MCPs when deselected', async () => {
-    seedInfra();
+    seedOutDir();
     const { generateEnvSetup } = await import('../../cli/generators/env-setup.js');
     await generateEnvSetup('my-project', OUT_DIR, makeOptions({
       backend: 'supabase',
@@ -108,26 +100,15 @@ describe('generateEnvSetup', () => {
     expect(mcp.mcpServers['Nx']).toBeDefined();
   });
 
-  it('copies the interpolated infra compose snapshots for coolify + convex', async () => {
-    seedInfra();
-    const { generateEnvSetup } = await import('../../cli/generators/env-setup.js');
-    await generateEnvSetup('my-project', OUT_DIR, makeOptions());
-
-    const staging = vol.readFileSync(join(OUT_DIR, 'infra/coolify/convex-staging.compose.yml'), 'utf8') as string;
-    expect(staging).toContain('my-project staging');
-    expect(vol.existsSync(join(OUT_DIR, 'infra/coolify/convex-production.compose.yml'))).toBe(true);
-    expect(vol.existsSync(join(OUT_DIR, 'infra/coolify/README.md'))).toBe(true);
-  });
-
-  it('skips infra snapshots without coolify or without convex', async () => {
-    seedInfra();
-    const { generateEnvSetup } = await import('../../cli/generators/env-setup.js');
-    await generateEnvSetup('my-project', OUT_DIR, makeOptions({ deployment: 'vercel' }));
-    expect(vol.existsSync(join(OUT_DIR, 'infra'))).toBe(false);
-
-    vol.reset();
-    seedInfra();
-    await generateEnvSetup('my-project', OUT_DIR, makeOptions({ backend: 'supabase' }));
-    expect(vol.existsSync(join(OUT_DIR, 'infra'))).toBe(false);
+  // Self-hosted service definitions are the infra factory's (monkilabs/infra),
+  // not the scaffold's — a compose snapshot committed here would only drift.
+  it('scaffolds no infra/ directory on any deployment target', async () => {
+    for (const deployment of ['dokku', 'vercel'] as const) {
+      vol.reset();
+      seedOutDir();
+      const { generateEnvSetup } = await import('../../cli/generators/env-setup.js');
+      await generateEnvSetup('my-project', OUT_DIR, makeOptions({ deployment }));
+      expect(vol.existsSync(join(OUT_DIR, 'infra'))).toBe(false);
+    }
   });
 });

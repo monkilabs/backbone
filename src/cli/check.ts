@@ -305,16 +305,25 @@ const CHECKS: CheckDefinition[] = [
     },
   },
   {
-    id: 'renovate',
-    label: 'Renovate dependency updates',
+    id: 'dependency-updates',
+    label: 'Automated dependency updates (.github/dependabot.yml)',
     level: 'recommended',
     async run(dir) {
-      const found =
+      if (await exists(join(dir, '.github', 'dependabot.yml'))) return { passed: true };
+      if (await exists(join(dir, '.github', 'dependabot.yaml'))) return { passed: true };
+      // Renovate still counts as a pass — a repo that hasn't migrated yet is
+      // covered, not unprotected. The MonkiLabs org uninstalled the Renovate
+      // app in 2026-09, so a lone renovate.json produces no PRs; say so.
+      const renovate =
         (await exists(join(dir, 'renovate.json'))) ||
         (await exists(join(dir, '.github', 'renovate.json')));
-      return found
-        ? { passed: true }
-        : { passed: false, detail: 'no renovate.json found' };
+      if (renovate) {
+        return {
+          passed: true,
+          detail: 'renovate.json found — the Renovate app is uninstalled org-wide, so migrate to .github/dependabot.yml',
+        };
+      }
+      return { passed: false, detail: 'no .github/dependabot.yml found' };
     },
   },
   {
@@ -405,12 +414,14 @@ Inspect the repo (deploy target, observability, task tracker references) to deci
 Activate it with a package.json prepare script: \`"prepare": "git rev-parse --git-dir >/dev/null 2>&1 && git config core.hooksPath .githooks || true"\`.
 Test it: make a trivial commit and push to a scratch branch (or run the hook directly) to confirm it executes and passes.`,
 
-  renovate: `Add renovate.json at the root: extend config:recommended, group non-major updates, and enable the lock-file maintenance schedule.
-Match the MonkiLabs preset's renovate config if conventions matter here (weekly schedule, grouped minors/patches, separate majors).`,
+  'dependency-updates': `Add .github/dependabot.yml covering the ecosystems this repo actually has (npm at the root; github-actions; docker if there's a Dockerfile).
+Match the MonkiLabs preset: weekly schedule, grouped minors/patches, and — the load-bearing rule — ignore ALL semver-majors.
+Why majors are ignored: tag.yml derives the release bump from the conventional-commit prefix, and Dependabot has exactly one prefix per ecosystem. Left unhandled, a breaking upgrade merges as \`fix(deps):\` and gets published as a PATCH. Use prefix \`fix(deps)\` (never \`feat(\`, which would make every bump cut a minor).
+If a renovate.json is present, delete it in the same change — the Renovate app is uninstalled org-wide, so it produces nothing and only looks like coverage.`,
 
   'deploy-workflow': `Add a deploy workflow (.github/workflows/deploy.yml) for this repo's actual deployment target.
-Determine the target from the repo (Coolify is the MonkiLabs golden path; look for Dockerfiles, vercel/netlify config, infra/ notes). If the target is genuinely ambiguous, ask the user before writing anything — a deploy workflow aimed at the wrong platform is worse than none.
-Gate it on CI passing and deploy from main only.`,
+Determine the target from the repo (Dokku on the MonkiLabs infra is the golden path; look for Dockerfiles, vercel/netlify config, infra/ notes). If the target is genuinely ambiguous, ask the user before writing anything — a deploy workflow aimed at the wrong platform is worse than none.
+Gate it on CI passing and deploy from main only. On the Dokku path the seam is non-negotiable: build and push the image BY DIGEST, sign that digest with keyless cosign (\`id-token: write\`), and deploy the digest — never a tag, which is mutable, so \`deploy :production\` can ship different bytes than the ones CI signed.`,
 
   'coverage-ratchet': `Add a coverage ratchet: a coverage-baseline.json recording current per-metric coverage, a script that runs tests with coverage and fails if any metric drops below the baseline (allowing increases, which update the baseline), and wire it into CI via a test:coverage script.
 Seed the baseline from a real coverage run — never hand-write numbers.`,
@@ -483,6 +494,19 @@ export async function writeFixCommands(
       removed.push(relative);
     }
   }
+
+  // Sweep commands left by an older backbone whose check has since been renamed
+  // or dropped (e.g. `renovate` → `dependency-updates`). Without this they sit
+  // in the repo forever telling the agent to fix something nothing checks.
+  // Safe because this directory is backbone-owned: it only ever holds files
+  // this function wrote.
+  const live = new Set(report.results.map((r) => `fix-${r.id}.md`));
+  for (const entry of await readdir(dir).catch(() => [])) {
+    if (!entry.startsWith('fix-') || !entry.endsWith('.md') || live.has(entry)) continue;
+    await rm(join(dir, entry));
+    removed.push(join(FIX_COMMANDS_SUBDIR, entry));
+  }
+
   return { written, removed };
 }
 

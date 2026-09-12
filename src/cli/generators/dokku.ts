@@ -10,19 +10,19 @@ const CI_TEMPLATE_DIR = join(
   'ci',
 );
 
-export async function generateCoolify(
+export async function generateDokku(
   _projectName: string,
   outDir: string,
   options: CliOptions,
 ): Promise<void> {
-  // Nx + Next.js gets the hardened Dockerfile (BUILDPLATFORM cross-compile,
+  // Nx + Next.js gets the hardened Dockerfile (BUILDPLATFORM build stages,
   // non-root runner, NEXT_PUBLIC build args) at apps/web/Dockerfile — the
-  // path the deploy-app composite action builds from.
+  // path the build-web-image composite action builds from.
   if (options.monorepo === 'nx' && options.framework === 'nextjs') {
     const dockerfileTemplate = join(CI_TEMPLATE_DIR, 'Dockerfile');
     const s = await stat(dockerfileTemplate).catch(() => null);
     if (!s?.isFile()) {
-      throw new Error(`[Coolify] Dockerfile template not found: ${dockerfileTemplate}`);
+      throw new Error(`[Dokku] Dockerfile template not found: ${dockerfileTemplate}`);
     }
     await mkdir(join(outDir, 'apps', 'web'), { recursive: true });
     await copyFile(dockerfileTemplate, join(outDir, 'apps', 'web', 'Dockerfile'));
@@ -36,13 +36,13 @@ export async function generateCoolify(
 
   const dockerfile =
     options.framework === 'nextjs'
-      ? `FROM node:22-alpine AS builder
+      ? `FROM node:24-alpine AS builder
 WORKDIR /app
 COPY . .
 RUN npm ci
 RUN ${buildCommand}
 
-FROM node:22-alpine AS runner
+FROM node:24-alpine AS runner
 WORKDIR /app
 ENV NODE_ENV=production
 # Next.js standalone output preserves the monorepo directory structure.
@@ -53,13 +53,13 @@ COPY --from=builder /app/apps/web/public ./apps/web/public
 EXPOSE 3000
 CMD ["node", "apps/web/server.js"]
 `
-      : `FROM node:22-alpine AS builder
+      : `FROM node:24-alpine AS builder
 WORKDIR /app
 COPY . .
 RUN npm ci
 RUN ${buildCommand}
 
-FROM node:22-alpine AS runner
+FROM node:24-alpine AS runner
 WORKDIR /app
 RUN npm install -g serve@14
 COPY --from=builder /app/apps/web/dist ./dist

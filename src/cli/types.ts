@@ -2,7 +2,7 @@ export type FrameworkChoice = 'nextjs' | 'astro';
 export type BackendChoice = 'convex' | 'supabase' | 'prisma' | 'drizzle';
 export type CmsChoice = 'sanity' | 'strapi' | 'contentful' | 'none';
 export type TestingChoice = 'playwright' | 'cypress';
-export type DeploymentChoice = 'vercel' | 'netlify' | 'coolify' | 'cloudflare' | 'none';
+export type DeploymentChoice = 'vercel' | 'netlify' | 'dokku' | 'cloudflare' | 'none';
 export type MonorepoChoice = 'nx' | 'turborepo';
 export type MobileChoice = 'ionic' | 'expo' | 'none';
 export type PaymentsChoice = 'stripe' | 'none';
@@ -65,7 +65,7 @@ export type PresetChoice = 'monkilabs';
 
 /**
  * Opinionated stack presets. `monkilabs` is the golden path:
- * Nx + Next.js + Convex + Playwright + Coolify + Ionic + Stripe, Jest-tested.
+ * Nx + Next.js + Convex + Playwright + Dokku + Ionic + Stripe, Jest-tested.
  * Provenance and rationale: docs/tinybear-template-alignment-plan.md.
  */
 export const PRESETS: Record<PresetChoice, Omit<CliOptions, 'projectName' | 'preset'>> = {
@@ -75,7 +75,7 @@ export const PRESETS: Record<PresetChoice, Omit<CliOptions, 'projectName' | 'pre
     backend: 'convex',
     cms: 'none',
     testing: 'playwright',
-    deployment: 'coolify',
+    deployment: 'dokku',
     mobile: 'ionic',
     packages: { uiLib: true, emailLib: true, llmLib: true },
     payments: 'stripe',
