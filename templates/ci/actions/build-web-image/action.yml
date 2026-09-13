@@ -92,6 +92,23 @@ runs:
         test -n "$DIGEST" || { echo "build produced no digest" >&2; exit 1; }
         echo "${{ inputs.platform }} -> $DIGEST"
 
+    # The published image must really carry the architecture the nodes run, so a
+    # wrong-arch image cannot reach them and fail at `docker pull`. With a build
+    # matrix this belongs in the merge job instead, asserting the manifest list.
+    - name: Verify the pushed architecture
+      shell: bash
+      env:
+        REPO: ${{ inputs.image-repo }}
+        DIGEST: ${{ steps.build.outputs.digest }}
+        PLATFORM: ${{ inputs.platform }}
+      run: |
+        set -euo pipefail
+        expected="${PLATFORM#linux/}"
+        arches=$(docker buildx imagetools inspect "$REPO@$DIGEST" --raw \
+          | jq -r 'if .manifests then [.manifests[] | select(.platform.architecture != "unknown") | .platform.architecture] | sort | join(",") else .architecture // "unknown" end')
+        echo "architectures: $arches (expected $expected)"
+        test "$arches" = "$expected" || { echo "pushed image is not $expected" >&2; exit 1; }
+
     - name: Install cosign
       if: inputs.sign == 'true'
       uses: sigstore/cosign-installer@6f9f17788090df1f26f669e9d70d6ae9567deba6 # v4.1.2

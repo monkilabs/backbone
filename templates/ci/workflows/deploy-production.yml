@@ -76,6 +76,35 @@ jobs:
           echo "Production deploy SHA: $deploy_sha"
           echo "Production image tag: $image_tag"
 
+      # ⚠️ FAIL-CLOSED PLANE CHECK. NEXT_PUBLIC_* is inlined into the client
+      # bundle at BUILD time, so the image IS the plane — no runtime env var or
+      # DNS trick can redirect it afterwards. An unset variable here would
+      # otherwise bake an empty backend URL into the image and deploy it, which
+      # fails at runtime in the browser rather than here in CI.
+      #
+      # Set these as ENVIRONMENT variables on the `production` environment, not
+      # repo-level: repo-level values leak across planes, and a staging deploy
+      # that inherits production URLs talks to the production backend.
+      - name: Verify the production plane is configured
+        env:
+          CONVEX_URL: ${{ vars.NEXT_PUBLIC_CONVEX_URL }}
+          SITE_URL: ${{ vars.NEXT_PUBLIC_SITE_URL }}
+          DOKKU_APP: ${{ vars.DOKKU_APP }}
+          DOKKU_HOST: ${{ vars.DOKKU_HOST }}
+          DOKKU_SSH_KNOWN_HOSTS: ${{ vars.DOKKU_SSH_KNOWN_HOSTS }}
+        run: |
+          set -euo pipefail
+          missing=()
+          for v in CONVEX_URL SITE_URL DOKKU_APP DOKKU_HOST DOKKU_SSH_KNOWN_HOSTS; do
+            [ -n "${!v:-}" ] || missing+=("$v")
+          done
+          if [ ${#missing[@]} -gt 0 ]; then
+            echo "::error::The 'production' environment is missing: ${missing[*]}"
+            echo "Set them as environment variables on the production environment." >&2
+            exit 1
+          fi
+          echo "production plane: $SITE_URL -> $CONVEX_URL"
+
       - name: Prepare
         uses: ./.github/actions/prepare-web-build
         # >>> convex-deploy

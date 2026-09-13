@@ -201,16 +201,17 @@ describe('generateGithubActions', () => {
         [realJoin(ciRoot, 'workflows/ci.yml')]: 'name: CI\n# nx affected pipeline\n',
         [realJoin(ciRoot, 'workflows/tag.yml')]: 'name: Create Release Tag\n',
         [realJoin(ciRoot, 'workflows/deploy.yml')]:
-          'name: Deploy Staging\n        # >>> convex-deploy\n        with:\n          convex-deploy-key: x\n          # <<< convex-deploy\n',
+          'name: Deploy Staging\n  - name: Verify the staging plane is configured\n    env: DOKKU_SSH_KNOWN_HOSTS\n  - uses: ./.github/actions/prepare-web-build\n        # >>> convex-deploy\n        with:\n          convex-deploy-key: x\n          # <<< convex-deploy\n',
         [realJoin(ciRoot, 'workflows/deploy-production.yml')]:
-          'name: Deploy Production\n        # >>> convex-deploy\n        with:\n          convex-deploy-key: x\n          # <<< convex-deploy\n',
+          'name: Deploy Production\n  - name: Verify the production plane is configured\n    env: DOKKU_SSH_KNOWN_HOSTS\n  - uses: ./.github/actions/prepare-web-build\n        # >>> convex-deploy\n        with:\n          convex-deploy-key: x\n          # <<< convex-deploy\n',
         [realJoin(ciRoot, 'workflows/mobile-build.yml')]: 'name: Mobile Build\n',
         [realJoin(ciRoot, 'dependabot.yml')]: 'version: 2\nupdates: []\n',
         [realJoin(ciRoot, 'actions/setup-ci/action.yml')]:
           'name: Setup CI environment\nsteps:\n  - run: npm ci\n  # >>> convex-verify\n  - run: test -f convex/_generated/api.d.ts\n  # <<< convex-verify\n',
         [realJoin(ciRoot, 'actions/prepare-web-build/action.yml')]:
           'name: Prepare web build\nsteps:\n  - run: npm ci\n  # >>> convex-deploy\n  - run: npx convex deploy\n  # <<< convex-deploy\n',
-        [realJoin(ciRoot, 'actions/build-web-image/action.yml')]: 'name: Build web image\n',
+        [realJoin(ciRoot, 'actions/build-web-image/action.yml')]:
+          'name: Build web image\nsteps:\n  - name: Verify the pushed architecture\n',
         [realJoin(ciRoot, 'actions/deploy-dokku/action.yml')]: 'name: Deploy app (Dokku)\n',
       });
     };
@@ -291,6 +292,33 @@ describe('generateGithubActions', () => {
       expect(action).toContain('convex deploy');
       const staging = vol.readFileSync(join(OUT_DIR, '.github/workflows/deploy.yml'), 'utf8') as string;
       expect(staging).toContain('convex-deploy-key');
+    });
+
+    // NEXT_PUBLIC_* is inlined at build time, so an unset var bakes an empty
+    // backend URL into the image and fails in the browser, not in CI.
+    it('gates both deploy planes on a fail-closed plane check before prepare', async () => {
+      await seedCiTemplates();
+      const { generateGithubActions } = await import('../../cli/generators/github-actions.js');
+      await generateGithubActions('my-project', OUT_DIR, richOptions({ deployment: 'dokku' }));
+
+      for (const [wf, plane] of [['deploy.yml', 'staging'], ['deploy-production.yml', 'production']] as const) {
+        const content = vol.readFileSync(join(OUT_DIR, '.github/workflows/', wf), 'utf8') as string;
+        expect(content).toContain(`Verify the ${plane} plane is configured`);
+        expect(content).toContain('DOKKU_SSH_KNOWN_HOSTS');
+        // The check is worthless if it runs after the thing it guards.
+        expect(content.indexOf('plane is configured')).toBeLessThan(
+          content.indexOf('actions/prepare-web-build'),
+        );
+      }
+    });
+
+    it('asserts the pushed image carries the expected architecture', async () => {
+      await seedCiTemplates();
+      const { generateGithubActions } = await import('../../cli/generators/github-actions.js');
+      await generateGithubActions('my-project', OUT_DIR, richOptions({ deployment: 'dokku' }));
+
+      const action = vol.readFileSync(join(OUT_DIR, '.github/actions/build-web-image/action.yml'), 'utf8') as string;
+      expect(action).toContain('Verify the pushed architecture');
     });
 
     it('keeps the simple deploy.yml for non-dokku deployments', async () => {
