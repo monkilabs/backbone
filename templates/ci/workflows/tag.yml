@@ -65,6 +65,12 @@ jobs:
           RELEASE_SUMMARY: ${{ inputs.summary || '' }}
           TARGET_REF: ${{ inputs.ref || github.event.pull_request.merge_commit_sha || github.sha }}
         run: |
+          # no-pipefail: the bump detection below pipes `git log` into `grep -q`,
+          # which exits on its FIRST match and SIGPIPEs the writer. Under pipefail
+          # that 141 becomes the pipeline's status, so the enclosing `if` reads a
+          # found match as NOT found — a BREAKING CHANGE would silently cut a
+          # patch release. The pipelines here are individually guarded (`|| true`)
+          # or used as boolean tests, so -e alone is the correct shell for it.
           set -eu
 
           if ! git merge-base --is-ancestor HEAD refs/remotes/origin/main; then

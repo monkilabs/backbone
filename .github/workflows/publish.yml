@@ -32,6 +32,11 @@ jobs:
       - name: Determine version bump
         id: bump
         run: |
+          # no-pipefail: the checks below pipe into `grep -q`, which exits on its
+          # FIRST match and SIGPIPEs the writer. Under pipefail that 141 becomes
+          # the pipeline's status, so the enclosing `if` reads a found match as
+          # NOT found and a BREAKING CHANGE would publish as a patch. Measured
+          # with a large commit list, where echo blocks on the pipe buffer.
           # Find commits since last version tag
           LAST_TAG=$(git describe --tags --abbrev=0 2>/dev/null || echo "")
           if [ -z "$LAST_TAG" ]; then

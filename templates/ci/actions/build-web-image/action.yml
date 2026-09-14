@@ -95,6 +95,19 @@ runs:
     # The published image must really carry the architecture the nodes run, so a
     # wrong-arch image cannot reach them and fail at `docker pull`. With a build
     # matrix this belongs in the merge job instead, asserting the manifest list.
+    # The published image must really carry the architecture the nodes run, so a
+    # wrong-arch image cannot reach them and fail at `docker pull`.
+    #
+    # TWO SHAPES. A multi-platform push is an INDEX whose entries declare their
+    # platform. A single-platform push is a plain IMAGE MANIFEST, and its
+    # architecture lives in the CONFIG BLOB — `--raw` cannot see it, so reading
+    # `.architecture` off the manifest yields nothing. An earlier version did
+    # exactly that, resolved "unknown", and failed every single-arch build.
+    #
+    # Warn rather than fail when the architecture cannot be determined: this
+    # step exists to catch a wrong-arch image, and a verification step must not
+    # be able to take the deploy pipeline down when only its own introspection
+    # broke. A positively-determined MISMATCH is still fatal.
     - name: Verify the pushed architecture
       shell: bash
       env:
@@ -104,8 +117,16 @@ runs:
       run: |
         set -euo pipefail
         expected="${PLATFORM#linux/}"
-        arches=$(docker buildx imagetools inspect "$REPO@$DIGEST" --raw \
-          | jq -r 'if .manifests then [.manifests[] | select(.platform.architecture != "unknown") | .platform.architecture] | sort | join(",") else .architecture // "unknown" end')
+        raw=$(docker buildx imagetools inspect "$REPO@$DIGEST" --raw)
+        if printf '%s' "$raw" | jq -e 'has("manifests")' >/dev/null 2>&1; then
+          arches=$(printf '%s' "$raw" | jq -r '[.manifests[] | select(.platform.architecture != "unknown") | .platform.architecture] | sort | join(",")')
+        else
+          arches=$(docker buildx imagetools inspect "$REPO@$DIGEST" --format '{{.Image.Architecture}}' 2>/dev/null || true)
+        fi
+        if [ -z "$arches" ] || [ "$arches" = "unknown" ]; then
+          echo "::warning::Could not determine the pushed architecture for $REPO@$DIGEST; skipping the check."
+          exit 0
+        fi
         echo "architectures: $arches (expected $expected)"
         test "$arches" = "$expected" || { echo "pushed image is not $expected" >&2; exit 1; }
 

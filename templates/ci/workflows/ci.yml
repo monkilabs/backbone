@@ -53,6 +53,12 @@ jobs:
       - name: Lint affected projects
         run: npx nx affected --target=lint --base=origin/main --head=HEAD
 
+      # A `run:` block with no `shell:` key is `bash -e {0}`, NOT `bash -eo
+      # pipefail`, so a piped step cannot fail when the command does — nothing
+      # in lint, tests or the build can see that.
+      - name: Verify workflow shells
+        run: npm run verify:workflow-shells
+
       - name: Run tests with coverage
         # --parallel=1 prevents concurrent writes to coverage-baseline.json
         # when multiple projects are affected.
