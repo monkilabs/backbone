@@ -76,6 +76,19 @@ describe('templates/ci deploy seam', () => {
     }
   });
 
+  it('groups dependency sets that must move together', () => {
+    // A partial bump across any of these breaks the build in a way that reads
+    // like something else: two Playwright versions make it refuse to collect
+    // any test at all ("did not expect test.describe() to be called here").
+    const dependabot = read('ci/dependabot.yml');
+    for (const group of ['nx:', 'react-next:', 'convex:', 'playwright:']) {
+      expect(dependabot, `dependabot.yml lost the ${group} group`).toContain(group);
+    }
+    // @nx/playwright is versioned with Nx — it must stay in the nx group.
+    const pw = dependabot.slice(dependabot.indexOf('playwright:'));
+    expect(pw.slice(0, 200)).not.toContain('@nx/playwright');
+  });
+
   it('keeps the release-bump pipeline off pipefail, with a recorded reason', () => {
     // `grep -q` exits on first match and SIGPIPEs the writer; under pipefail
     // that 141 reads as "no match", so a BREAKING CHANGE would cut a patch.

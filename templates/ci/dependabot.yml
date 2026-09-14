@@ -74,6 +74,16 @@ updates:
         patterns:
           - convex
           - '@convex-dev/*'
+      # playwright and @playwright/test are version-locked to each other. Two
+      # different versions in one tree makes Playwright refuse to collect any
+      # test at all — "Playwright Test did not expect test.describe() to be
+      # called here" — so a partial bump turns the entire E2E job red while
+      # looking like a test regression. `@nx/playwright` is deliberately NOT
+      # here: it is versioned with Nx and belongs in that group.
+      playwright:
+        patterns:
+          - playwright
+          - '@playwright/test'
 
   # ── GitHub Actions ───────────────────────────────────────────────────────
   # The workflows are SHA-pinned with the version in a trailing comment.
