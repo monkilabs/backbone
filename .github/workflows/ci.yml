@@ -28,6 +28,12 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      # A `run:` block with no `shell:` key is `bash -e {0}`, NOT `bash -eo
+      # pipefail`, so a piped step cannot fail when the command does. Nothing in
+      # tsc or the test suite can see that.
+      - name: Verify workflow shells
+        run: npm run verify:workflow-shells
+
       - name: Type-check
         run: npx tsc --noEmit
 

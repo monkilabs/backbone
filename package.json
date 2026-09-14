@@ -15,7 +15,8 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "prepublishOnly": "npm run build",
-    "check:drift": "node scripts/check-template-drift.mjs"
+    "check:drift": "node scripts/check-template-drift.mjs",
+    "verify:workflow-shells": "node scripts/verify-workflow-shells.mjs"
   },
   "dependencies": {
     "@clack/prompts": "^0.9.0"

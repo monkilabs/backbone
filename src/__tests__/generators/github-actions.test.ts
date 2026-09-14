@@ -198,7 +198,8 @@ describe('generateGithubActions', () => {
       const { fileURLToPath } = await import('node:url');
       const ciRoot = realResolve(realDirname(fileURLToPath(import.meta.url)), '../../../templates/ci');
       vol.fromJSON({
-        [realJoin(ciRoot, 'workflows/ci.yml')]: 'name: CI\n# nx affected pipeline\n',
+        [realJoin(ciRoot, 'workflows/ci.yml')]:
+          'name: CI\n# nx affected pipeline\n  - run: npm run verify:workflow-shells\n',
         [realJoin(ciRoot, 'workflows/tag.yml')]: 'name: Create Release Tag\n',
         [realJoin(ciRoot, 'workflows/deploy.yml')]:
           'name: Deploy Staging\n  - name: Verify the staging plane is configured\n    env: DOKKU_SSH_KNOWN_HOSTS\n  - uses: ./.github/actions/prepare-web-build\n        # >>> convex-deploy\n        with:\n          convex-deploy-key: x\n          # <<< convex-deploy\n',
@@ -310,6 +311,17 @@ describe('generateGithubActions', () => {
           content.indexOf('actions/prepare-web-build'),
         );
       }
+    });
+
+    // A piped step with no `shell:` runs under `bash -e`, not `bash -eo
+    // pipefail`, so it cannot fail when the command does.
+    it('runs the workflow-shell guard in the generated CI', async () => {
+      await seedCiTemplates();
+      const { generateGithubActions } = await import('../../cli/generators/github-actions.js');
+      await generateGithubActions('my-project', OUT_DIR, richOptions());
+
+      const ci = vol.readFileSync(join(OUT_DIR, '.github/workflows/ci.yml'), 'utf8') as string;
+      expect(ci).toContain('npm run verify:workflow-shells');
     });
 
     it('asserts the pushed image carries the expected architecture', async () => {

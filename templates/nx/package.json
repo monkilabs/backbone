@@ -9,6 +9,7 @@
     "lint": "nx run-many --target=lint --all",
     "env:sync": "bash scripts/sync-env-local.sh",
     "verify:security-headers": "node scripts/verify-security-headers.mjs",
+    "verify:workflow-shells": "node scripts/verify-workflow-shells.mjs",
     "prepare": "git rev-parse --git-dir >/dev/null 2>&1 && git config core.hooksPath .githooks || true"
   },
   "dependencies": {
