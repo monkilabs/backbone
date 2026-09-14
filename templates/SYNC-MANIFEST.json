@@ -2,8 +2,8 @@
   "$comment": "Maps template files to their tinybear sources. scripts/check-template-drift.mjs reports upstream commits touching mapped sources since lastSyncedCommit; after porting (or consciously skipping) the changes, re-run with --update. Notes record deliberate divergences so reviewers don't re-sync them away.",
   "upstream": {
     "repo": "MonkiLabs/tinybear",
-    "lastSyncedCommit": "c47b608e670c8175242d2317759b84151f0c8915",
-    "lastSyncedDate": "2026-09-12"
+    "lastSyncedCommit": "afea96e8ba6d5901934c6ee5dc5a6e5a06218c38",
+    "lastSyncedDate": "2026-09-14"
   },
   "mappings": [
     {
@@ -89,12 +89,12 @@
     {
       "template": "templates/ci/workflows/ci.yml",
       "source": ".github/workflows/ci.yml",
-      "notes": "Langfuse/Unleash/Turnstile/Umami steps stripped; ubuntu-latest instead of ARM runners"
+      "notes": "Langfuse/Unleash/Turnstile/Umami steps stripped; ubuntu-latest instead of ARM runners; runs the workflow-shell guard, as upstream does"
     },
     {
       "template": "templates/ci/workflows/tag.yml",
       "source": ".github/workflows/tag.yml",
-      "notes": "generic ticket-id regex instead of MON-*"
+      "notes": "generic ticket-id regex instead of MON-*; carries the same `# no-pipefail:` opt-out as upstream (grep -q SIGPIPEs its writer, so pipefail would make a BREAKING CHANGE cut a patch release)"
     },
     {
       "template": "templates/ci/workflows/deploy.yml",
@@ -109,7 +109,7 @@
     {
       "template": "templates/ci/workflows/mobile-build.yml",
       "source": ".github/workflows/mobile-build.yml",
-      "notes": "trimmed to web bundle + unsigned Android debug; signing left per-project"
+      "notes": "trimmed to web bundle + unsigned Android debug; signing left per-project — so upstream's `shell: bash` fixes to the keystore/Xcode/profile steps, and its android-actions/setup-android pin, have no counterpart here"
     },
     {
       "template": "templates/ci/actions/setup-ci/action.yml",
@@ -124,12 +124,12 @@
     {
       "template": "templates/ci/actions/build-web-image/action.yml",
       "source": ".github/actions/build-web-image/action.yml",
-      "notes": "single-arch: no per-arch digest artifact (nothing to merge), so cosign signing moved in here from tinybear's merge job; app-specific NEXT_PUBLIC args and the generated-input download (Langfuse/Unleash) dropped"
+      "notes": "single-arch: no per-arch digest artifact (nothing to merge), so cosign signing moved in here from tinybear's merge job. The architecture assertion handles BOTH manifest shapes and warns rather than failing when it cannot determine one — a single-arch push is a plain image manifest whose architecture lives in the config blob, which broke every build when it was first written against the index shape. App-specific NEXT_PUBLIC args and the generated-input download (Langfuse/Unleash) dropped, so the unleash-bootstrap gate upstream has no counterpart here."
     },
     {
       "template": "templates/ci/actions/prepare-web-build/action.yml",
       "source": ".github/actions/prepare-web-build/action.yml",
-      "notes": "Langfuse prompt-fallback + Unleash bootstrap sync stripped, which leaves install + the convex deploy retry loop; no artifact upload (nothing generated to hand to the build). Convex behind strip markers."
+      "notes": "Langfuse prompt-fallback + Unleash bootstrap sync stripped, which leaves install + the convex deploy retry loop; no artifact upload (nothing generated to hand to the build). Upstream's MON-515 best-effort Unleash handling and its two-artifact split therefore have nothing to port. Convex behind strip markers."
     },
     {
       "template": "templates/ci/dependabot.yml",
