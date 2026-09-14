@@ -59,7 +59,9 @@ jobs:
         env:
           DEPLOY_REF: ${{ steps.checkout-ref.outputs.value }}
         run: |
-          set -eu
+          # pipefail matters below: `printf | sed` would otherwise report sed's
+          # status, so a failed printf would pass silently.
+          set -euo pipefail
           git fetch --force --depth=100 origin main:refs/remotes/origin/main
           if ! git merge-base --is-ancestor HEAD refs/remotes/origin/main; then
             echo "Ref '$DEPLOY_REF' is not on main history; refusing production deploy" >&2
