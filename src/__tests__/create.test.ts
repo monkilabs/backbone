@@ -86,8 +86,8 @@ vi.mock('../cli/generators/docs.js', () => ({
 vi.mock('../cli/generators/cloudflare.js', () => ({
   generateCloudflare: vi.fn().mockResolvedValue(undefined),
 }));
-vi.mock('../cli/generators/coolify.js', () => ({
-  generateCoolify: vi.fn().mockResolvedValue(undefined),
+vi.mock('../cli/generators/dokku.js', () => ({
+  generateDokku: vi.fn().mockResolvedValue(undefined),
 }));
 vi.mock('../cli/generators/drizzle.js', () => ({
   generateDrizzle: vi.fn().mockResolvedValue(undefined),
@@ -141,7 +141,7 @@ import { generateNetlify } from '../cli/generators/netlify.js';
 import { generateGithubActions } from '../cli/generators/github-actions.js';
 import { generateReadme } from '../cli/generators/readme.js';
 import { generateCloudflare } from '../cli/generators/cloudflare.js';
-import { generateCoolify } from '../cli/generators/coolify.js';
+import { generateDokku } from '../cli/generators/dokku.js';
 import { generateDrizzle } from '../cli/generators/drizzle.js';
 import { generateExpo } from '../cli/generators/expo.js';
 import { generateSentry } from '../cli/generators/sentry.js';
@@ -429,7 +429,7 @@ describe('create()', () => {
 
   describe('monkilabs preset', () => {
     it('generates the shared-library architecture', async () => {
-      const opts = makeOptions({ preset: 'monkilabs', deployment: 'coolify', payments: 'stripe' });
+      const opts = makeOptions({ preset: 'monkilabs', deployment: 'dokku', payments: 'stripe' });
       await create(opts);
       expect(generateSharedLibs).toHaveBeenCalledWith('test-app', expect.any(String), opts);
     });
@@ -715,10 +715,10 @@ describe('create()', () => {
     });
   });
 
-  describe('deployment: coolify', () => {
-    it('calls generateCoolify for deployment: coolify', async () => {
-      await create(makeOptions({ deployment: 'coolify' }));
-      expect(generateCoolify).toHaveBeenCalledOnce();
+  describe('deployment: dokku', () => {
+    it('calls generateDokku for deployment: dokku', async () => {
+      await create(makeOptions({ deployment: 'dokku' }));
+      expect(generateDokku).toHaveBeenCalledOnce();
     });
   });
 

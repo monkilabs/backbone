@@ -48,7 +48,7 @@ function makeOptions(overrides: Partial<CliOptions> = {}): CliOptions {
     backend: 'convex',
     cms: 'none',
     testing: 'playwright',
-    deployment: 'coolify',
+    deployment: 'dokku',
     mobile: 'ionic',
     packages: { uiLib: true, emailLib: true, llmLib: true },
     payments: 'stripe',

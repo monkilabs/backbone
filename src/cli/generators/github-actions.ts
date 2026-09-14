@@ -11,6 +11,19 @@ const CI_TEMPLATE_DIR = join(
 );
 
 /**
+ * Action refs for the generated (non-template) workflow, SHA-pinned with the
+ * version in a trailing comment — the same refs the CI templates use, and the
+ * form Dependabot updates. Keep these in step with templates/ci/**.
+ */
+const PINNED = {
+  checkout: 'actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7',
+  setupNode: 'actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7',
+} as const;
+
+/** Node major used across the generated workflows — matches templates/ci/**. */
+const NODE_VERSION = 24;
+
+/**
  * True for the stack the rich CI pipeline is written against: Nx `affected`
  * fan-out, the per-app Playwright projects, and the Jest coverage-ratchet
  * targets all exist only on the Nx + Next.js + Playwright path.
@@ -66,12 +79,18 @@ function buildSimpleWorkflow(projectName: string, options: CliOptions): string {
     '',
     '    steps:',
     '      - name: Checkout',
-    '        uses: actions/checkout@v4',
+    `        uses: ${PINNED.checkout}`,
+    // A `git push` deploy needs real history: the default fetch-depth of 1 is a
+    // shallow clone, and Dokku's receiving end rejects it ("shallow update not
+    // allowed"). Only the dokku path pushes, so only it pays for the deep clone.
+    ...(options.deployment === 'dokku'
+      ? ['        with:', '          fetch-depth: 0']
+      : []),
     '',
     '      - name: Setup Node.js',
-    '        uses: actions/setup-node@v4',
+    `        uses: ${PINNED.setupNode}`,
     '        with:',
-    '          node-version: 22',
+    `          node-version: ${NODE_VERSION}`,
     "          cache: 'npm'",
     '',
     '      - name: Install dependencies',
@@ -118,15 +137,37 @@ function buildSimpleWorkflow(projectName: string, options: CliOptions): string {
       '        run: npx netlify deploy --prod --auth ${{ secrets.NETLIFY_AUTH_TOKEN }} --site ${{ secrets.NETLIFY_SITE_ID }}',
       '',
     );
-  } else if (options.deployment === 'coolify') {
+  } else if (options.deployment === 'dokku') {
+    // Outside the rich path there is no Dockerfile pipeline to hang a signed,
+    // digest-pinned deploy off, so this falls back to Dokku's own git push
+    // deploy. The full seam (build → cosign → deploy by digest) is emitted for
+    // Nx + Next.js + Playwright projects instead.
     lines.push(
       '',
-      '      - name: Trigger Coolify deployment',
-      "        if: ${{ secrets.COOLIFY_WEBHOOK_URL != '' }}",
+      '      - name: Deploy to Dokku',
+      "        if: ${{ secrets.DOKKU_DEPLOY_SSH_KEY != '' }}",
+      // Through the environment, never inlined into the script body: an
+      // expression pasted into the shell is re-parsed by bash, so a value
+      // containing a quote or backtick changes what runs.
+      '        env:',
+      '          DEPLOY_KEY: ${{ secrets.DOKKU_DEPLOY_SSH_KEY }}',
+      '          KNOWN_HOSTS: ${{ vars.DOKKU_SSH_KNOWN_HOSTS }}',
+      '          DOKKU_HOST: ${{ vars.DOKKU_HOST }}',
+      '          DOKKU_APP: ${{ vars.DOKKU_APP }}',
       '        run: |',
-      '          curl --silent --fail --show-error \\',
-      '            -X GET \\',
-      '            "${{ secrets.COOLIFY_WEBHOOK_URL }}"',
+      '          set -euo pipefail',
+      '          umask 077',
+      '          mkdir -p ~/.ssh',
+      "          printf '%s\\n' \"$DEPLOY_KEY\" > ~/.ssh/id_dokku",
+      "          printf '%s\\n' \"$KNOWN_HOSTS\" > ~/.ssh/known_hosts",
+      '          chmod 600 ~/.ssh/id_dokku ~/.ssh/known_hosts',
+      // Refuse rather than fall back to StrictHostKeyChecking=no: an
+      // unauthenticated deploy channel to production is MITM-able, and a
+      // swapped host key would be invisible.
+      '          test -s ~/.ssh/known_hosts || { echo "known_hosts is empty — refusing an unverified deploy channel" >&2; exit 1; }',
+      '          git remote add dokku "dokku@${DOKKU_HOST}:${DOKKU_APP}"',
+      '          GIT_SSH_COMMAND="ssh -i ~/.ssh/id_dokku -o UserKnownHostsFile=~/.ssh/known_hosts -o StrictHostKeyChecking=yes" \\',
+      '            git push dokku HEAD:refs/heads/main --force',
       '',
     );
   }
@@ -150,10 +191,11 @@ async function copyTemplate(
 /**
  * Rich path (Nx + Next.js + Playwright): the full pipeline —
  * `ci.yml` (nx affected lint/test-coverage/build + e2e with browser caching
- * and baseline auto-commit), `tag.yml` (semver + draft release), renovate
- * config, and — with Coolify — the staging/production deploy split built on
- * the `deploy-app` composite action (ghcr + buildx + Coolify API trigger).
- * `mobile-build.yml` is added when Ionic is selected.
+ * and baseline auto-commit), `tag.yml` (semver + draft release), Dependabot
+ * config, and — with Dokku — the staging/production deploy split built on the
+ * `prepare-web-build` → `build-web-image` → `deploy-dokku` composite actions
+ * (convex deploy, then a native image pushed by digest, cosign-signed, and
+ * deployed by that digest). `mobile-build.yml` is added when Ionic is selected.
  *
  * Every other combination keeps the original single `deploy.yml`.
  */
@@ -179,7 +221,10 @@ export async function generateGithubActions(
 
   await copyTemplate(join(CI_TEMPLATE_DIR, 'workflows', 'ci.yml'), join(workflowsDir, 'ci.yml'));
   await copyTemplate(join(CI_TEMPLATE_DIR, 'workflows', 'tag.yml'), join(workflowsDir, 'tag.yml'));
-  await copyTemplate(join(CI_TEMPLATE_DIR, 'renovate.json'), join(outDir, 'renovate.json'));
+  await copyTemplate(
+    join(CI_TEMPLATE_DIR, 'dependabot.yml'),
+    join(outDir, '.github', 'dependabot.yml'),
+  );
 
   const setupCiDir = join(outDir, '.github', 'actions', 'setup-ci');
   await mkdir(setupCiDir, { recursive: true });
@@ -196,18 +241,36 @@ export async function generateGithubActions(
     );
   }
 
-  if (options.deployment === 'coolify') {
-    await copyTemplate(join(CI_TEMPLATE_DIR, 'workflows', 'deploy.yml'), join(workflowsDir, 'deploy.yml'));
+  if (options.deployment === 'dokku') {
+    // On a non-Convex backend the `prepare` job has nothing to deploy, so the
+    // Convex inputs come out of the workflows as well as out of the action —
+    // otherwise they'd be passed to an action that no longer declares them.
+    const stripConvexDeploy = stripConvex
+      ? (content: string) => stripMarkedBlock(content, 'convex-deploy')
+      : undefined;
+
+    await copyTemplate(
+      join(CI_TEMPLATE_DIR, 'workflows', 'deploy.yml'),
+      join(workflowsDir, 'deploy.yml'),
+      stripConvexDeploy,
+    );
     await copyTemplate(
       join(CI_TEMPLATE_DIR, 'workflows', 'deploy-production.yml'),
       join(workflowsDir, 'deploy-production.yml'),
+      stripConvexDeploy,
     );
-    const deployAppDir = join(outDir, '.github', 'actions', 'deploy-app');
-    await mkdir(deployAppDir, { recursive: true });
-    await copyTemplate(
-      join(CI_TEMPLATE_DIR, 'actions', 'deploy-app', 'action.yml'),
-      join(deployAppDir, 'action.yml'),
-    );
+    // The release seam, in pipeline order. `deploy-dokku` is deliberately
+    // byte-identical across every MonkiLabs repo that carries it — don't
+    // customise it here; it is driven entirely by its inputs.
+    for (const action of ['prepare-web-build', 'build-web-image', 'deploy-dokku']) {
+      const actionDir = join(outDir, '.github', 'actions', action);
+      await mkdir(actionDir, { recursive: true });
+      await copyTemplate(
+        join(CI_TEMPLATE_DIR, 'actions', action, 'action.yml'),
+        join(actionDir, 'action.yml'),
+        action === 'prepare-web-build' ? stripConvexDeploy : undefined,
+      );
+    }
   } else {
     // Vercel/Netlify/Cloudflare/none keep the simple deploy workflow alongside
     // the rich CI pipeline.

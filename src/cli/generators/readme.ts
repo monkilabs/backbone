@@ -224,9 +224,16 @@ function buildReadme(projectName: string, options: CliOptions): string {
     );
   }
 
-  if (deployment === 'coolify') {
+  if (deployment === 'dokku') {
     lines.push(
-      '| `COOLIFY_WEBHOOK_URL` | Coolify deployment trigger URL |',
+      '| `DOKKU_DEPLOY_SSH_KEY` | Deploy-only private key accepted for the `dokku` user |',
+      '| `GHCR_READ_TOKEN` | PAT with `read:packages` — reads the cosign signature |',
+      '| `DOKKU_ACCESS_CLIENT_SECRET` | Cloudflare Access service-token secret (tunnelled SSH) |',
+    );
+    lines.push(
+      '',
+      'Repository **variables** (not secrets): `DOKKU_APP`, `DOKKU_HOST`,',
+      '`DOKKU_SSH_KNOWN_HOSTS`, `DOKKU_ACCESS_CLIENT_ID`.',
     );
   }
 
@@ -361,7 +368,7 @@ function buildRichReadme(projectName: string, options: CliOptions): string {
     '| Email | Resend (auth OTP + transactional templates) |',
     ...(packages.llmLib ? ['| LLM | OpenAI (+ optional Langfuse tracing) via packages/llm |'] : []),
     ...(payments === 'stripe' ? ['| Payments | Stripe (checkout + webhooks) |'] : []),
-    ...(deployment === 'coolify' ? ['| Deployment | Docker → GHCR → Coolify (staging on main, production on published release) |'] : []),
+    ...(deployment === 'dokku' ? ['| Deployment | Docker → GHCR (signed) → Dokku by digest (staging on main, production on published release) |'] : []),
     '| Unit tests | Jest (per-project, coverage ratchet) |',
     '| E2E | Playwright (apps/web-e2e' + (hasMobile ? ', apps/mobile-e2e' : '') + ') |',
     '| Monorepo | Nx (apps/, packages/) |',
@@ -390,7 +397,6 @@ function buildRichReadme(projectName: string, options: CliOptions): string {
     ...(packages.llmLib ? ['  llm/          @llm               LLM provider utilities'] : []),
     'convex/         Backend functions, schema, auth (scope:shared, type:backend)',
     'docs/           HLD, LLD, env guide' + (isPreset ? ', architecture/ (ADRs)' : ''),
-    ...(deployment === 'coolify' ? ['infra/coolify/  Self-hosted Convex compose snapshots'] : []),
     '```',
   ];
 
@@ -476,11 +482,14 @@ function buildRichReadme(projectName: string, options: CliOptions): string {
     '',
     '- `ci.yml` — PRs run `nx affected` lint → test-coverage → build, plus Playwright e2e;',
     '  the coverage baseline auto-ratchets.',
-    ...(deployment === 'coolify'
+    ...(deployment === 'dokku'
       ? [
-          '- `deploy.yml` — pushes to `main` deploy **staging** (Docker → GHCR → Coolify + `convex deploy`).',
+          '- `deploy.yml` — pushes to `main` deploy **staging**: `convex deploy`, then a',
+          '  native image pushed to GHCR **by digest**, signed with keyless cosign, and',
+          '  shipped to Dokku by that digest (never a tag — a tag is mutable).',
           '- `tag.yml` — merged PRs get a semver tag + **draft** GitHub release.',
-          '- `deploy-production.yml` — **publishing** a release deploys production.',
+          '- `deploy-production.yml` — **publishing** a release deploys production, after',
+          '  verifying the ref is on `main` history.',
         ]
       : ['- `deploy.yml` — deploys on pushes to `main`.']),
     ...(hasMobile ? ['- `mobile-build.yml` — mobile web bundle + unsigned Android debug APK.'] : []),

@@ -1,0 +1,122 @@
+# Dependency updates. Renovate is deliberately NOT used: the MonkiLabs org
+# uninstalled the Renovate GitHub App in 2026-09, so this file is the whole of
+# dependency updates.
+#
+# ⚠️ WHY MAJORS ARE IGNORED
+#   .github/workflows/tag.yml derives the release bump from the conventional
+#   commit prefix: `!` or BREAKING CHANGE → major, `feat` → minor, else patch.
+#   Dependabot has exactly ONE prefix per ecosystem and cannot vary it per
+#   update type, so left unhandled a breaking dependency upgrade would merge as
+#   `fix(deps):` and tag.yml would cut a PATCH release for it — a breaking
+#   change published as a patch, which is worse than not automating it at all.
+#
+#   So majors are ignored outright, and doing one becomes a deliberate human
+#   act: bump it by hand and write the `feat(deps)!:` commit yourself, which is
+#   what makes tag.yml cut the major. Minors and patches — where the security
+#   fixes are — keep flowing automatically as patch releases.
+#
+# NOTE ON SCOPE: this file only governs VERSION updates. Dependabot's CVE half —
+# alerts and security PRs — is a repository setting, not config, and is OFF by
+# default. Turn it on in Settings → Code security.
+version: 2
+
+updates:
+  # ── npm ──────────────────────────────────────────────────────────────────
+  # One root package.json and one package-lock.json: Nx monorepo, no npm
+  # workspaces, so `/` is the whole of it.
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+      time: '06:00'
+      timezone: Europe/Prague
+    open-pull-requests-limit: 5
+    versioning-strategy: increase
+    commit-message:
+      # `fix(...)` and `chore(...)` both fall through tag.yml's regexes to a
+      # PATCH release. Never use `feat(` here: it would make every routine
+      # dependency bump cut a MINOR release.
+      prefix: fix(deps)
+      prefix-development: chore(deps-dev)
+    labels:
+      - dependencies
+    ignore:
+      # See the header. This is the load-bearing rule.
+      - dependency-name: '*'
+        update-types:
+          - version-update:semver-major
+    groups:
+      # Security fixes arrive as their own PRs (Dependabot security updates, a
+      # repository setting) and are grouped here so they land as a handful of
+      # batched PRs rather than one per advisory.
+      #
+      # ⚠️ CAVEAT: the blanket major ignore above applies to security updates
+      # too. If an advisory is only fixed in a new major, no PR will appear for
+      # it — the alert just sits open, and needs doing by hand.
+      security:
+        applies-to: security-updates
+        patterns:
+          - '*'
+      # Grouped because a partial upgrade across these sets is what breaks.
+      nx:
+        patterns:
+          - nx
+          - '@nx/*'
+      react-next:
+        patterns:
+          - next
+          - react
+          - react-dom
+          - '@types/react'
+          - '@types/react-dom'
+      convex:
+        patterns:
+          - convex
+          - '@convex-dev/*'
+
+  # ── GitHub Actions ───────────────────────────────────────────────────────
+  # The workflows are SHA-pinned with the version in a trailing comment.
+  # Dependabot understands that form and updates both together.
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+      time: '06:00'
+      timezone: Europe/Prague
+    open-pull-requests-limit: 3
+    commit-message:
+      prefix: fix(ci)
+    labels:
+      - dependencies
+      - ci
+    groups:
+      security:
+        applies-to: security-updates
+        patterns:
+          - '*'
+      actions:
+        patterns:
+          - '*'
+
+  # ── Docker ───────────────────────────────────────────────────────────────
+  # The runtime base image for apps/web. Majors are ignored for the same reason
+  # as npm, and more so: a Node major is a runtime change to verify by hand, not
+  # something to take from a bot.
+  - package-ecosystem: docker
+    directory: /apps/web
+    schedule:
+      interval: weekly
+      day: monday
+      time: '06:00'
+      timezone: Europe/Prague
+    open-pull-requests-limit: 2
+    commit-message:
+      prefix: fix(docker)
+    labels:
+      - dependencies
+    ignore:
+      - dependency-name: '*'
+        update-types:
+          - version-update:semver-major

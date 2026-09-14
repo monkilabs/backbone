@@ -31,20 +31,20 @@ function makeOptions(overrides: Partial<CliOptions> = {}): CliOptions {
   };
 }
 
-describe('generateCoolify', () => {
+describe('generateDokku', () => {
   beforeEach(() => {
     vol.reset();
     vol.mkdirSync(OUT_DIR, { recursive: true });
   });
 
   it('resolves without throwing', async () => {
-    const { generateCoolify } = await import('../../cli/generators/coolify.js');
-    await expect(generateCoolify('my-project', OUT_DIR, makeOptions())).resolves.toBeUndefined();
+    const { generateDokku } = await import('../../cli/generators/dokku.js');
+    await expect(generateDokku('my-project', OUT_DIR, makeOptions())).resolves.toBeUndefined();
   });
 
   it('creates Dockerfile', async () => {
-    const { generateCoolify } = await import('../../cli/generators/coolify.js');
-    await generateCoolify('my-project', OUT_DIR, makeOptions());
+    const { generateDokku } = await import('../../cli/generators/dokku.js');
+    await generateDokku('my-project', OUT_DIR, makeOptions());
 
     expect(vol.existsSync(join(OUT_DIR, 'Dockerfile'))).toBe(true);
   });
@@ -55,11 +55,11 @@ describe('generateCoolify', () => {
     const templatesRoot = realResolve(realDirname(fileURLToPath(import.meta.url)), '../../../templates');
     vol.fromJSON({
       [realJoin(templatesRoot, 'ci/Dockerfile')]:
-        'FROM --platform=$BUILDPLATFORM node:22-alpine AS deps\nRUN npx nx run web:build\nUSER nextjs\n',
+        'FROM --platform=$BUILDPLATFORM node:24-alpine AS deps\nRUN npx nx run web:build\nUSER nextjs\n',
     });
 
-    const { generateCoolify } = await import('../../cli/generators/coolify.js');
-    await generateCoolify('my-project', OUT_DIR, makeOptions({ monorepo: 'nx' }));
+    const { generateDokku } = await import('../../cli/generators/dokku.js');
+    await generateDokku('my-project', OUT_DIR, makeOptions({ monorepo: 'nx' }));
 
     expect(vol.existsSync(join(OUT_DIR, 'Dockerfile'))).toBe(false);
     const content = vol.readFileSync(join(OUT_DIR, 'apps/web/Dockerfile'), 'utf8') as string;
@@ -68,16 +68,16 @@ describe('generateCoolify', () => {
   });
 
   it('uses turbo build command for turborepo', async () => {
-    const { generateCoolify } = await import('../../cli/generators/coolify.js');
-    await generateCoolify('my-project', OUT_DIR, makeOptions({ monorepo: 'turborepo' }));
+    const { generateDokku } = await import('../../cli/generators/dokku.js');
+    await generateDokku('my-project', OUT_DIR, makeOptions({ monorepo: 'turborepo' }));
 
     const content = vol.readFileSync(join(OUT_DIR, 'Dockerfile'), 'utf8') as string;
     expect(content).toContain('npx turbo build --filter=web');
   });
 
   it('uses Next.js standalone paths for nextjs framework', async () => {
-    const { generateCoolify } = await import('../../cli/generators/coolify.js');
-    await generateCoolify('my-project', OUT_DIR, makeOptions({ framework: 'nextjs' }));
+    const { generateDokku } = await import('../../cli/generators/dokku.js');
+    await generateDokku('my-project', OUT_DIR, makeOptions({ framework: 'nextjs' }));
 
     const content = vol.readFileSync(join(OUT_DIR, 'Dockerfile'), 'utf8') as string;
     expect(content).toContain('.next/standalone');
@@ -85,8 +85,8 @@ describe('generateCoolify', () => {
   });
 
   it('uses static serve for astro framework', async () => {
-    const { generateCoolify } = await import('../../cli/generators/coolify.js');
-    await generateCoolify('my-project', OUT_DIR, makeOptions({ framework: 'astro' }));
+    const { generateDokku } = await import('../../cli/generators/dokku.js');
+    await generateDokku('my-project', OUT_DIR, makeOptions({ framework: 'astro' }));
 
     const content = vol.readFileSync(join(OUT_DIR, 'Dockerfile'), 'utf8') as string;
     expect(content).toContain('apps/web/dist');
@@ -94,8 +94,8 @@ describe('generateCoolify', () => {
   });
 
   it('has consistent standalone paths in Next.js Dockerfile', async () => {
-    const { generateCoolify } = await import('../../cli/generators/coolify.js');
-    await generateCoolify('my-project', OUT_DIR, makeOptions({ framework: 'nextjs' }));
+    const { generateDokku } = await import('../../cli/generators/dokku.js');
+    await generateDokku('my-project', OUT_DIR, makeOptions({ framework: 'nextjs' }));
 
     const content = vol.readFileSync(join(OUT_DIR, 'Dockerfile'), 'utf8') as string;
     // Standalone output is copied to /app (WORKDIR), preserving monorepo structure

@@ -29,7 +29,7 @@ const ENUM_FLAGS = {
   backend: ['convex', 'supabase', 'prisma', 'drizzle'],
   cms: ['sanity', 'contentful', 'strapi', 'none'],
   testing: ['playwright', 'cypress'],
-  deployment: ['vercel', 'netlify', 'cloudflare', 'coolify', 'none'],
+  deployment: ['vercel', 'netlify', 'cloudflare', 'dokku', 'none'],
   mobile: ['ionic', 'expo', 'none'],
   payments: ['stripe', 'none'],
   observability: ['sentry', 'none'],
@@ -57,7 +57,7 @@ requirements; run \`backbone check --help\` for details.
 
 Options:
   --preset monkilabs           The MonkiLabs golden path (Nx + Next.js + Convex
-                               + Playwright + Coolify + Ionic + Stripe, Jest).
+                               + Playwright + Dokku + Ionic + Stripe, Jest).
                                Non-interactive; combine flags to override, e.g.
                                --preset monkilabs --mobile none
   --monorepo nx|turborepo
@@ -65,7 +65,7 @@ Options:
   --backend convex|supabase|prisma|drizzle
   --cms sanity|contentful|strapi|none
   --testing playwright|cypress
-  --deployment vercel|netlify|cloudflare|coolify|none
+  --deployment vercel|netlify|cloudflare|dokku|none
   --mobile ionic|expo|none
   --packages <list>            Comma-separated: ui,email,llm — or none
                                (ui is required with --framework nextjs)
