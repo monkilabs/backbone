@@ -2,7 +2,7 @@
   "$comment": "Maps template files to their tinybear sources. scripts/check-template-drift.mjs reports upstream commits touching mapped sources since lastSyncedCommit; after porting (or consciously skipping) the changes, re-run with --update. Notes record deliberate divergences so reviewers don't re-sync them away.",
   "upstream": {
     "repo": "MonkiLabs/tinybear",
-    "lastSyncedCommit": "afea96e8ba6d5901934c6ee5dc5a6e5a06218c38",
+    "lastSyncedCommit": "728956ea4e7c39701b31d8a0c30ca0abfe7375b8",
     "lastSyncedDate": "2026-09-14"
   },
   "mappings": [
@@ -114,7 +114,7 @@
     {
       "template": "templates/ci/actions/setup-ci/action.yml",
       "source": ".github/actions/setup-ci/action.yml",
-      "notes": "Langfuse prompt-fallback steps stripped; convex-verify behind strip markers"
+      "notes": "Langfuse prompt-fallback steps stripped; convex-verify behind strip markers. Upstream's comment fixes about where the Unleash sync lives have no counterpart here for the same reason — there is no Unleash block in this template."
     },
     {
       "template": "templates/ci/actions/deploy-dokku/action.yml",
@@ -134,7 +134,7 @@
     {
       "template": "templates/ci/dependabot.yml",
       "source": ".github/dependabot.yml",
-      "notes": "replaces the deleted renovate.json (Renovate app uninstalled org-wide 2026-09); tinybear's repo-specific ignores (react-router/Ionic, typescript/Nx) dropped — the blanket major ignore covers them"
+      "notes": "replaces the deleted renovate.json (Renovate app uninstalled org-wide 2026-09); tinybear's repo-specific ignores (react-router/Ionic, typescript/Nx) dropped — the blanket major ignore covers them. Group set is in parity: security, nx, react-next, convex, playwright (the last added after a split playwright bump broke every E2E spec at collection)."
     },
     {
       "template": "templates/ci/Dockerfile",
