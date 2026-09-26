@@ -33,6 +33,22 @@ runs:
         git fetch --no-tags --depth=1 origin \
           ${{ inputs.base-ref }}:refs/remotes/origin/${{ inputs.base-ref }}
 
+    # PIN THE NX CACHE INTO THE CHECKOUT, before it needs pinning.
+    #
+    # On Nx 22 the cache already resolves to `.nx/cache`, so this changes nothing
+    # today. It matters at the next major: Nx 23's `resolveSharedDataLocation`
+    # moves both the cache and its index under `~/.nx/<workspace-hash>/` unless
+    # this is set, and `actions/cache` reports a path that does not exist only as
+    # a WARNING. Every save is then skipped and every run rebuilds from scratch,
+    # all of it green.
+    #
+    # Set here rather than in nx.json so local development keeps Nx's shared
+    # location across worktrees; CI is the only place that needs the cache
+    # inside the checkout, because the checkout is what actions/cache carries.
+    - name: Pin the Nx cache into the checkout
+      shell: bash
+      run: echo "NX_CACHE_DIRECTORY=$GITHUB_WORKSPACE/.nx/cache" >> "$GITHUB_ENV"
+
     - name: Setup Node.js
       uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7
       with:
@@ -54,15 +70,146 @@ runs:
       shell: bash
       run: npm ci
 
+    # BOTH PATHS. `.nx/cache` holds the artifacts and `.nx/workspace-data` holds
+    # the SQLite index of what they are; Nx resolves the two together on purpose.
+    # Restore the artifacts alone and every warm run logs
+    #
+    #   NX  Unrecognized Cache Artifacts
+    #   Nx found unrecognized artifacts in the cache directory and will not be
+    #   able to use them.
+    #
+    # and rebuilds anyway -- the restore succeeds, the hit rate is 0%, and
+    # nothing goes red.
+    #
+    # Every step that saves the Nx cache lists these two paths, in this order.
+    # actions/cache versions an entry by its path list, so a save with any other
+    # list writes an entry this restore never matches.
     - name: Restore Nx cache
       id: nx-cache-restore
       uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
       with:
-        path: .nx/cache
+        path: |
+          .nx/cache
+          .nx/workspace-data
         key: ${{ inputs.nx-cache-key-prefix }}-${{ runner.os }}-${{ inputs.pr-or-ref }}-${{ inputs.run-id }}
         restore-keys: |
           ${{ inputs.nx-cache-key-prefix }}-${{ runner.os }}-${{ inputs.pr-or-ref }}-
           ${{ inputs.nx-cache-key-prefix }}-${{ runner.os }}-
+
+    # ASK NX WHERE IT PUT THE CACHE, and fail if it disagrees with what CI
+    # caches. Checking that `.nx/cache` merely exists would be a proxy, and a
+    # false alarm on a PR with no cacheable work; this reads Nx's own resolved
+    # `cacheDir`, which is the exact invariant the cache steps depend on -- and
+    # the one an Nx major can move without any step failing.
+    - name: Verify Nx agrees where its cache lives
+      shell: bash
+      run: |
+        set -euo pipefail
+        resolved=$(node -e "console.log(require('nx/src/utils/cache-directory').cacheDir)")
+        expected="$GITHUB_WORKSPACE/.nx/cache"
+        if [ "$resolved" != "$expected" ]; then
+          echo "::error::Nx resolved its cache to '$resolved', but CI caches '$expected'." \
+               "Nothing would be saved and every run would rebuild from scratch." >&2
+          exit 1
+        fi
+        echo "Nx cache dir: $resolved"
+        echo "machine-id:   $(cat /etc/machine-id 2>/dev/null || echo '<none>')"
+        echo "restored index:"
+        ls -la .nx/workspace-data/ 2>/dev/null || echo "  <absent - first run on this key>"
+
+    # CARRY THE INDEX BETWEEN RUNS, NEVER THE PROJECT GRAPH.
+    #
+    # `.nx/workspace-data` also holds Nx's project-graph caches, and
+    # `file-map.json` can outlive the checkout it describes. It records each
+    # file's import edges and reuses them while the file's content is unchanged.
+    # Nx rebuilds the whole map when a cached project disappears, or Nx, a
+    # plugin, a cached path mapping or the lockfile changes -- not when a project
+    # appears. So a push in which a library is briefly not a project caches every
+    # importer without an edge to it, and each later run of the PR restores that
+    # map: `nx affected` for a change to that library then selects the library
+    # alone. None of its dependants is linted, tested or built, no e2e project
+    # runs, and every step is green.
+    #
+    # Everything but the index goes. An allow-list, so a graph cache a later Nx
+    # adds goes too; the index's own name is not stable either (Nx 22 writes
+    # `<machine-id>-v2.db`, Nx 23 `-v3.db`). Nx rebuilds the graph from this
+    # checkout on its first command, which costs well under a second; the index
+    # is what makes the restored artifacts usable, and keeping it keeps the hits.
+    - name: Discard the restored project graph
+      shell: bash
+      run: |
+        set -euo pipefail
+        data="$GITHUB_WORKSPACE/.nx/workspace-data"
+        if [ ! -d "$data" ]; then
+          echo "Nothing restored under .nx/workspace-data."
+          exit 0
+        fi
+        echo "Discarded (Nx rebuilds these from this checkout):"
+        find "$data" -mindepth 1 -maxdepth 1 \
+          ! -name '*.db' ! -name '*.db-wal' ! -name '*.db-shm' \
+          -print -exec rm -rf {} +
+        echo "Kept (the task-cache index):"
+        ls -la "$data"
+
+    # ADOPT THE RESTORED INDEX UNDER THIS RUNNER'S NAME.
+    #
+    # Nx names the index for the machine it runs on (`<machine-id>-v2.db` on
+    # Nx 22) and opens only its own, and a hosted runner's machine id is not
+    # stable across jobs: ubuntu-24.04-arm rotates between two. So about half of
+    # all warm runs there restored an index the runner never opened. Nx started
+    # an empty one, printed "Unrecognized Cache Artifacts" and missed every task
+    # while its outputs sat in .nx/cache.
+    #
+    # The name comes from Nx itself, as the file it creates in an empty
+    # directory, so neither the id source nor the `-vN` schema suffix is guessed,
+    # and only an index of the same schema is adopted: after an Nx major renames
+    # the index (Nx 23 writes `-v3.db`), a restored `-v2` one is dropped, never
+    # renamed. The newest one wins, because an entry saved before this step ran
+    # can hold one index per runner. This trusts nothing new: the index arrives
+    # in the same cache entry as the artifacts it describes, and no deploy
+    # restores either.
+    - name: Adopt the restored index under this runner's name
+      shell: bash
+      run: |
+        set -euo pipefail
+        data="$GITHUB_WORKSPACE/.nx/workspace-data"
+        if [ ! -d "$data" ]; then
+          echo "Nothing restored under .nx/workspace-data."
+          exit 0
+        fi
+        ours=$(node -e "
+          const fs = require('fs'), os = require('os'), path = require('path');
+          const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'nx-index-'));
+          require('nx/src/utils/db-connection').getDbConnection({ directory: dir });
+          console.log(fs.readdirSync(dir).find((f) => f.endsWith('.db')) ?? '');
+          fs.rmSync(dir, { recursive: true, force: true });
+        " | tail -n 1) || ours=''
+        case "$ours" in
+          ?*-v[0-9]*.db) ;;
+          *)
+            echo "::warning::Could not learn this runner's Nx index name (got '$ours')." \
+                 "The restored index stays as it is, so a run on the other runner rebuilds."
+            exit 0
+            ;;
+        esac
+        schema="-${ours##*-}"
+        newest=$(ls -t "$data"/*"$schema" 2> /dev/null | head -n 1 || true)
+        keep=$(basename "${newest:-none}")
+        # Everything else goes first, its WAL included: a write-ahead log
+        # replayed onto a different database file corrupts it.
+        find "$data" -maxdepth 1 -name '*.db*' \
+          ! -name "$keep" ! -name "$keep-wal" ! -name "$keep-shm" \
+          -print -delete | sed 's|.*/|Dropped |'
+        if [ -z "$newest" ]; then
+          echo "No restored index for this schema ($schema); Nx starts $ours."
+        elif [ "$keep" = "$ours" ]; then
+          echo "The restored index is already this runner's: $ours."
+        else
+          for companion in '' -wal -shm; do
+            if [ -e "$newest$companion" ]; then mv "$newest$companion" "$data/$ours$companion"; fi
+          done
+          echo "Adopted $keep as $ours."
+        fi
 
     # >>> convex-verify
     - name: Verify Convex generated types

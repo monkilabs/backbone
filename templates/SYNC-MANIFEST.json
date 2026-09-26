@@ -89,7 +89,7 @@
     {
       "template": "templates/ci/workflows/ci.yml",
       "source": ".github/workflows/ci.yml",
-      "notes": "Langfuse/Unleash/Turnstile/Umami steps stripped; ubuntu-latest instead of ARM runners; runs the workflow-shell guard, as upstream does"
+      "notes": "Langfuse/Unleash/Turnstile/Umami steps stripped; ubuntu-latest instead of ARM runners; runs the workflow-shell guard, as upstream does. Both `Save Nx cache` steps list setup-ci's restore paths verbatim — actions/cache versions an entry by its path list, and templates.test.ts fails if they differ. That is #845's save half, ported ahead of the anchor with the setup-ci set (MON-545); the other upstream ci.yml commits the drift check lists are NOT ported."
     },
     {
       "template": "templates/ci/workflows/tag.yml",
@@ -114,7 +114,7 @@
     {
       "template": "templates/ci/actions/setup-ci/action.yml",
       "source": ".github/actions/setup-ci/action.yml",
-      "notes": "Langfuse prompt-fallback steps stripped; convex-verify behind strip markers. Upstream's comment fixes about where the Unleash sync lives have no counterpart here for the same reason — there is no Unleash block in this template."
+      "notes": "Langfuse prompt-fallback steps stripped; convex-verify behind strip markers. Upstream's comment fixes about where the Unleash sync lives have no counterpart here for the same reason — there is no Unleash block in this template. The Nx cache steps are ONE SET: never port or drop one without the others. Restoring `.nx/workspace-data` next to `.nx/cache` (#845) also restores the last run's project graph, so `nx affected` under-selects silently unless the graph is discarded (#876, MON-538); and the restored index misses every task on a runner with another machine id unless it is adopted under this one's name (#879, MON-544). src/__tests__/templates.test.ts fails on a partial set. All three were ported ahead of the anchor in MON-545 (step bodies as in reevo's Nx 22 copy, comments genericized), so the drift check lists them until lastSyncedCommit passes 7621f9c; they need no further port."
     },
     {
       "template": "templates/ci/actions/deploy-dokku/action.yml",

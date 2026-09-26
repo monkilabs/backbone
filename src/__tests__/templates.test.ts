@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -95,5 +95,100 @@ describe('templates/ci deploy seam', () => {
     const tag = read('ci/workflows/tag.yml');
     expect(tag).toContain('# no-pipefail:');
     expect(tag).not.toContain('set -euo pipefail');
+  });
+});
+
+/**
+ * Every `path:` list that carries `.nx/cache`, as actions/cache reads it: one
+ * entry per line, trimmed, blanks dropped. A text scan, like
+ * scripts/verify-workflow-shells.mjs: there is no YAML parser here, and the
+ * shape is unambiguous.
+ */
+function nxCachePaths(content: string): string[][] {
+  const lines = content.split('\n');
+  const lists: string[][] = [];
+  lines.forEach((line, i) => {
+    const key = line.match(/^(\s*)path:\s*(.*?)\s*$/);
+    if (!key) return;
+    const [, indent, value] = key;
+    const entries: string[] = [];
+    if (value !== '|') {
+      entries.push(value);
+    } else {
+      for (const next of lines.slice(i + 1)) {
+        if (next.trim() === '') continue;
+        if (next.length - next.trimStart().length <= indent.length) break;
+        entries.push(next.trim());
+      }
+    }
+    if (entries.includes('.nx/cache')) lists.push(entries);
+  });
+  return lists;
+}
+
+describe('templates/ci Nx cache', () => {
+  const setupCi = () => read('ci/actions/setup-ci/action.yml');
+  const workflows = () =>
+    readdirSync(join(TEMPLATES, 'ci/workflows'))
+      .filter((f) => f.endsWith('.yml'))
+      .map((f) => `ci/workflows/${f}`);
+
+  // Without the index, every warm run prints "Unrecognized Cache Artifacts"
+  // and misses every task whose outputs it has just restored.
+  it('restores the task index together with the artifacts', () => {
+    expect(nxCachePaths(setupCi())).toEqual([['.nx/cache', '.nx/workspace-data']]);
+  });
+
+  // actions/cache versions an entry by its path list: a save with any other
+  // list writes an entry the restore never matches, and every run starts cold.
+  it('saves exactly the path list it restores, wherever it saves', () => {
+    const [restored] = nxCachePaths(setupCi());
+    const saves = workflows().flatMap((wf) => nxCachePaths(read(wf)).map((paths) => ({ wf, paths })));
+    expect(saves.length).toBeGreaterThan(0);
+    for (const { wf, paths } of saves) {
+      expect(paths, `${wf} saves an Nx path list the restore cannot match`).toEqual(restored);
+    }
+  });
+
+  // The three steps only work as a set. Restoring `.nx/workspace-data` also
+  // restores the previous run's project graph, whose stale import edges make
+  // `nx affected` under-select without failing anything; and the index is named
+  // for the runner's machine id, which rotates, so about half of all warm runs
+  // miss every task unless the restored index is adopted under this one's name.
+  it('never restores the index without discarding the graph and adopting the index', () => {
+    const action = setupCi();
+    const step = (name: string) => action.indexOf(`- name: ${name}`);
+    const restore = step('Restore Nx cache');
+    const discard = step('Discard the restored project graph');
+    const adopt = step("Adopt the restored index under this runner's name");
+    expect(restore).toBeGreaterThan(-1);
+    expect(discard, 'the restored project graph is kept').toBeGreaterThan(restore);
+    expect(adopt, 'the restored index is not adopted').toBeGreaterThan(restore);
+    // An allow-list that keeps the index and its SQLite companions: clearing
+    // the whole directory would throw the task-cache hits away with the graph.
+    expect(action).toContain("! -name '*.db' ! -name '*.db-wal' ! -name '*.db-shm'");
+  });
+
+  // Nx 23 moves the cache under ~/.nx unless this is set, and actions/cache
+  // only warns about a path that does not exist.
+  it('pins the Nx cache into the checkout, then checks that Nx agrees', () => {
+    const action = setupCi();
+    const pin = action.indexOf('NX_CACHE_DIRECTORY=$GITHUB_WORKSPACE/.nx/cache');
+    expect(pin).toBeGreaterThan(-1);
+    expect(action.indexOf('- name: Verify Nx agrees where its cache lives')).toBeGreaterThan(pin);
+  });
+
+  // Both are machine-local state. A scaffold that ignores only the cache lets
+  // `git add -A` commit the SQLite index and the project graph.
+  it('ignores every Nx path CI carries', () => {
+    const ignored = read('nx/_gitignore')
+      .split('\n')
+      .map((l) => l.trim())
+      .filter((l) => l && !l.startsWith('#'));
+    const covers = (path: string) =>
+      ignored.some((l) => l.replace(/\/$/, '') === path || path.startsWith(l.replace(/\/?$/, '/')));
+    for (const path of nxCachePaths(setupCi())[0]) {
+      expect(covers(path), `${path} is not in the scaffold's .gitignore`).toBe(true);
+    }
   });
 });

@@ -105,11 +105,15 @@ jobs:
           NEXT_PUBLIC_CONVEX_URL: ${{ vars.NEXT_PUBLIC_CONVEX_URL || 'https://placeholder.convex.cloud' }}
           NEXT_PUBLIC_SITE_URL: ${{ vars.NEXT_PUBLIC_SITE_URL || 'http://localhost:3000' }}
 
+      # The same two paths, in the same order, as setup-ci's restore: actions/cache
+      # versions an entry by its path list, so any other list is never restored.
       - name: Save Nx cache
         if: always() && !cancelled()
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
-          path: .nx/cache
+          path: |
+            .nx/cache
+            .nx/workspace-data
           key: ${{ steps.setup.outputs.nx-cache-primary-key }}
 
   e2e:
@@ -187,9 +191,13 @@ jobs:
           path: dist/.playwright/apps/
           retention-days: 7
 
+      # The same two paths, in the same order, as setup-ci's restore: actions/cache
+      # versions an entry by its path list, so any other list is never restored.
       - name: Save Nx cache
         if: always() && !cancelled()
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
-          path: .nx/cache
+          path: |
+            .nx/cache
+            .nx/workspace-data
           key: ${{ steps.setup.outputs.nx-cache-primary-key }}
