@@ -29,9 +29,17 @@ runs:
   steps:
     - name: Fetch base branch
       shell: bash
+      # `+`: force the remote-tracking ref. On a push event actions/checkout
+      # already leaves refs/remotes/origin/<base> at the run's own commit; if
+      # the branch moved while the run was queued, a shallow fetch cannot prove
+      # the new tip descends from it and rejects the update as
+      # non-fast-forward, failing the job before it runs a single test. Forcing
+      # is what `git fetch` does for its configured refspecs anyway; only the
+      # explicit form needs the sign. PR runs create the ref fresh and never
+      # hit this.
       run: |
         git fetch --no-tags --depth=1 origin \
-          ${{ inputs.base-ref }}:refs/remotes/origin/${{ inputs.base-ref }}
+          +${{ inputs.base-ref }}:refs/remotes/origin/${{ inputs.base-ref }}
 
     # PIN THE NX CACHE INTO THE CHECKOUT, before it needs pinning.
     #
@@ -53,7 +61,14 @@ runs:
       uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7
       with:
         node-version: 24
-        cache: 'npm'
+        # No `cache: 'npm'`: it would duplicate the node_modules cache below.
+        # Same lockfile-hash key, restored on every run and saved on every
+        # lockfile-changing PR ref, and unused whenever node_modules hits, which
+        # is every run but the first after a lockfile change. On that one miss
+        # `npm ci` downloads from the registry instead of ~/.npm, tens of
+        # seconds slower. Every duplicate counts against the repository's cache
+        # budget, which evicts the least recently used entries once it is full
+        # -- the Nx cache among them.
 
     - name: Cache node_modules
       id: node-modules-cache
