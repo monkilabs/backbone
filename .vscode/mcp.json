@@ -55,6 +55,10 @@
         "-y",
         "next-devtools-mcp@0.4.0"
       ]
+    },
+    "GitHub": {
+      "type": "http",
+      "url": "https://api.githubcopilot.com/mcp/"
     }
   }
 }

@@ -8,6 +8,7 @@
   "integrations": [
     "chrome-devtools",
     "convex",
+    "github",
     "nextjs",
     "nx",
     "playwright",
@@ -94,8 +95,8 @@
     },
     "instructions/project-context": {
       "from": "project",
-      "sha": "dd4d0cb64b6e",
-      "tokens": 129
+      "sha": "16f66b4955e1",
+      "tokens": 1746
     },
     "prompts/bootstrap-customizations": {
       "from": "opencastle",
@@ -176,6 +177,11 @@
       "from": "opencastle",
       "sha": "1fa1cd0f1e6c",
       "description": "Branch names, commit messages, pushing and opening a pull request, and working with the task tracker. Use when branching, committing, pushing or opening a PR."
+    },
+    "skills/github-platform": {
+      "from": "plugin:github",
+      "sha": "2d08683d60e8",
+      "description": "GitHub pull requests, review threads, failing Actions checks and stacked pull requests, through GitHub's MCP server and the gh CLI. Use when opening, reviewing or updating a pull request, fixing a fa…"
     },
     "skills/nextjs-framework": {
       "from": "plugin:nextjs",
@@ -293,6 +299,15 @@
       "launch": "npx --no convex mcp start",
       "auth": "none"
     },
+    "GitHub": {
+      "from": "plugin:github",
+      "transport": "http",
+      "launch": "https://api.githubcopilot.com/mcp/",
+      "env": [
+        "GITHUB_PERSONAL_ACCESS_TOKEN"
+      ],
+      "auth": "env-token"
+    },
     "Nx": {
       "from": "plugin:nx",
       "transport": "stdio",
@@ -334,8 +349,8 @@
     }
   },
   "context": {
-    "tokens": 3047,
-    "instructions": 618,
-    "index": 2430
+    "tokens": 4742,
+    "instructions": 2235,
+    "index": 2507
   }
 }
