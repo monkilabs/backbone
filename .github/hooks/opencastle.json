@@ -1,0 +1,11 @@
+{
+  "hooks": {
+    "Stop": [
+      {
+        "type": "command",
+        "command": "npx -y opencastle@1.11.0 promote memory --json",
+        "timeout": 30
+      }
+    ]
+  }
+}
