@@ -1,14 +1,13 @@
 {
-  "version": "0.32.13",
+  "version": "1.11.0",
   "ide": "vscode",
   "ides": [
     "vscode"
   ],
   "installedAt": "2026-03-19T06:10:54.888Z",
-  "updatedAt": "2026-04-03T23:51:19.962Z",
+  "updatedAt": "2026-10-08T23:02:25.154Z",
   "managedPaths": {
     "framework": [
-      ".github/copilot-instructions.md",
       ".github/agents/",
       ".github/instructions/",
       ".github/skills/",
@@ -18,6 +17,9 @@
     "customizable": [
       ".opencastle/",
       ".vscode/mcp.json"
+    ],
+    "merged": [
+      ".github/copilot-instructions.md"
     ]
   },
   "stack": {
@@ -34,29 +36,41 @@
       "nx",
       "chrome-devtools"
     ],
-    "teamTools": []
+    "teamTools": [
+      "github"
+    ]
   },
   "repoInfo": {
     "packageManager": "npm",
     "language": "typescript",
     "mcpConfig": true,
     "testing": [
-      "vitest"
+      "playwright",
+      "vitest",
+      "chrome-devtools"
     ],
     "cicd": [
       "github-actions"
     ],
+    "codeHosts": [
+      "github"
+    ],
     "configFiles": [
+      ".github/dependabot.yml",
       ".vscode/mcp.json",
       "package-lock.json",
       "package.json",
       "tsconfig.json",
       "vitest.config.ts"
     ],
+    "services": [
+      "resend"
+    ],
     "databases": [
       "convex",
       "supabase"
     ],
     "monorepo": "nx"
-  }
+  },
+  "commandNamespace": "oc"
 }

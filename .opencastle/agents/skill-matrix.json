@@ -110,26 +110,35 @@
     "knowledge-management": {
       "entries": [],
       "description": "Workspace knowledge base, research capture, ADRs, specs, page hierarchy"
+    },
+    "source-control": {
+      "entries": [
+        {
+          "name": "GitHub",
+          "skill": "github-platform"
+        }
+      ],
+      "description": "Pull and merge requests, code review, repository issues, CI status"
+    },
+    "email": {
+      "entries": [
+        {
+          "name": "Resend",
+          "skill": "resend-email"
+        }
+      ],
+      "description": "Transactional email, templates, domain config, delivery"
     }
   },
   "agents": {
     "Developer": {
       "slots": [
-        "framework"
+        "framework",
+        "email"
       ],
       "directSkills": [
         "validation-gates",
-        "code-commenting",
-        "react-development",
-        "api-patterns"
-      ]
-    },
-    "Database Engineer": {
-      "slots": [
-        "database"
-      ],
-      "directSkills": [
-        "validation-gates",
+        "api-patterns",
         "security-hardening"
       ]
     },
@@ -140,8 +149,7 @@
       "directSkills": [
         "validation-gates",
         "frontend-design",
-        "accessibility-standards",
-        "react-development"
+        "accessibility-standards"
       ]
     },
     "Content Engineer": {
@@ -168,31 +176,13 @@
       ],
       "directSkills": [
         "validation-gates",
-        "documentation-standards",
         "security-hardening"
-      ]
-    },
-    "Data Expert": {
-      "slots": [],
-      "directSkills": [
-        "validation-gates",
-        "data-engineering"
-      ]
-    },
-    "DevOps Expert": {
-      "slots": [
-        "deployment"
-      ],
-      "directSkills": [
-        "validation-gates",
-        "documentation-standards"
       ]
     },
     "Performance Expert": {
       "slots": [],
       "directSkills": [
-        "validation-gates",
-        "performance-optimization"
+        "validation-gates"
       ]
     },
     "Architect": {
@@ -200,84 +190,61 @@
         "codebase-tool",
         "knowledge-management"
       ],
-      "directSkills": [
-        "documentation-standards"
-      ]
-    },
-    "Copywriter": {
-      "slots": [
-        "cms"
-      ],
-      "directSkills": [
-        "documentation-standards"
-      ]
-    },
-    "SEO Specialist": {
-      "slots": [
-        "framework",
-        "cms"
-      ],
-      "directSkills": [
-        "validation-gates",
-        "documentation-standards",
-        "seo-patterns"
-      ]
-    },
-    "API Designer": {
-      "slots": [
-        "framework"
-      ],
-      "directSkills": [
-        "validation-gates",
-        "documentation-standards",
-        "api-patterns",
-        "security-hardening"
-      ]
-    },
-    "Release Manager": {
-      "slots": [
-        "codebase-tool",
-        "deployment"
-      ],
-      "directSkills": [
-        "validation-gates",
-        "documentation-standards"
-      ]
-    },
-    "Documentation Writer": {
-      "slots": [
-        "knowledge-management"
-      ],
-      "directSkills": [
-        "documentation-standards",
-        "code-commenting"
-      ]
+      "directSkills": []
     },
     "Researcher": {
       "slots": [
         "knowledge-management"
       ],
       "directSkills": [
-        "context-map",
         "self-improvement"
       ]
     },
     "Team Lead (OpenCastle)": {
       "slots": [
         "task-management",
+        "knowledge-management",
+        "source-control"
+      ],
+      "directSkills": [
+        "validation-gates",
+        "fast-review",
+        "panel-majority-vote"
+      ]
+    },
+    "Writer": {
+      "slots": [
+        "cms",
+        "framework",
         "knowledge-management"
       ],
       "directSkills": [
-        "team-lead-reference",
-        "session-checkpoints",
         "validation-gates",
-        "fast-review",
-        "panel-majority-vote",
-        "context-map",
-        "memory-merger",
-        "agent-hooks",
-        "decomposition",
-        "orchestration-protocols"
+        "seo-patterns",
+        "technical-writing",
+        "unslop"
+      ]
+    },
+    "DevOps & Release": {
+      "slots": [
+        "deployment",
+        "observability",
+        "source-control",
+        "codebase-tool"
+      ],
+      "directSkills": [
+        "validation-gates",
+        "deployment-infrastructure"
+      ]
+    },
+    "Data Engineer": {
+      "slots": [
+        "database"
+      ],
+      "directSkills": [
+        "validation-gates",
+        "security-hardening",
+        "data-engineering"
       ]
     }
   }

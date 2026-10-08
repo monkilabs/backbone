@@ -40,13 +40,19 @@ yarn-error.log*
 next-env.d.ts
 
 # >>> OpenCastle managed (do not edit) >>>
-.github/copilot-instructions.md
-.github/agents/
-.github/instructions/
-.github/skills/
-.github/agent-workflows/
-.github/prompts/
+# Generated assistant config is committed on purpose, so teammates get
+# working rules on clone and `npx opencastle sync --check` can verify it in CI.
+# Only local artefacts are ignored.
 .env
-!.opencastle/
-!.vscode/mcp.json
+.opencastle.removed/
+.opencastle.removed.*/
+.opencastle/logs/
+.opencastle/runs/
+.opencastle/worktrees/
+.opencastle/artifacts/
+.opencastle/baselines/
+.opencastle/*.db
+.opencastle/*.db-wal
+.opencastle/*.db-shm
+.opencastle/*.ndjson
 # <<< OpenCastle managed <<<

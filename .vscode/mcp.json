@@ -8,8 +8,8 @@
       "type": "stdio",
       "command": "npx",
       "args": [
-        "-y",
-        "convex@latest",
+        "--no",
+        "convex",
         "mcp",
         "start"
       ]
@@ -18,6 +18,7 @@
       "type": "stdio",
       "command": "npx",
       "args": [
+        "--no",
         "nx",
         "mcp"
       ]
@@ -27,7 +28,7 @@
       "command": "npx",
       "args": [
         "-y",
-        "chrome-devtools-mcp@latest"
+        "chrome-devtools-mcp@1.10.1"
       ]
     },
     "Playwright": {
@@ -35,7 +36,7 @@
       "command": "npx",
       "args": [
         "-y",
-        "@playwright/mcp@latest"
+        "@playwright/mcp@0.0.83"
       ]
     },
     "Resend": {
@@ -43,7 +44,7 @@
       "command": "npx",
       "args": [
         "-y",
-        "resend-mcp"
+        "resend-mcp@2.24.0"
       ],
       "envFile": "${workspaceFolder}/.env"
     },
@@ -52,8 +53,12 @@
       "command": "npx",
       "args": [
         "-y",
-        "next-devtools-mcp@latest"
+        "next-devtools-mcp@0.4.0"
       ]
+    },
+    "GitHub": {
+      "type": "http",
+      "url": "https://api.githubcopilot.com/mcp/"
     }
   }
 }
