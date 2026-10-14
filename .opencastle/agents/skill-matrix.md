@@ -3,7 +3,7 @@
 Maps abstract technology capabilities to concrete skill implementations. The matrix distinguishes two types of skills:
 
 - **Binding slots** — Plugin-driven, technology-specific skills resolved at runtime (e.g., `database` → `supabase-database`). These change when the tech stack changes.
-- **Core skills** — Hardcoded, stack-agnostic skills referenced directly in agent files (e.g., `validation-gates`, `security-hardening`, `performance-optimization`). These are always available regardless of plugins.
+- **Core skills** — Hardcoded, stack-agnostic skills referenced directly in agent files (e.g., `validation-gates`, `security-hardening`, `fast-review`). These are always available regardless of plugins.
 
 ## Data File
 
@@ -50,33 +50,35 @@ When resolving, load **all** skills listed in the slot's entries.
 1. Create (or install) the Azure plugin: `plugins/azure/SKILL.md` + `plugins/azure/config.ts`
 2. Update `skill-matrix.json`: replace the database entries
 3. Update `project.instructions.md` to reflect the new tech stack
-4. **No agent files change** — Database Engineer, Security Expert still reference the `database` slot
+4. **No agent files change** — Data Engineer, Security Expert still reference the `database` slot
 
 ### Example: Migrate to an existing plugin (Linear → Jira)
 
 1. Plugin already exists: `plugins/jira/SKILL.md`
 2. Update `skill-matrix.json`: replace the `task-management` entries
-3. **No agent files change** — Team Lead still references the `task-management` slot
+3. **No agent files change** — Team Lead (OpenCastle) still references the `task-management` slot
 
 ### Example: Switch knowledge-management tool (Notion → Confluence)
 
 1. Create (or install) the Confluence plugin: `plugins/confluence/SKILL.md` + `plugins/confluence/config.ts`
 2. Update `skill-matrix.json`: replace the `knowledge-management` entries
-3. **No agent files change** — Team Lead, Researcher, Documentation Writer, and Architect still reference the `knowledge-management` slot
+3. **No agent files change** — Team Lead (OpenCastle), Researcher, Writer, and Architect still reference the `knowledge-management` slot
 
 ## Capability Slots Reference
 
 | Slot | Description | Agents That Use It |
 |------|-------------|-------------------|
-| `framework` | SSR/SSG, routing, layouts | Developer, SEO Specialist, API Designer |
-| `database` | Schema, migrations, auth flow | Database Engineer, Security Expert |
-| `cms` | Document types, queries | Content Engineer, Copywriter, SEO Specialist |
-| `deployment` | Hosting, cron, env vars | DevOps Expert, Release Manager |
-| `codebase-tool` | Task running, linting, testing | Architect, Release Manager |
+| `framework` | SSR/SSG, routing, layouts | Developer, Writer |
+| `database` | Schema, migrations, auth flow | Data Engineer, Security Expert |
+| `cms` | Document types, queries | Content Engineer, Writer |
+| `deployment` | Hosting, cron, env vars | DevOps & Release |
+| `codebase-tool` | Task running, linting, testing | Architect, DevOps & Release |
 | `testing` | Unit testing frameworks | Testing Expert |
 | `e2e-testing` | Browser automation | UI/UX Expert, Testing Expert |
-| `task-management` | Issue tracking, workflow states | Team Lead |
-| `knowledge-management` | Knowledge base, research, ADRs, specs | Team Lead, Researcher, Documentation Writer, Architect |
+| `task-management` | Issue tracking, workflow states | Team Lead (OpenCastle) |
+| `knowledge-management` | Knowledge base, research, ADRs, specs | Team Lead (OpenCastle), Researcher, Writer, Architect |
+| `source-control` | Pull and merge requests, code review, CI status | Team Lead (OpenCastle), DevOps & Release |
+| `email` | Transactional email, templates, delivery | Developer |
 
 ### Example: Add a second plugin
 
