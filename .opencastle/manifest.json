@@ -1,11 +1,11 @@
 {
-  "version": "1.11.0",
+  "version": "1.12.0",
   "ide": "vscode",
   "ides": [
     "vscode"
   ],
   "installedAt": "2026-03-19T06:10:54.888Z",
-  "updatedAt": "2026-10-08T23:02:25.154Z",
+  "updatedAt": "2026-10-15T09:24:51.872Z",
   "managedPaths": {
     "framework": [
       ".github/agents/",
