@@ -3,6 +3,7 @@
   "lockfileVersion": 1,
   "opencastle": "1.12.0",
   "targets": [
+    "claude-code",
     "vscode"
   ],
   "integrations": [
