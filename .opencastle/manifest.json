@@ -2,29 +2,36 @@
   "version": "1.12.0",
   "ide": "vscode",
   "ides": [
-    "vscode"
+    "vscode",
+    "claude-code"
   ],
   "installedAt": "2026-03-19T06:10:54.888Z",
-  "updatedAt": "2026-10-15T09:24:51.872Z",
+  "updatedAt": "2026-10-17T23:22:14.684Z",
   "managedPaths": {
     "framework": [
       ".github/agents/",
       ".github/instructions/",
       ".github/skills/",
       ".github/agent-workflows/",
-      ".github/prompts/"
+      ".github/prompts/",
+      ".claude/agents/",
+      ".claude/skills/",
+      ".claude/commands/oc/"
     ],
     "customizable": [
       ".opencastle/",
-      ".vscode/mcp.json"
+      ".vscode/mcp.json",
+      ".mcp.json"
     ],
     "merged": [
-      ".github/copilot-instructions.md"
+      ".github/copilot-instructions.md",
+      "CLAUDE.md"
     ]
   },
   "stack": {
     "ides": [
-      "vscode"
+      "vscode",
+      "claude-code"
     ],
     "techTools": [
       "playwright",
@@ -72,5 +79,8 @@
     ],
     "monorepo": "nx"
   },
-  "commandNamespace": "oc"
+  "commandNamespace": "oc",
+  "createdConfigs": [
+    ".mcp.json"
+  ]
 }
