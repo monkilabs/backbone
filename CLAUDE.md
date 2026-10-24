@@ -88,7 +88,7 @@ Versions used in more than one place live in `src/cli/versions.ts` (`TEMPLATE_VE
 
 | App | Production URL | Dev Port |
 |-----|---------------|----------|
-| `backbone` CLI | npm registry, `@monkilabs/backbone` (public) — `publish.yml` on push to `main`: bump from conventional-commit prefixes, test, build, publish, tag, GitHub release | None; `npm run dev` is `tsc --watch` |
+| `backbone` CLI | npm registry, `@monkilabs/backbone` (public) — `publish.yml` on push to `main`: from the tip of `main`, bump from conventional-commit prefixes, test, build, push the release commit + tag atomically, then publish and cut the GitHub release (a push rejected because `main` moved leaves the release to the run queued behind) | None; `npm run dev` is `tsc --watch` |
 
 ## Key Commands
 

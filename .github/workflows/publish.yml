@@ -19,6 +19,13 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
+          # The branch tip, not the commit that triggered the run. The
+          # concurrency group serialises runs, so a run queued behind another
+          # must start from the release commit that run pushed. Checking out its
+          # own, older merge commit made it compute the same version again: on
+          # 8 and 14 Oct two quick merges each failed both runs, and npm 0.11.3
+          # and 0.11.4 were published from other commits than their tags.
+          ref: main
           fetch-depth: 0
           token: ${{ secrets.GITHUB_TOKEN }}
 
@@ -62,6 +69,22 @@ jobs:
             echo "type=patch" >> "$GITHUB_OUTPUT"
           fi
 
+      - name: Check that the last release reached npm
+        if: steps.bump.outputs.type == 'none'
+        id: npm
+        run: |
+          # The release commit and tag are pushed BEFORE npm publish (see below),
+          # so a publish that failed leaves a tagged version that npm lacks. With
+          # nothing new since that tag this run, or a re-run of the failed one,
+          # publishes it.
+          PKG="$(node -p "require('./package.json').name")@$(node -p "require('./package.json').version")"
+          if npm view "$PKG" version >/dev/null 2>&1; then
+            echo "missing=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::$PKG is tagged but not on npm; publishing it."
+            echo "missing=true" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Bump version
         if: steps.bump.outputs.type != 'none'
         id: version
@@ -74,23 +97,56 @@ jobs:
           echo "Bumped to $NEW_VERSION (${{ steps.bump.outputs.type }})"
 
       - name: Install dependencies
-        if: steps.bump.outputs.type != 'none'
+        if: steps.bump.outputs.type != 'none' || steps.npm.outputs.missing == 'true'
         run: npm ci
 
       - name: Type-check
-        if: steps.bump.outputs.type != 'none'
+        if: steps.bump.outputs.type != 'none' || steps.npm.outputs.missing == 'true'
         run: npx tsc --noEmit
 
       - name: Run tests
-        if: steps.bump.outputs.type != 'none'
+        if: steps.bump.outputs.type != 'none' || steps.npm.outputs.missing == 'true'
         run: npm test
 
       - name: Build
-        if: steps.bump.outputs.type != 'none'
+        if: steps.bump.outputs.type != 'none' || steps.npm.outputs.missing == 'true'
         run: npm run build
 
-      - name: Publish
+      - name: Commit version bump & tag
         if: steps.bump.outputs.type != 'none'
+        id: push
+        run: |
+          TAG="${{ steps.version.outputs.new }}"
+          BASE=$(git rev-parse HEAD)
+          git add package.json package-lock.json
+          git commit -m "chore: release $TAG"
+          # Annotated: `git push --follow-tags` skipped the old lightweight tag,
+          # so the tag only appeared when `gh release create --target main` cut
+          # it from whatever main was by then.
+          git tag -a "$TAG" -m "$TAG"
+
+          # Commit and tag land together or not at all, and before npm publish:
+          # the old order published first, so a rejected push left a version on
+          # npm with no tag and no release commit.
+          if git push --atomic origin HEAD:main "refs/tags/$TAG"; then
+            echo "superseded=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          # Rejected. If main moved on from our checkout, a newer merge landed
+          # during this run, and the run its push queued in this concurrency
+          # group starts from the new tip and releases everything. Stop clean.
+          git fetch --quiet origin main
+          if [ "$(git rev-parse origin/main)" != "$BASE" ] && git merge-base --is-ancestor "$BASE" origin/main; then
+            echo "::notice::main moved past ${BASE:0:7} during this run; the run queued for the newer commit releases it."
+            echo "superseded=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          echo "::error::git push was rejected and main has not moved on; nothing was published."
+          exit 1
+
+      - name: Publish
+        if: (steps.bump.outputs.type != 'none' && steps.push.outputs.superseded == 'false') || steps.npm.outputs.missing == 'true'
         id: publish
         run: |
           if [ -z "$NODE_AUTH_TOKEN" ]; then
@@ -111,34 +167,32 @@ jobs:
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
 
-      - name: Commit version bump & tag
-        if: steps.bump.outputs.type != 'none'
-        run: |
-          git add package.json package-lock.json
-          git commit -m "chore: release ${{ steps.version.outputs.new }}"
-          git tag "${{ steps.version.outputs.new }}"
-          git push origin main --follow-tags
-
       - name: Create GitHub Release
-        if: steps.bump.outputs.type != 'none'
+        if: (steps.bump.outputs.type != 'none' && steps.push.outputs.superseded == 'false') || steps.npm.outputs.missing == 'true'
         run: |
+          TAG="v$(node -p "require('./package.json').version")"
           # Check if release already exists (idempotent re-runs)
-          if gh release view "${{ steps.version.outputs.new }}" &>/dev/null; then
-            echo "⏭️ Release ${{ steps.version.outputs.new }} already exists — skipping"
+          if gh release view "$TAG" &>/dev/null; then
+            echo "⏭️ Release $TAG already exists — skipping"
           else
-            sleep 5
-            gh release create "${{ steps.version.outputs.new }}" \
-              --title "${{ steps.version.outputs.new }}" \
+            # --verify-tag: release the tag pushed above, never cut a new one
+            gh release create "$TAG" \
+              --title "$TAG" \
               --generate-notes \
-              --target main
+              --verify-tag
           fi
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Summary
         run: |
-          if [ "${{ steps.bump.outputs.type }}" != "none" ]; then
-            echo "📦 Published @monkilabs/backbone@${{ steps.version.outputs.new }} (${{ steps.bump.outputs.type }} bump)" >> "$GITHUB_STEP_SUMMARY"
+          VERSION="v$(node -p "require('./package.json').version")"
+          if [ "${{ steps.push.outputs.superseded }}" = "true" ]; then
+            echo "⏭️ main moved during this run — the run queued for the newer commit releases it" >> "$GITHUB_STEP_SUMMARY"
+          elif [ "${{ steps.bump.outputs.type }}" != "none" ]; then
+            echo "📦 Published @monkilabs/backbone@$VERSION (${{ steps.bump.outputs.type }} bump)" >> "$GITHUB_STEP_SUMMARY"
+          elif [ "${{ steps.npm.outputs.missing }}" = "true" ]; then
+            echo "📦 Published the tagged @monkilabs/backbone@$VERSION, which had not reached npm" >> "$GITHUB_STEP_SUMMARY"
           else
             echo "⏭️ No new commits since last release — skipped" >> "$GITHUB_STEP_SUMMARY"
           fi
