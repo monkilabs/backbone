@@ -1,18 +1,50 @@
 {
   "$schema": "./node_modules/nx/schemas/nx-schema.json",
+  "//": [
+    "Inputs. Without namedInputs every cached target hashes Nx's implicit default: every file of the project and of each dependency, and almost nothing at the workspace root. So a spec edit in a library invalidates an app's build, and a jest.preset.cjs or eslint.config.mjs change can be answered from a stale cache entry.",
+    "`production` is what a CONSUMER can observe of a project (no tests, stories, jest config, READMEs). `default` is what a project's OWN tools read. Lint also names the root config and the lockfile: a plugin bump changes its rules. For an @nx/* executor Nx hashes the executor package (@nx/eslint) and its dependencies, and ignores an externalDependencies input, so naming the plugins there let a plugin bump replay a stale lint; the lockfile changes whenever a plugin or one of its dependencies does. Typecheck names no externalDependencies, so Nx hashes every installed package for it: an @types/* bump that no import names (tsconfig `types`) still reruns it.",
+    "`test-coverage` stays uncached: it rewrites coverage-baseline.json, so a cache replay would skip the ratchet."
+  ],
   "defaultBase": "main",
+  "namedInputs": {
+    "sharedGlobals": ["{workspaceRoot}/tsconfig.base.json"],
+    "default": ["{projectRoot}/**/*", "sharedGlobals"],
+    "production": [
+      "default",
+      "!{projectRoot}/**/?(*.)+(spec|test).[jt]s?(x)",
+      "!{projectRoot}/**/__tests__/**",
+      "!{projectRoot}/**/*.stories.[jt]s?(x)",
+      "!{projectRoot}/.storybook/**",
+      "!{projectRoot}/jest.config.[jt]s",
+      "!{projectRoot}/tsconfig.spec.json",
+      "!{projectRoot}/**/README.md"
+    ],
+    "jestRuntime": ["{workspaceRoot}/jest.preset.cjs", "{workspaceRoot}/jest.coverage.cjs"]
+  },
   "targetDefaults": {
     "build": {
-      "cache": true
+      "cache": true,
+      "inputs": ["production", "^production"]
     },
     "test": {
-      "cache": true
+      "cache": true,
+      "inputs": ["default", "^production", "jestRuntime"]
     },
     "test-coverage": {
       "cache": false
     },
     "lint": {
-      "cache": true
+      "cache": true,
+      "inputs": [
+        "default",
+        "^production",
+        "{workspaceRoot}/eslint.config.mjs",
+        "{workspaceRoot}/package-lock.json"
+      ]
+    },
+    "typecheck": {
+      "cache": true,
+      "inputs": ["default", "^production"]
     },
     "e2e": {
       "cache": true

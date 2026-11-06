@@ -7,4 +7,4 @@
  * hooks import `{{scope}}/api`, which pulls in the full Convex type graph —
  * the app builds compile it.
  */
-export { useUserSettings, useInitUserSettings } from './useUserSettings';
+export { useUserSettings, useInitUserSettings, useInitUserSettingsOnSignIn } from './useUserSettings';

@@ -7,14 +7,27 @@ on:
     # Skip drafts — full CI fires again when the PR is marked ready_for_review.
     types: [opened, synchronize, reopened, ready_for_review]
     # Doc-only / tooling-only changes don't need to burn CI minutes.
-    paths-ignore:
-      - '**.md'
-      - 'docs/**'
-      - '.opencastle/**'
-      - '.claude/**'
-      - 'LICENSE'
-      - '.gitignore'
-      - '.prettierrc'
+    #
+    # `paths`, not `paths-ignore`, because only `paths` can carve an exception
+    # back out (later patterns win). A plain `'**.md'` ignore also matches
+    # Markdown the apps render (legal pages, content collections), so a PR that
+    # edits only shipped copy would get no CI at all. Markdown under apps/,
+    # packages/ and convex/ is product content and runs CI; READMEs and
+    # CHANGELOGs there are not and stay ignored.
+    paths:
+      - '**'
+      - '!**.md'
+      - 'apps/**/*.md'
+      - 'packages/**/*.md'
+      - 'convex/**/*.md'
+      - '!**/README.md'
+      - '!**/CHANGELOG.md'
+      - '!docs/**'
+      - '!.opencastle/**'
+      - '!.claude/**'
+      - '!LICENSE'
+      - '!.gitignore'
+      - '!.prettierrc'
 
 concurrency:
   group: ci-${{ github.event.pull_request.number || github.ref }}
@@ -27,14 +40,20 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
 
+    # Read-only by design. This job used to hold `contents: write` +
+    # `statuses: write` so it could push a coverage-baseline commit to the PR
+    # branch and then write its own green "Test" status onto that commit. The
+    # ratchet now runs after the merge in coverage-baseline.yml, so PR CI never
+    # writes to the repo and never asserts a result it has not verified.
     permissions:
-      contents: write
-      statuses: write
+      contents: read
 
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
+          # Test the branch tip, not the PR merge commit — `nx affected
+          # --base=origin/main` is computed against it below.
           ref: ${{ github.head_ref }}
           fetch-depth: 1
 
@@ -59,50 +78,50 @@ jobs:
       - name: Verify workflow shells
         run: npm run verify:workflow-shells
 
+      # GitHub validates a composite action only when a job LOADS it, and the
+      # deploy workflows never run for a `.github/**` change, so a broken
+      # composite merges green and dies on the next real deploy. This parses
+      # every workflow and action strictly (a duplicate key is an error) and
+      # checks each call site against the composite's declared inputs.
+      - name: Verify workflow YAML
+        run: npm run verify:workflow-yaml
+
+      # Libraries with no build target are otherwise never type-checked: a
+      # type error in one surfaces only if an app build happens to compile the
+      # offending file, and never for code no app imports. Each project's
+      # `typecheck` target is `tsc --noEmit` against its own tsconfig; a
+      # project without one is simply not selected.
+      - name: Typecheck affected projects
+        run: npx nx affected --target=typecheck --base=origin/main --head=HEAD
+
       - name: Run tests with coverage
-        # --parallel=1 prevents concurrent writes to coverage-baseline.json
-        # when multiple projects are affected.
+        # --parallel=1: check-coverage.ts rewrites coverage-baseline.json after
+        # every project, and a second project's check reading it mid-write
+        # would die in JSON.parse.
         run: npx nx affected --target=test-coverage --base=origin/main --head=HEAD --parallel=1
         env:
           NODE_OPTIONS: --max-old-space-size=4096
 
-      - name: Commit coverage baseline updates
-        id: baseline-commit
-        run: |
-          if git diff --quiet coverage-baseline.json; then
-            echo "No baseline changes"
-            echo "pushed=false" >> "$GITHUB_OUTPUT"
-          else
-            git config user.name "github-actions[bot]"
-            git config user.email "github-actions[bot]@users.noreply.github.com"
-            git add coverage-baseline.json
-            git commit -m "chore: ratchet coverage baseline"
-            git push
-            echo "pushed=true" >> "$GITHUB_OUTPUT"
-            echo "new_sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
-          fi
-
-      - name: Forward check status to new commit
-        if: steps.baseline-commit.outputs.pushed == 'true'
-        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9
-        with:
-          script: |
-            await github.rest.repos.createCommitStatus({
-              owner: context.repo.owner,
-              repo: context.repo.repo,
-              sha: '${{ steps.baseline-commit.outputs.new_sha }}',
-              state: 'success',
-              context: 'Test',
-              description: 'All tests passed (forwarded from prior commit)',
-              target_url: `https://github.com/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`,
-            });
+      # The coverage ratchet is NOT committed here. This job used to push the
+      # updated coverage-baseline.json to the PR branch and then forward itself
+      # a green "Test" status onto that new commit — mid-job, BEFORE the build
+      # step below had run, so the status asserted a result no run had
+      # produced. A GITHUB_TOKEN push does not trigger workflows, so the pushed
+      # commit had no CI of its own and the forwarded status was all a
+      # branch-protection gate would ever see.
+      #
+      # An improvement never fails check-coverage.ts (only a drop does), so
+      # deferring the ratchet costs a PR nothing. coverage-baseline.yml
+      # recomputes and commits it on main after the merge.
 
       - name: Build affected projects
         run: npx nx affected --target=build --base=origin/main --head=HEAD
         env:
-          # Convex URL is required at module-init time (ConvexClientProvider).
-          # The placeholder keeps CI builds green before the repo variable is set.
-          NEXT_PUBLIC_CONVEX_URL: ${{ vars.NEXT_PUBLIC_CONVEX_URL || 'https://placeholder.convex.cloud' }}
+          # Required at module init, never contacted by a build. Loopback, so it
+          # can never reach a real deployment: a repo-level variable would point
+          # PR CI at whatever plane it names, and a made-up cloud name could be
+          # claimed by someone else.
+          NEXT_PUBLIC_CONVEX_URL: 'http://127.0.0.1:3210'
           NEXT_PUBLIC_SITE_URL: ${{ vars.NEXT_PUBLIC_SITE_URL || 'http://localhost:3000' }}
 
       # The same two paths, in the same order, as setup-ci's restore: actions/cache
@@ -121,6 +140,9 @@ jobs:
     if: github.event.pull_request.draft == false
     runs-on: ubuntu-latest
     timeout-minutes: 15
+
+    permissions:
+      contents: read
 
     steps:
       - name: Checkout
@@ -149,7 +171,9 @@ jobs:
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: ~/.cache/ms-playwright
-          key: playwright-${{ runner.os }}-${{ steps.playwright-version.outputs.version }}
+          # The architecture is part of the key: browser binaries are native,
+          # so an x64 entry restored on an arm64 runner would not start.
+          key: playwright-${{ runner.os }}-${{ runner.arch }}-${{ steps.playwright-version.outputs.version }}
 
       - name: Install Playwright browsers
         if: steps.playwright-cache.outputs.cache-hit != 'true'
@@ -163,7 +187,10 @@ jobs:
       - name: Build web app
         run: npx nx build web
         env:
-          NEXT_PUBLIC_CONVEX_URL: ${{ vars.NEXT_PUBLIC_CONVEX_URL || 'https://placeholder.convex.cloud' }}
+          # Loopback, as in the Test job's build. The specs that ship with the
+          # scaffold need no backend; a spec that does should start a throwaway
+          # one in this job, never sign in to a shared deployment.
+          NEXT_PUBLIC_CONVEX_URL: 'http://127.0.0.1:3210'
           NEXT_PUBLIC_SITE_URL: ${{ vars.NEXT_PUBLIC_SITE_URL || 'http://localhost:3000' }}
 
       - name: Run E2E tests
@@ -176,10 +203,10 @@ jobs:
             --output-style=stream \
             -- --max-failures=5
         env:
-          NEXT_PUBLIC_CONVEX_URL: ${{ vars.NEXT_PUBLIC_CONVEX_URL || 'https://placeholder.convex.cloud' }}
+          NEXT_PUBLIC_CONVEX_URL: 'http://127.0.0.1:3210'
           NEXT_PUBLIC_SITE_URL: ${{ vars.NEXT_PUBLIC_SITE_URL || 'http://localhost:3000' }}
           # Mobile (mobile-e2e): the Vite dev server reads VITE_* from the environment.
-          VITE_CONVEX_URL: ${{ vars.NEXT_PUBLIC_CONVEX_URL || 'https://placeholder.convex.cloud' }}
+          VITE_CONVEX_URL: 'http://127.0.0.1:3210'
           FORCE_COLOR: '1'
 
       - name: Upload Playwright report

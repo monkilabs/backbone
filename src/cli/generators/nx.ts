@@ -140,6 +140,9 @@ export async function generateNxWorkspace(
     delete devDeps['@nx/next'];
     deps['astro'] = deps['astro'] ?? TEMPLATE_VERSIONS.astro;
     deps['@astrojs/node'] = deps['@astrojs/node'] ?? TEMPLATE_VERSIONS.astrojsNode;
+    // The web app's typecheck target runs `astro check`, which otherwise stops
+    // to ask whether to install this, and hangs a CI run.
+    devDeps['@astrojs/check'] = devDeps['@astrojs/check'] ?? TEMPLATE_VERSIONS.astrojsCheck;
     // Astro is the one nx-workspace path that tests with Vitest (the Jest
     // configs ship only with the React templates) — see create.ts.
     devDeps['vitest'] = devDeps['vitest'] ?? TEMPLATE_VERSIONS.vitest;

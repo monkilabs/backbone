@@ -33,7 +33,7 @@ class FakeConvexError<T> extends Error {
 }
 
 type AuthResult = { error: string | null; signingIn?: boolean };
-type Auth = Record<'signIn' | 'signUp' | 'verifyEmail' | 'resetPassword' | 'confirmPasswordReset' | 'signOut', (...args: string[]) => Promise<AuthResult>>;
+type Auth = Record<'signIn' | 'signUp' | 'resendSignUpCode' | 'verifyEmail' | 'resetPassword' | 'confirmPasswordReset' | 'signOut', (...args: string[]) => Promise<AuthResult>>;
 
 let outDir: string;
 let compiled: string;
@@ -142,13 +142,70 @@ describe('the standalone useAuth', () => {
     expect(result.error).toBe(message);
   });
 
-  it('tells a sign-up that the account already exists', async () => {
+  it.each([
+    ['verifyEmail', (auth: Auth) => auth.verifyEmail('ada@example.com', '123456')],
+    ['confirmPasswordReset', (auth: Auth) => auth.confirmPasswordReset('ada@example.com', '123456', 'hunter2hunter2')],
+  ])('%s says the code is wrong or expired, without logging it as a failure', async (_flow, act) => {
     const { auth, signIn } = load();
-    signIn.mockRejectedValue(devError('Account ada@example.com already exists'));
+    signIn.mockRejectedValue(new FakeConvexError({ code: 'InvalidCode' }));
+
+    expect((await act(auth)).error).toBe('That code is wrong or has expired. Check it, or start again to get a new one.');
+    expect(console.error).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['the server refuses an existing address', new FakeConvexError({ code: 'AccountExists' })],
+    ['a dev deployment reports a racing sign-up', devError('Account ada@example.com already exists')],
+  ])('tells a sign-up that the account already exists when %s', async (_case, error) => {
+    const { auth, signIn } = load();
+    signIn.mockRejectedValue(error);
 
     await expect(auth.signUp('ada@example.com', 'hunter2hunter2', 'Ada', 'Lovelace')).resolves.toEqual({
-      error: 'An account with this email already exists',
+      error: 'An account with this email already exists. Sign in to finish, or reset your password.',
     });
+  });
+
+  it('signs straight out again if a sign-up signed an existing account in', async () => {
+    const { auth, signIn, signOut } = load();
+    signIn.mockResolvedValue({ signingIn: true });
+
+    await expect(auth.signUp('ada@example.com', 'hunter2hunter2', 'Ada', 'Lovelace')).resolves.toEqual({
+      error: 'An account with this email already exists. Sign in to finish, or reset your password.',
+    });
+    expect(signOut).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ['signIn', (auth: Auth) => auth.signIn('ada@example.com', 'hunter2hunter2')],
+    ['signUp', (auth: Auth) => auth.signUp('ada@example.com', 'hunter2hunter2', 'Ada', 'Lovelace')],
+  ])('%s says to wait when the address has had too many codes', async (_flow, act) => {
+    const { auth, signIn } = load();
+    signIn.mockRejectedValue(new FakeConvexError({ code: 'RateLimited' }));
+
+    expect((await act(auth)).error).toBe('Too many attempts. Please try again later.');
+  });
+
+  it.each([true, false])('says whether setting a new password signed the account in (%s)', async (signingIn) => {
+    const { auth, signIn } = load();
+    signIn.mockResolvedValue({ signingIn });
+
+    await expect(auth.confirmPasswordReset('ada@example.com', '123456', 'new-password-1')).resolves.toEqual({ error: null, signingIn });
+    expect(signIn).toHaveBeenCalledWith('password', {
+      email: 'ada@example.com',
+      code: '123456',
+      newPassword: 'new-password-1',
+      flow: 'reset-verification',
+    });
+  });
+
+  // Convex's sign-up already says when an address is taken, so the sign-up
+  // step's new code may come from signing in again, as it always has.
+  it("sends the sign-up step's new code by signing in again with the password", async () => {
+    const { auth, signIn } = load();
+    signIn.mockResolvedValue({ signingIn: false });
+
+    await expect(auth.resendSignUpCode('ada@example.com', 'hunter2hunter2')).resolves.toEqual({ error: null, signingIn: false });
+    expect(signIn).toHaveBeenCalledWith('password', { email: 'ada@example.com', password: 'hunter2hunter2', flow: 'signIn' });
   });
 
   it('stores the locale before each email flow and passes a sign-in through', async () => {

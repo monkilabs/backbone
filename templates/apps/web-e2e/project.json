@@ -21,6 +21,10 @@
     "lint": {
       "executor": "@nx/eslint:lint",
       "options": { "lintFilePatterns": ["apps/web-e2e/**/*.{ts,tsx}"] }
+    },
+    "typecheck": {
+      "executor": "nx:run-commands",
+      "options": { "command": "tsc -p apps/web-e2e/tsconfig.json --noEmit" }
     }
   }
 }

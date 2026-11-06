@@ -4,11 +4,14 @@ import { v } from 'convex/values';
 export const getAuthUserId = jest.fn();
 export const modifyAccountCredentials = jest.fn(async () => undefined);
 export const createAccount = jest.fn();
+export const retrieveAccount = jest.fn();
+export const getAuthSessionId = jest.fn(async () => null);
+export const invalidateSessions = jest.fn(async () => undefined);
 export const convexAuth = jest.fn(() => ({ auth: {}, signIn: {}, signOut: {}, store: {} }));
 
 /**
- * The auth library's own tables, as @convex-dev/auth 0.0.80 defines them
- * (`dist/server/implementation/types.js`; unchanged through 0.0.96). The real
+ * The auth library's own tables, as @convex-dev/auth 0.0.96 defines them
+ * (`dist/server/implementation/types.js`, unchanged since 0.0.80). The real
  * module is ESM-only, so this CommonJS Jest cannot load it, and schema.ts
  * spreads whatever this exports. With `{}` here, the shared fake backend
  * (`../fakeConvex.ts`) would refuse every function that touches sessions or

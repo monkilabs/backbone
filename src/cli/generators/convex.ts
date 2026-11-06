@@ -35,14 +35,24 @@ import { api } from '../../../../convex/_generated/api';
 // carry a stack trace, internals, or whether an account exists.
 const AUTH_MESSAGES = {
   invalidCredentials: 'Invalid email or password. After several failed attempts, wait a while before trying again.',
-  accountExists: 'An account with this email already exists',
+  invalidCode: 'That code is wrong or has expired. Check it, or start again to get a new one.',
+  // Also what a half-finished sign-up hears: signing in sends a new code.
+  accountExists: 'An account with this email already exists. Sign in to finish, or reset your password.',
   signInFailed: 'Sign in failed. Please try again.',
   signUpFailed: 'Sign up failed. Please try again.',
   verifyFailed: 'Verification failed. Check the code and try again.',
   resetFailed: 'Password reset failed. Please try again.',
   resetConfirmFailed: 'Password reset failed. Check the code and try again.',
   signOutFailed: 'Sign out failed. Please try again.',
+  rateLimited: 'Too many attempts. Please try again later.',
 } as const;
+
+/** The code a ConvexError from convex/auth.ts carries, if it is one. */
+function errorCode(e: unknown): unknown {
+  if (!(e instanceof ConvexError)) return undefined;
+  const data: unknown = e.data;
+  return typeof data === 'object' && data !== null ? (data as { code?: unknown }).code : undefined;
+}
 
 /**
  * An unknown email, a wrong password or a locked account. convex/auth.ts sends
@@ -50,12 +60,7 @@ const AUTH_MESSAGES = {
  * redact; the message test covers a dev deployment without that translation.
  */
 function isInvalidCredentials(e: unknown): boolean {
-  if (e instanceof ConvexError) {
-    const data: unknown = e.data;
-    if (typeof data === 'object' && data !== null && (data as { code?: unknown }).code === 'InvalidCredentials') {
-      return true;
-    }
-  }
+  if (errorCode(e) === 'InvalidCredentials') return true;
   const message = e instanceof Error ? e.message : String(e);
   return /\\b(?:InvalidAccountId|InvalidSecret|TooManyFailedAttempts)\\b/.test(message);
 }
@@ -79,6 +84,7 @@ export function useAuth() {
       // One message for an unknown email and a wrong password, so sign-in
       // doesn't reveal who has an account.
       if (isInvalidCredentials(e)) return { error: AUTH_MESSAGES.invalidCredentials, signingIn: false };
+      if (errorCode(e) === 'RateLimited') return { error: AUTH_MESSAGES.rateLimited, signingIn: false };
       return { error: failure('signIn', e, AUTH_MESSAGES.signInFailed), signingIn: false };
     }
   }
@@ -86,16 +92,28 @@ export function useAuth() {
   async function signUp(email: string, password: string, firstName: string, lastName: string) {
     try {
       await storeLocaleForEmail({ email, locale: 'en' });
-      await convexSignIn('password', {
+      const result = await convexSignIn('password', {
         email,
         password,
         name: \`\${firstName} \${lastName}\`,
         flow: 'signUp',
       });
-      return { error: null as string | null };
+      if (result.signingIn) {
+        // A sign-up that matched an existing account and its password signed
+        // that account in: undo it, so the form never works as a sign-in.
+        // convex/auth.ts refuses that sign-up first; this covers a backend
+        // without it. A new account isn't signed in until its email code is
+        // verified; drop \`verify\` from convex/auth.ts and remove this too, or
+        // every new account is signed straight out.
+        await convexSignOut();
+        return { error: AUTH_MESSAGES.accountExists };
+      }
+      // A new account waits for its emailed code: the page asks for it.
+      return { error: null as string | null, signingIn: false };
     } catch (e) {
       const message = e instanceof Error ? e.message : String(e);
-      if (/already exists/i.test(message)) return { error: AUTH_MESSAGES.accountExists };
+      if (errorCode(e) === 'AccountExists' || /already exists/i.test(message)) return { error: AUTH_MESSAGES.accountExists };
+      if (errorCode(e) === 'RateLimited') return { error: AUTH_MESSAGES.rateLimited };
       return { error: failure('signUp', e, AUTH_MESSAGES.signUpFailed) };
     }
   }
@@ -110,6 +128,8 @@ export function useAuth() {
       });
       return { error: null as string | null };
     } catch (e) {
+      // A mistyped or expired code is the user's to fix, not a failure to log.
+      if (errorCode(e) === 'InvalidCode') return { error: AUTH_MESSAGES.invalidCode };
       return { error: failure('verifyEmail', e, AUTH_MESSAGES.verifyFailed) };
     }
   }
@@ -129,10 +149,13 @@ export function useAuth() {
 
   async function confirmPasswordReset(email: string, code: string, newPassword: string) {
     try {
-      await convexSignIn('password', { email, code, newPassword, flow: 'reset-verification' });
-      return { error: null as string | null };
+      // The library signs the account in with its new password; the page
+      // goes into the app then, or to sign-in on a backend that doesn't.
+      const result = await convexSignIn('password', { email, code, newPassword, flow: 'reset-verification' });
+      return { error: null as string | null, signingIn: result.signingIn };
     } catch (e) {
-      return { error: failure('confirmPasswordReset', e, AUTH_MESSAGES.resetConfirmFailed) };
+      if (errorCode(e) === 'InvalidCode') return { error: AUTH_MESSAGES.invalidCode, signingIn: false };
+      return { error: failure('confirmPasswordReset', e, AUTH_MESSAGES.resetConfirmFailed), signingIn: false };
     }
   }
 
@@ -145,7 +168,14 @@ export function useAuth() {
     }
   }
 
-  return { signIn, signUp, verifyEmail, resetPassword, confirmPasswordReset, signOut };
+  // The sign-up step's "Send a new code": signing in again is how an account
+  // whose email isn't verified yet gets one. (Sign-up already says when an
+  // address is taken, so this tells nothing more.)
+  function resendSignUpCode(email: string, password: string) {
+    return signIn(email, password);
+  }
+
+  return { signIn, signUp, resendSignUpCode, verifyEmail, resetPassword, confirmPasswordReset, signOut };
 }
 `;
 
@@ -311,6 +341,7 @@ export async function generateConvex(
     convex: TEMPLATE_VERSIONS.convex,
     '@convex-dev/auth': TEMPLATE_VERSIONS.convexDevAuth,
     '@auth/core': TEMPLATE_VERSIONS.authCore,
+    oslo: TEMPLATE_VERSIONS.oslo,
   };
   pkg.dependencies = { ...pkg.dependencies, ...convexDeps };
   await writeFile(pkgPath, JSON.stringify(pkg, null, 2) + '\n', 'utf8');

@@ -1,11 +1,14 @@
 name: Setup CI environment
 description: >
-  Shared setup for the CI test and e2e jobs: fetches the base branch, installs
-  Node + npm dependencies, and restores the Nx cache.
+  Shared setup for the CI test and e2e jobs: fetches the base branch (and
+  main), installs Node + npm dependencies, and restores the Nx cache.
 
 inputs:
   base-ref:
-    description: Base ref to fetch for `nx affected` (typically the PR base, e.g. `main`).
+    description: >
+      The PR base to fetch (typically `main`). `nx affected` always compares with
+      `origin/main`, which is fetched too when the base is another branch (a
+      stacked PR).
     required: true
   nx-cache-key-prefix:
     description: >
@@ -37,9 +40,23 @@ runs:
       # is what `git fetch` does for its configured refspecs anyway; only the
       # explicit form needs the sign. PR runs create the ref fresh and never
       # hit this.
+      #
+      # main as well, when the base is another branch: a stacked PR has the
+      # branch below it as its base, yet every `nx affected` call compares with
+      # `origin/main`, which would then not exist and fail the job before it
+      # ran anything. The PR is checked against everything not on main yet,
+      # the layers below included.
+      #
+      # The ref goes through the environment rather than into the script: a
+      # branch name is text the shell would otherwise parse.
+      env:
+        BASE_REF: ${{ inputs.base-ref }}
       run: |
         git fetch --no-tags --depth=1 origin \
-          +${{ inputs.base-ref }}:refs/remotes/origin/${{ inputs.base-ref }}
+          "+${BASE_REF}:refs/remotes/origin/${BASE_REF}"
+        if [ "${BASE_REF}" != main ]; then
+          git fetch --no-tags --depth=1 origin +main:refs/remotes/origin/main
+        fi
 
     # PIN THE NX CACHE INTO THE CHECKOUT, before it needs pinning.
     #

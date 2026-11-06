@@ -1,0 +1,158 @@
+name: Coverage Baseline
+
+# Ratchets coverage-baseline.json on main, after the merge.
+#
+# This used to happen inside PR CI: the Test job pushed the updated baseline to
+# the PR branch and then wrote itself a green "Test" commit status onto that new
+# commit. Two things were wrong with that. The status was written mid-job,
+# before the build step had even run, so it asserted a result nothing had
+# produced; and because a GITHUB_TOKEN push doesn't trigger workflows, the
+# pushed commit had no CI of its own — that status was the only thing a
+# branch-protection gate would ever have seen.
+#
+# Moving the ratchet here removes the class of problem rather than patching it:
+# PR CI is read-only and forwards no status, and the baseline is recomputed
+# from main's own merged state. Nothing is lost by deferring it —
+# scripts/check-coverage.ts only ever fails on a coverage DROP, so a PR that
+# improves coverage passes with or without the baseline being written.
+#
+# The push goes straight to main with GITHUB_TOKEN. If main is protected, let
+# GitHub Actions bypass the rule that blocks it; otherwise this run fails after
+# three attempts and says so. That bypass belongs to GitHub Actions, not to this
+# workflow: any run in the repository can use it, and a run uses the workflow
+# file from its own ref. A branch that edits this file, or adds an `on: push`
+# workflow with `contents: write`, can push to main past the rule. Grant it only
+# if everyone who can push a branch may change main without review.
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - 'apps/**'
+      - 'packages/**'
+      - 'convex/**'
+      # The whole of scripts/: the ratchet's rules live there, not only in the
+      # check-coverage.ts CLI.
+      - 'scripts/**'
+      - 'package.json'
+      - 'package-lock.json'
+      - 'jest.preset.cjs'
+      # Which files count: a change to the scope moves every number.
+      - 'jest.coverage.cjs'
+  workflow_dispatch:
+
+# Serialised, never cancelled: each run pushes a commit, so a cancelled run
+# would drop a ratchet and two concurrent ones would race on the push.
+concurrency:
+  group: coverage-baseline
+  cancel-in-progress: false
+
+jobs:
+  ratchet:
+    name: Ratchet coverage baseline
+    # main only. `workflow_dispatch` can be started from any branch, and the
+    # push below is `HEAD:main`: from a branch that descends from main, that
+    # fast-forwards every unreviewed commit on it onto main. Branch protection
+    # cannot stop it either, because this job is the one the bypass is for.
+    # This guard binds only this copy of the file: a dispatch from a branch
+    # runs that branch's copy (see the note at the top).
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    # The only job in the generated CI that writes to the repository, and it
+    # writes one file to main.
+    permissions:
+      contents: write
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - name: Setup CI environment
+        id: setup
+        uses: ./.github/actions/setup-ci
+        with:
+          base-ref: main
+          nx-cache-key-prefix: nx-cache-coverage-baseline
+          pr-or-ref: ${{ github.ref_name }}
+          run-id: ${{ github.run_id }}
+
+      # Every project, not `nx affected`. setup-ci fetches main at --depth=1,
+      # which grafts HEAD as a shallow boundary — after it, `git merge-base`
+      # fails and HEAD~1 is unreachable, so an affected computation here can
+      # resolve to nothing and run zero tasks. That failure is silent: the
+      # baseline never ratchets and the job stays green. A full run needs no
+      # git archaeology, and main's baseline should describe the whole repo.
+      #
+      # test:coverage runs one project at a time, so no two checks write
+      # coverage-baseline.json at once.
+      #
+      # --skip-nx-cache: this run is the source of the committed baseline, so
+      # every suite runs for real on every merge. A cache hit replays a task's
+      # output without running it, and the ratchet check inside it would never
+      # write the file.
+      - name: Run tests with coverage
+        run: npm run test:coverage -- --skip-nx-cache
+        env:
+          NODE_OPTIONS: --max-old-space-size=4096
+
+      - name: Commit ratcheted baseline
+        shell: bash
+        run: |
+          set -euo pipefail
+          # The job's `if:` already keeps every other ref out. This is the
+          # second lock, on the commit itself: the push publishes HEAD, so HEAD
+          # must be exactly the main commit this run was started for.
+          if [ "$GITHUB_REF" != refs/heads/main ] || [ "$(git rev-parse HEAD)" != "$GITHUB_SHA" ]; then
+            echo "::error::Refusing to push a baseline from ${GITHUB_REF} at $(git rev-parse --short HEAD): only a run on main's own commit may write to main."
+            exit 1
+          fi
+          if git diff --quiet coverage-baseline.json; then
+            echo "No baseline changes."
+            exit 0
+          fi
+
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add coverage-baseline.json
+          git commit -m "chore: ratchet coverage baseline"
+
+          # A rejected push means main moved while the suite ran — another merge
+          # landed, or someone pushed directly. Push only a baseline measured on
+          # main's current tip: when main has moved, this run's numbers belong
+          # to an older commit, and the newer commit's own run (queued in the
+          # same concurrency group) ratchets instead. Re-applying old numbers
+          # onto a newer tip can overwrite a baseline that commit set on
+          # purpose, so a moved tip skips, and only a failed push on an
+          # unchanged tip is retried.
+          for attempt in 1 2 3; do
+            if git push origin HEAD:main; then
+              echo "Pushed on attempt $attempt."
+              git --no-pager show --stat --oneline HEAD
+              exit 0
+            fi
+
+            git fetch --depth=1 origin main
+            if [ "$(git rev-parse FETCH_HEAD)" != "$GITHUB_SHA" ]; then
+              echo "::notice::main moved past ${GITHUB_SHA:0:8} while this run measured it; the run for the newer commit ratchets the baseline instead."
+              exit 0
+            fi
+            echo "Push failed on attempt $attempt with main unchanged; retrying."
+            sleep $((attempt * 5))
+          done
+
+          echo "::error::Could not push the ratcheted baseline after 3 attempts. If main is protected, let GitHub Actions bypass the rule that blocks the push."
+          exit 1
+
+      # The same two paths, in the same order, as setup-ci's restore: actions/cache
+      # versions an entry by its path list, so any other list is never restored.
+      - name: Save Nx cache
+        if: always() && !cancelled()
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: |
+            .nx/cache
+            .nx/workspace-data
+          key: ${{ steps.setup.outputs.nx-cache-primary-key }}

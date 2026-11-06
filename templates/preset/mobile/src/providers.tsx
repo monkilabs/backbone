@@ -12,6 +12,7 @@ import {
   type PlatformLinkProps,
 } from '{{scope}}/platform';
 import { createCatalogAdapter, I18nProvider } from '{{scope}}/i18n';
+import { useInitUserSettingsOnSignIn } from '{{scope}}/domain';
 import { messages } from './i18n/messages.en';
 
 // The mobile halves of the shared-code seam: same contracts as the web
@@ -55,10 +56,21 @@ const platformAdapter: PlatformAdapter = {
 
 const i18nAdapter = createCatalogAdapter(messages);
 
+function InitUserSettingsOnSignIn() {
+  useInitUserSettingsOnSignIn();
+  return null;
+}
+
 export function AppProviders({ children }: { children: ReactNode }) {
   return (
     <PlatformProvider adapter={platformAdapter}>
-      <I18nProvider adapter={i18nAdapter}>{children}</I18nProvider>
+      <I18nProvider adapter={i18nAdapter}>
+        {/* App.tsx renders this inside the Convex auth provider, so here a
+            signed-in account gets its settings row, in the app's language,
+            whichever screen it opens on. */}
+        <InitUserSettingsOnSignIn />
+        {children}
+      </I18nProvider>
     </PlatformProvider>
   );
 }

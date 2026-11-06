@@ -1,6 +1,6 @@
 'use client';
 
-import { forwardRef, type InputHTMLAttributes } from 'react';
+import { forwardRef, useId, type InputHTMLAttributes } from 'react';
 
 interface InputProps extends InputHTMLAttributes<HTMLInputElement> {
   label: string;
@@ -9,7 +9,11 @@ interface InputProps extends InputHTMLAttributes<HTMLInputElement> {
 
 export const Input = forwardRef<HTMLInputElement, InputProps>(
   ({ label, error, id, ...props }, ref) => {
-    const inputId = id || label.toLowerCase().replace(/\s+/g, '-');
+    // Generated, not built from the label: a translated label gave ids with
+    // accents and spaces, and two fields with one label shared an id, so the
+    // second field had no label of its own.
+    const generatedId = useId();
+    const inputId = id || generatedId;
     return (
       <div>
         <label htmlFor={inputId}>

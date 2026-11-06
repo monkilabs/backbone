@@ -125,16 +125,19 @@ my-app/
 │   └── __tests__/      # Jest suites on an in-memory Convex (fakeConvex.ts), Nx only
 ├── docs/               # HLD/LLD skeletons, env-vars guide, architecture ADR
 ├── .github/
-│   ├── workflows/      # ci.yml (nx affected + e2e), deploy.yml (staging),
+│   ├── workflows/      # ci.yml (nx affected + e2e, read-only), coverage-baseline.yml
+│   │                   # (ratchet after merge), deploy.yml (staging),
 │   │                   # deploy-production.yml (on published release),
-│   │                   # tag.yml (semver + draft release), mobile-build.yml
-│   ├── actions/        # setup-ci + the deploy seam: prepare-web-build,
-│   │                   # build-web-image, deploy-dokku
+│   │                   # tag.yml (semver + draft release), secret-scan.yml,
+│   │                   # mobile-build.yml
+│   ├── actions/        # setup-ci + the deploy seam: build-web-image,
+│   │                   # deploy-convex, deploy-dokku, smoke-check
 │   └── dependabot.yml  # npm + actions + docker, majors ignored
 ├── .env.d/ + .env.local.example + .envrc + .mcp.json
-├── .githooks/pre-push  # nx affected lint/build/test/coverage
-├── eslint.config.mjs   # Flat config + @nx/enforce-module-boundaries
-├── coverage-baseline.json  # Coverage ratchet state (auto-committed by CI)
+├── .githooks/pre-push  # nx affected lint, workflow shells, typecheck, coverage, build
+├── eslint.config.mjs   # typescript-eslint, react-hooks, storybook, module boundaries
+├── coverage-baseline.json  # Coverage ratchet state (committed by coverage-baseline.yml)
+├── scripts/            # check-coverage + coverage-ratchet, verify-workflow-shells/-yaml
 ├── jest.preset.cjs
 ├── apps/web/Dockerfile # Multi-stage, non-root, NEXT_PUBLIC build args
 ├── nx.json · tsconfig.base.json · package.json
@@ -146,21 +149,31 @@ my-app/
 
 ## CI / CD in generated projects
 
-The preset ships a full pipeline: `ci.yml` runs `nx affected` lint → coverage
-ratchet → build plus a Playwright e2e job on every PR; pushes to `main` deploy
-**staging**; merged PRs get a semver tag and a **draft** GitHub release;
-publishing the release deploys **production** (with main-ancestry verification).
+The preset ships a full pipeline: `ci.yml` runs `nx affected` lint → typecheck →
+coverage check → build plus a Playwright e2e job on every PR, with a read-only
+token; after a merge, `coverage-baseline.yml` raises the coverage baseline on
+`main`; `secret-scan.yml` scans PRs, pushes to `main` and, weekly, the whole
+history for committed secrets; pushes to `main` deploy **staging**; merged PRs get a semver tag and a **draft** GitHub
+release; publishing the release deploys **production** (with main-ancestry
+verification over full history, so redeploying an older tag rolls back).
 
 The deploy seam is the one MonkiLabs runs in production, ported from tinybear:
 
-1. **prepare** — `convex deploy`, once per deploy (with a retry loop for the
-   transient Cloudflare origin errors a proxied backend throws).
+1. **prepare** — checks the plane's variables are set, and for production that
+   the tagged commit is on `main`.
 2. **build** — a native image pushed to GHCR **by digest**, then signed with
-   keyless cosign (OIDC — no key to store or rotate).
-3. **deploy** — `deploy-dokku` verifies that signature and ships the **digest**,
+   keyless cosign (OIDC — no key to store or rotate). Its layer cache lives in
+   GHCR, out of the Actions cache budget.
+3. **deploy-convex** — `convex deploy`, only once the image is signed, and only
+   when the key, the backend it deploys to and the Convex URL the image was
+   built with all name one deployment of this plane. A plane with no Convex
+   credentials fails here rather than skipping the backend.
+4. **deploy** — `deploy-dokku` verifies that signature and ships the **digest**,
    never a tag: a tag is mutable, so `deploy :production` could otherwise ship
    different bytes than the ones CI signed. SSH runs through a Cloudflare Tunnel
-   with a pinned host key, so port 22 stays shut to the internet.
+   with a pinned host key and keepalives, so port 22 stays shut to the internet;
+   the node's concurrent-pull race is retried.
+5. **smoke-check** — the site must answer at `/`, and Convex a public query.
 
 Single-arch (amd64) by design — the app nodes are x86. The action comments spell
 out how to add an arm64 leg if you ever need one.
@@ -179,11 +192,36 @@ the scaffold — a fresh repo is inert until they exist.
 | **Secrets** | `DOKKU_DEPLOY_SSH_KEY` | Deploy-only key accepted for the `dokku` user |
 | | `GHCR_READ_TOKEN` | PAT with `read:packages`. **Not optional:** `GITHUB_TOKEN` is refused for a private package's `.sig` tag at any scope, so signature verification fails without it |
 | | `DOKKU_ACCESS_CLIENT_SECRET` | Cloudflare Access service token |
-| | `CONVEX_SELF_HOSTED_ADMIN_KEY` | Convex deployment admin key |
+| | `CONVEX_SELF_HOSTED_ADMIN_KEY` | Self-hosted Convex admin key (`<instance>\|<secret>`), with `CONVEX_SELF_HOSTED_URL`. Or, for Convex Cloud, `CONVEX_DEPLOY_KEY` instead: that deployment's deploy key (`prod:<deployment>\|…`). Exactly one of the two, set on the environment: a repo-level key reaches both planes, and the check refuses it on the wrong one |
 | **Variables** | `DOKKU_APP`, `DOKKU_HOST` | The app name and node from the infra factory |
 | | `DOKKU_SSH_KNOWN_HOSTS` | Pinned host key line(s). The deploy **refuses to run** if empty — an unauthenticated channel to production is MITM-able |
 | | `DOKKU_ACCESS_CLIENT_ID` | Cloudflare Access service token ID |
-| | `NEXT_PUBLIC_CONVEX_URL`, `NEXT_PUBLIC_SITE_URL`, `CONVEX_SELF_HOSTED_URL` | Per-environment URLs |
+| | `NEXT_PUBLIC_CONVEX_URL`, `NEXT_PUBLIC_SITE_URL`, `CONVEX_SELF_HOSTED_URL` | Per-environment URLs. Self-hosted, `NEXT_PUBLIC_CONVEX_URL` and `CONVEX_SELF_HOSTED_URL` must be the same backend, named `db.<zone>` on production and `db-staging.<zone>` on staging unless `CONVEX_INSTANCE_NAME` is set. On Convex Cloud, `NEXT_PUBLIC_CONVEX_URL` is the deployment's `https://<deployment>.convex.cloud`. The smoke check needs the site to answer `/` publicly, without redirecting to another host |
+| | `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Supabase backend only: the plane's project URL and anon key (Dashboard → Settings → API). Both are inlined into the image at build time, and the deploy refuses a plane missing one. The anon key ships to every browser, so it is a variable, not a secret; RLS guards the data |
+| | `CONVEX_INSTANCE_NAME` | Optional: the instance (self-hosted) or deployment (Convex Cloud behind a custom domain) the key must belong to, when the URL does not name it. It replaces the name derived from the URL, so outside the `db.` / `db-staging.` naming nothing tells staging from production any more: set it per environment, never at repo level |
+| | `VITE_CONVEX_URL` | Optional, repo level: the backend `mobile-v*` builds use |
+
+A Convex-backed deploy fails without Convex credentials: each plane needs
+exactly one of `CONVEX_DEPLOY_KEY` or the self-hosted URL + admin key pair, or
+`deploy-convex` stops the release before Dokku flips.
+
+`coverage-baseline.yml` pushes the new baseline to `main` with `GITHUB_TOKEN`: if
+`main` is protected, let GitHub Actions bypass the rule, or the run fails.
+Its job runs only when the run's ref is `main`, but that guard protects only
+the copy of the workflow on `main`. A run uses the workflow file from the
+ref it runs on: a manual run started from another branch runs that branch's
+copy, and a push runs workflows that are not merged into the default branch
+([events that trigger workflows][gh-events]; `GITHUB_WORKFLOW_REF` names the
+ref the file came from, [variables][gh-vars]). The bypass belongs to GitHub
+Actions, not to this workflow, so it covers every run in the repository. A
+branch that drops the guard, or adds an `on: push` workflow with
+`contents: write`, can push to `main` past the rule. So grant the bypass only
+if everyone who can push a branch may also change `main` without review.
+[`.opencastle/KNOWN-ISSUES.md`](.opencastle/KNOWN-ISSUES.md) records a way to
+narrow it.
+
+[gh-events]: https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows
+[gh-vars]: https://docs.github.com/en/actions/reference/workflows-and-actions/variables
 
 The factory's `cosign verify` runs `--certificate-identity-regexp` against the
 repo that built the image; the generated workflows pass

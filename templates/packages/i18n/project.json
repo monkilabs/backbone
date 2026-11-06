@@ -38,6 +38,12 @@
           "packages/i18n/**/*.{ts,tsx}"
         ]
       }
+    },
+    "typecheck": {
+      "executor": "nx:run-commands",
+      "options": {
+        "command": "tsc -p packages/i18n/tsconfig.json --noEmit"
+      }
     }
   }
 }

@@ -93,4 +93,25 @@ describe('generateReadme()', () => {
       expect(env).toContain('RESEND_API_KEY');
     });
   });
+
+  describe('Nx + Next.js + Convex', () => {
+    const richReadme = async (payments: CliOptions['payments']) => {
+      await generateReadme('my-app', OUT_DIR, makeOptions({ monorepo: 'nx', payments }));
+      return vol.readFileSync(`${OUT_DIR}/README.md`, 'utf8') as string;
+    };
+
+    // convex/stripe.ts keeps the plan while a subscription is past due, so
+    // the plan ends only if Stripe is set to give up on it.
+    it("with Stripe, says to end a subscription after Stripe's last retry", async () => {
+      const readme = await richReadme('stripe');
+      expect(readme).toContain('npx convex env set STRIPE_WEBHOOK_SECRET');
+      expect(readme).toMatch(/after the last retry of a failed payment to cancel the subscription or mark it unpaid/);
+    });
+
+    it('without payments, says nothing about Stripe retries', async () => {
+      const readme = await richReadme('none');
+      expect(readme).not.toContain('STRIPE');
+      expect(readme).not.toContain('last retry');
+    });
+  });
 });

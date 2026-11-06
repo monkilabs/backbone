@@ -20,10 +20,18 @@ env:
   REGISTRY: ghcr.io
   IMAGE_NAME: ${{ github.repository }}
 
-# Three jobs: prepare -> build+sign -> deploy.
+# prepare -> build+sign -> deploy.
+# >>> convex-deploy
+# Between build and deploy, deploy-convex pushes the Convex functions: the
+# first irreversible step, so it waits for the image.
+# <<< convex-deploy
 # The ref resolution + main-ancestry gate runs ONCE in `prepare`, which exports
-# the verified SHA; every later job checks out that SHA, so what gets built is
-# exactly what passed the gate.
+# the verified SHA. `build` checks out that SHA, so what gets built is exactly
+# what passed the gate (the deploy job's comment says which ref each job's
+# actions come from).
+# >>> convex-deploy
+# deploy-convex checks it out too, so what reaches the backend passed it as well.
+# <<< convex-deploy
 jobs:
   prepare:
     name: Prepare (once)
@@ -49,10 +57,17 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           ref: ${{ steps.checkout-ref.outputs.value }}
-          # Shallow clone with enough history to verify main-ancestry. Production
-          # releases always deploy a recent tag, so 100 commits is comfortably
-          # more than the merge-base distance.
-          fetch-depth: 100
+          # FULL history. A shallow window (this was `fetch-depth: 100`, on the
+          # assumption that a release always deploys a recent tag) fails in the
+          # worst direction: a tag further behind main's tip than the window
+          # has its merge base outside it, so `--is-ancestor` reports false and
+          # the gate refuses a legitimate release as "not on main history".
+          # Re-running does not help.
+          #
+          # Redeploying an OLDER tag is exactly what you reach for during an
+          # incident, and is the case most likely to exceed any window. Fetch
+          # everything and let the ancestry check mean what it says.
+          fetch-depth: 0
 
       - name: Verify production deploy ref is on main history
         id: deploy-ref
@@ -62,7 +77,9 @@ jobs:
           # pipefail matters below: `printf | sed` would otherwise report sed's
           # status, so a failed printf would pass silently.
           set -euo pipefail
-          git fetch --force --depth=100 origin main:refs/remotes/origin/main
+          # Unshallowed for the same reason as fetch-depth above: a --depth here
+          # would re-impose the window the checkout just removed.
+          git fetch --force origin main:refs/remotes/origin/main
           if ! git merge-base --is-ancestor HEAD refs/remotes/origin/main; then
             echo "Ref '$DEPLOY_REF' is not on main history; refusing production deploy" >&2
             exit 1
@@ -89,15 +106,29 @@ jobs:
       # that inherits production URLs talks to the production backend.
       - name: Verify the production plane is configured
         env:
+          # >>> convex-deploy
           CONVEX_URL: ${{ vars.NEXT_PUBLIC_CONVEX_URL }}
+          # <<< convex-deploy
+          # >>> supabase-deploy
+          # Both are public (inlined into the client bundle), so variables.
+          SUPABASE_URL: ${{ vars.NEXT_PUBLIC_SUPABASE_URL }}
+          SUPABASE_ANON_KEY: ${{ vars.NEXT_PUBLIC_SUPABASE_ANON_KEY }}
+          # <<< supabase-deploy
           SITE_URL: ${{ vars.NEXT_PUBLIC_SITE_URL }}
           DOKKU_APP: ${{ vars.DOKKU_APP }}
           DOKKU_HOST: ${{ vars.DOKKU_HOST }}
           DOKKU_SSH_KNOWN_HOSTS: ${{ vars.DOKKU_SSH_KNOWN_HOSTS }}
         run: |
           set -euo pipefail
+          required=(SITE_URL DOKKU_APP DOKKU_HOST DOKKU_SSH_KNOWN_HOSTS)
+          # >>> convex-deploy
+          required+=(CONVEX_URL)
+          # <<< convex-deploy
+          # >>> supabase-deploy
+          required+=(SUPABASE_URL SUPABASE_ANON_KEY)
+          # <<< supabase-deploy
           missing=()
-          for v in CONVEX_URL SITE_URL DOKKU_APP DOKKU_HOST DOKKU_SSH_KNOWN_HOSTS; do
+          for v in "${required[@]}"; do
             [ -n "${!v:-}" ] || missing+=("$v")
           done
           if [ ${#missing[@]} -gt 0 ]; then
@@ -105,22 +136,21 @@ jobs:
             echo "Set them as environment variables on the production environment." >&2
             exit 1
           fi
-          echo "production plane: $SITE_URL -> $CONVEX_URL"
-
-      - name: Prepare
-        uses: ./.github/actions/prepare-web-build
-        # >>> convex-deploy
-        with:
-          convex-deploy-key: ${{ secrets.CONVEX_DEPLOY_KEY }}
-          convex-self-hosted-url: ${{ vars.CONVEX_SELF_HOSTED_URL }}
-          convex-self-hosted-admin-key: ${{ secrets.CONVEX_SELF_HOSTED_ADMIN_KEY }}
+          echo "production plane: $SITE_URL"
+          # >>> convex-deploy
+          echo "production backend: $CONVEX_URL"
           # <<< convex-deploy
+          # >>> supabase-deploy
+          echo "production backend: $SUPABASE_URL"
+          # <<< supabase-deploy
 
   build:
     name: Build + sign
     needs: prepare
     runs-on: ubuntu-24.04
     environment: production
+    # The release identity: what cosign signed and what the dokku seam deploys.
+    # A step output is job-local, so publish it.
     outputs:
       digest: ${{ steps.image.outputs.digest }}
     permissions:
@@ -138,27 +168,87 @@ jobs:
         uses: ./.github/actions/build-web-image
         with:
           image-repo: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}
+          cache-scope: production
           tags: |
             ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:production
             ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:${{ needs.prepare.outputs.image_tag }}
             ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:sha-${{ needs.prepare.outputs.sha }}
           ghcr-username: ${{ github.actor }}
           ghcr-token: ${{ secrets.GITHUB_TOKEN }}
+          # >>> convex-deploy
           next-public-convex-url: ${{ vars.NEXT_PUBLIC_CONVEX_URL }}
+          # <<< convex-deploy
+          # >>> supabase-deploy
+          next-public-supabase-url: ${{ vars.NEXT_PUBLIC_SUPABASE_URL }}
+          next-public-supabase-anon-key: ${{ vars.NEXT_PUBLIC_SUPABASE_ANON_KEY }}
+          # <<< supabase-deploy
           next-public-site-url: ${{ vars.NEXT_PUBLIC_SITE_URL }}
 
-  deploy:
-    name: Deploy production
-    needs: build
+  # >>> convex-deploy
+  # The first irreversible act of a release, deliberately after the image
+  # exists. It used to run inside `prepare`, BEFORE the build, so a build
+  # failure left production's backend ahead of a frontend that never shipped,
+  # with nothing to roll back to.
+  #
+  # Activation order is still backend-first: Convex goes live, THEN Dokku
+  # flips. Only the fallible, freely-retryable work moved ahead of it. It
+  # checks out the gated SHA, so a rollback to an older tag rolls the
+  # functions back with the image.
+  deploy-convex:
+    name: Deploy Convex
+    needs: [prepare, build]
     runs-on: ubuntu-24.04
     environment: production
     permissions:
       contents: read
-      # No `packages: write` needed: the signature is read with GHCR_READ_TOKEN,
-      # because GITHUB_TOKEN is refused for a private package's `.sig` tag at
-      # any scope.
-      packages: read
     steps:
+      - name: Checkout the resolved SHA
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ needs.prepare.outputs.sha }}
+
+      - name: Deploy Convex functions
+        uses: ./.github/actions/deploy-convex
+        with:
+          plane: production
+          # The URL the image was built with: the deploy must target it.
+          convex-url: ${{ vars.NEXT_PUBLIC_CONVEX_URL }}
+          convex-deploy-key: ${{ secrets.CONVEX_DEPLOY_KEY }}
+          convex-self-hosted-url: ${{ vars.CONVEX_SELF_HOSTED_URL }}
+          convex-self-hosted-admin-key: ${{ secrets.CONVEX_SELF_HOSTED_ADMIN_KEY }}
+          convex-instance-name: ${{ vars.CONVEX_INSTANCE_NAME }}
+  # <<< convex-deploy
+
+  deploy:
+    name: Deploy production
+    needs:
+      - build
+      # >>> convex-deploy
+      - deploy-convex
+      # <<< convex-deploy
+    runs-on: ubuntu-24.04
+    environment: production
+    # contents: read for the checkout only. No packages scope: the signature
+    # is read with GHCR_READ_TOKEN, because GITHUB_TOKEN is refused for a
+    # private package's `.sig` tag at any scope.
+    permissions:
+      contents: read
+    steps:
+      # WHICH COMPOSITES RUN. This checkout is the workflow's own ref (the
+      # release tag, or the branch a dispatch runs from), so deploy-dokku and
+      # smoke-check are that ref's copies. `build` checks out the gated SHA,
+      # so build-web-image is the copy the deployed commit shipped with, fed
+      # this workflow's inputs; verify-workflow-yaml checks only the current
+      # pairing, never an older tag's action against today's call site.
+      # >>> convex-deploy
+      #
+      # deploy-convex checks out the gated SHA too. Redeploying a tag cut
+      # before .github/actions/deploy-convex existed therefore fails at
+      # "Deploy Convex" with the action not found: after the image is built
+      # and before anything is deployed, so nothing is half-applied. Roll such
+      # a release back forward instead: revert on main and release the revert.
+      # Tags cut after it roll back normally.
+      # <<< convex-deploy
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
@@ -176,3 +266,17 @@ jobs:
           registry-password: ${{ secrets.GHCR_READ_TOKEN }}
           access-client-id: ${{ vars.DOKKU_ACCESS_CLIENT_ID }}
           access-client-secret: ${{ secrets.DOKKU_ACCESS_CLIENT_SECRET }}
+
+      # Nothing verified a deploy before this: the flip reports success once
+      # the container accepts a connection, whether or not it serves.
+      - name: Smoke check
+        uses: ./.github/actions/smoke-check
+        with:
+          site-url: ${{ vars.NEXT_PUBLIC_SITE_URL }}
+          # >>> convex-deploy
+          convex-url: ${{ vars.NEXT_PUBLIC_CONVEX_URL }}
+          # Public and argument-free in convex/userSettings.ts: it returns null
+          # without a session, so it needs no credentials, and it still runs
+          # the deployed bundle's auth code rather than the backend's /version.
+          convex-query: userSettings:getSettings
+          # <<< convex-deploy

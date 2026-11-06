@@ -2,6 +2,8 @@ import { describe, it, expect } from 'vitest';
 import { readdirSync, readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { buildSimpleWorkflow } from '../cli/generators/github-actions.js';
+import type { CliOptions } from '../cli/types.js';
 
 /**
  * Asserts invariants of the SHIPPED template files, read from the real
@@ -10,6 +12,114 @@ import { fileURLToPath } from 'node:url';
  */
 const TEMPLATES = resolve(dirname(fileURLToPath(import.meta.url)), '../../templates');
 const read = (rel: string) => readFileSync(join(TEMPLATES, rel), 'utf8');
+
+/** Every `.yml` under templates/ci, as a path relative to templates/. */
+function ciYamlFiles(dir = 'ci'): string[] {
+  return readdirSync(join(TEMPLATES, dir), { withFileTypes: true }).flatMap((entry) => {
+    const rel = `${dir}/${entry.name}`;
+    if (entry.isDirectory()) return ciYamlFiles(rel);
+    return entry.name.endsWith('.yml') ? [rel] : [];
+  });
+}
+
+const ciWorkflows = () =>
+  readdirSync(join(TEMPLATES, 'ci/workflows'))
+    .filter((f) => f.endsWith('.yml'))
+    .map((f) => `ci/workflows/${f}`);
+
+/**
+ * The single `deploy.yml` the generator writes for every stack off the rich
+ * path, for each deployment target and each backend that adds a step.
+ */
+function simpleWorkflows(): Array<[string, string]> {
+  const out: Array<[string, string]> = [];
+  for (const deployment of ['none', 'vercel', 'netlify', 'cloudflare', 'dokku'] as const) {
+    for (const backend of ['convex', 'prisma', 'supabase'] as const) {
+      const options = {
+        projectName: 'demo', monorepo: 'turborepo', framework: 'astro', backend, cms: 'none',
+        testing: 'none', deployment, mobile: 'none', packages: { uiLib: false, emailLib: false, llmLib: false },
+        payments: 'none', observability: 'none',
+      } as unknown as CliOptions;
+      out.push([`simple deploy.yml (${deployment}, ${backend})`, buildSimpleWorkflow('demo', options)]);
+    }
+  }
+  return out;
+}
+
+/**
+ * A YAML block-scalar header: `|` or `>`, then an indentation indicator (1-9)
+ * and a chomping indicator (`+` or `-`) in either order, each optional, then
+ * an optional comment (YAML 1.2, 8.1.1).
+ */
+const BLOCK_SCALAR_HEADER = /^[|>](?:[1-9][+-]?|[+-][1-9]?)?(?:\s+#.*)?$/;
+
+/**
+ * The body of every `run:` in a workflow or action: the block under a
+ * block-scalar header, or an inline value with any more-indented lines that
+ * continue it (a plain or quoted scalar may span lines).
+ */
+function runBodies(content: string): string[] {
+  const lines = content.split('\n');
+  const bodies: string[] = [];
+  lines.forEach((line, i) => {
+    const m = line.match(/^(\s*)(-\s+)?run:(.*)$/);
+    if (!m) return;
+    const indent = m[1].length + (m[2]?.length ?? 0);
+    const value = m[3].trim();
+    const rest: string[] = [];
+    for (const next of lines.slice(i + 1)) {
+      if (next.trim() !== '' && next.length - next.trimStart().length <= indent) break;
+      rest.push(next);
+    }
+    while (rest.length > 0 && rest[rest.length - 1].trim() === '') rest.pop();
+    bodies.push(BLOCK_SCALAR_HEADER.test(value) ? rest.join('\n') : [value, ...rest].join('\n'));
+  });
+  return bodies;
+}
+
+/**
+ * A workflow's jobs as `id -> block`: a job id is a key at exactly two spaces
+ * under the top-level `jobs:`. A text scan, like nxCachePaths below: these are
+ * hand-formatted files and the shape is unambiguous.
+ */
+function jobs(content: string): Map<string, string> {
+  const lines = content.split('\n');
+  const start = lines.findIndex((l) => /^jobs:\s*$/.test(l));
+  const out = new Map<string, string>();
+  if (start === -1) return out;
+  let id: string | null = null;
+  let body: string[] = [];
+  for (const line of lines.slice(start + 1)) {
+    if (/^\S/.test(line) && !line.startsWith('#')) break; // next top-level key
+    const key = line.match(/^ {2}([A-Za-z0-9_-]+):\s*$/);
+    if (key) {
+      if (id) out.set(id, body.join('\n'));
+      id = key[1];
+      body = [];
+    } else if (id) {
+      body.push(line);
+    }
+  }
+  if (id) out.set(id, body.join('\n'));
+  return out;
+}
+
+/** The scopes a block grants under its `permissions:` key at `indent`, or null when it has none. */
+function permissionsAt(block: string, indent: number): string[] | null {
+  const lines = block.split('\n');
+  const pad = ' '.repeat(indent);
+  const i = lines.findIndex((l) => l.startsWith(`${pad}permissions:`) && l[indent] === 'p');
+  if (i === -1) return null;
+  const inline = lines[i].slice(indent + 'permissions:'.length).replace(/#.*/, '').trim();
+  if (inline) return [inline];
+  const scopes: string[] = [];
+  for (const next of lines.slice(i + 1)) {
+    if (next.trim() === '' || next.trim().startsWith('#')) continue;
+    if (next.length - next.trimStart().length <= indent) break;
+    scopes.push(next.replace(/#.*/, '').trim());
+  }
+  return scopes;
+}
 
 describe('templates/ci deploy seam', () => {
   const buildAction = () => read('ci/actions/build-web-image/action.yml');
@@ -34,6 +144,26 @@ describe('templates/ci deploy seam', () => {
     expect(buildAction()).toContain('pushed image is not $expected');
   });
 
+  // type=gha never deletes a replaced generation, so the layer cache grows
+  // until it evicts node_modules, Playwright and the Nx cache from the
+  // repository's 10 GB Actions budget.
+  it('keeps the image layer cache in the registry, one ref per plane', () => {
+    const action = buildAction();
+    const code = action
+      .split('\n')
+      .filter((l) => !l.trim().startsWith('#'))
+      .join('\n');
+    expect(code).not.toContain('type=gha');
+    expect(action).toContain('cache-to: type=registry,ref=${{ steps.cacheref.outputs.ref }},mode=max');
+    expect(action).toContain('cache-from: ${{ steps.cacheref.outputs.from }}');
+    for (const [wf, plane] of [
+      ['ci/workflows/deploy.yml', 'staging'],
+      ['ci/workflows/deploy-production.yml', 'production'],
+    ] as const) {
+      expect(jobs(read(wf)).get('build'), wf).toContain(`cache-scope: ${plane}`);
+    }
+  });
+
   it('deploys by digest and signs it, never by tag', () => {
     const action = buildAction();
     expect(action).toContain('cosign sign --yes "$REPO@$DIGEST"');
@@ -42,31 +172,103 @@ describe('templates/ci deploy seam', () => {
     }
   });
 
-  it('gates each plane on a fail-closed check before prepare runs', () => {
+  it('gates each plane on a fail-closed check before anything is built', () => {
     for (const [wf, plane] of [
       ['ci/workflows/deploy.yml', 'staging'],
       ['ci/workflows/deploy-production.yml', 'production'],
     ] as const) {
       const content = read(wf);
       expect(content).toContain(`Verify the ${plane} plane is configured`);
+      expect(jobs(content).get('prepare'), wf).toContain(`Verify the ${plane} plane is configured`);
       expect(content.indexOf('plane is configured')).toBeLessThan(
-        content.indexOf('actions/prepare-web-build'),
+        content.indexOf('actions/build-web-image'),
       );
     }
   });
 
+  // The backend deploy is the one step that cannot be retried for free. Run
+  // before the build, a failed build left the backend ahead of a frontend that
+  // never shipped.
+  it('deploys Convex only once the image is built and signed, and flips Dokku after it', () => {
+    for (const [wf, plane] of [
+      ['ci/workflows/deploy.yml', 'staging'],
+      ['ci/workflows/deploy-production.yml', 'production'],
+    ] as const) {
+      const found = jobs(read(wf));
+      const convex = found.get('deploy-convex') ?? '';
+      expect(convex, `${wf} has no deploy-convex job`).toContain('uses: ./.github/actions/deploy-convex');
+      expect(convex, wf).toMatch(/needs: (build|\[prepare, build\])\n/);
+      expect(convex, wf).toContain(`plane: ${plane}`);
+      // The check compares the credentials with the URL the image was built with.
+      expect(convex, wf).toContain('convex-url: ${{ vars.NEXT_PUBLIC_CONVEX_URL }}');
+      expect(found.get('deploy'), wf).toMatch(/needs:\n\s+- build\n(.*\n)*?\s+- deploy-convex\n/);
+      expect(found.get('prepare'), wf).not.toMatch(/convex deploy|deploy-convex/);
+      expect(found.get('build'), wf).not.toMatch(/convex deploy|deploy-convex/);
+    }
+    // A rollback to an older tag must roll the functions back with the image.
+    expect(jobs(read('ci/workflows/deploy-production.yml')).get('deploy-convex')).toContain(
+      'ref: ${{ needs.prepare.outputs.sha }}',
+    );
+  });
+
+  // Redeploying an older tag is the usual rollback; a 100-commit window
+  // refused it as "not on main history".
+  it('reads full history for the production ancestry gate', () => {
+    const prepare = (jobs(read('ci/workflows/deploy-production.yml')).get('prepare') ?? '')
+      .split('\n')
+      .filter((l) => !l.trim().startsWith('#'))
+      .join('\n');
+    expect(prepare).toContain('fetch-depth: 0');
+    expect(prepare).toContain('git fetch --force origin main:refs/remotes/origin/main');
+    expect(prepare).toContain('git merge-base --is-ancestor HEAD refs/remotes/origin/main');
+    expect(prepare).not.toMatch(/fetch-depth: [1-9]|--depth/);
+  });
+
+  // `npm audit fix` changes only the lockfile, and it is in the image.
+  it('deploys staging and cuts a release for a lockfile-only change', () => {
+    for (const wf of ['ci/workflows/deploy.yml', 'ci/workflows/tag.yml']) {
+      const content = read(wf);
+      for (const path of ['package-lock.json', '.npmrc', 'nx.json', 'tsconfig.base.json']) {
+        expect(content, `${wf} does not trigger on ${path}`).toContain(`      - '${path}'`);
+      }
+    }
+  });
+
+  // The flip reports success once the container accepts a connection.
+  it('smoke-checks each plane after the flip', () => {
+    for (const wf of ['ci/workflows/deploy.yml', 'ci/workflows/deploy-production.yml']) {
+      const deploy = jobs(read(wf)).get('deploy') ?? '';
+      expect(deploy.indexOf('uses: ./.github/actions/smoke-check'), wf).toBeGreaterThan(
+        deploy.indexOf('uses: ./.github/actions/deploy-dokku'),
+      );
+      expect(deploy.indexOf('uses: ./.github/actions/deploy-dokku'), wf).toBeGreaterThan(-1);
+      expect(deploy, wf).toContain('convex-query: userSettings:getSettings');
+    }
+  });
+
+  // The smoke check names a query in another template: it must stay public,
+  // argument-free and answer without a session, or every deploy goes red.
+  it('smoke-checks a Convex query that exists in the backend template', () => {
+    const settings = read('backend/convex/userSettings.ts');
+    expect(settings).toMatch(/export const getSettings = query\(\{\s*args: \{\},/);
+    expect(settings).toMatch(/getSettings = query\(\{[^]*?if \(userId === null\) return null;/);
+  });
+
+  // The signature is read with GHCR_READ_TOKEN, so the token needs no packages scope.
+  it('gives the deploy and Convex jobs nothing beyond a checkout', () => {
+    for (const wf of ['ci/workflows/deploy.yml', 'ci/workflows/deploy-production.yml']) {
+      const found = jobs(read(wf));
+      for (const id of ['deploy', 'deploy-convex']) {
+        expect(permissionsAt(found.get(id) ?? '', 4), `${wf} job '${id}'`).toEqual(['contents: read']);
+      }
+    }
+  });
+
   it('pins every action to a 40-char SHA', () => {
-    const files = [
-      'ci/workflows/ci.yml',
-      'ci/workflows/tag.yml',
-      'ci/workflows/deploy.yml',
-      'ci/workflows/deploy-production.yml',
-      'ci/workflows/mobile-build.yml',
-      'ci/actions/setup-ci/action.yml',
-      'ci/actions/prepare-web-build/action.yml',
-      'ci/actions/build-web-image/action.yml',
-      'ci/actions/deploy-dokku/action.yml',
-    ];
+    // Every workflow and action under templates/ci, so a newly added one is
+    // covered without anyone remembering to list it here.
+    const files = ciYamlFiles();
+    expect(files.length).toBeGreaterThan(0);
     for (const f of files) {
       // Anchored to the start of a line: an unanchored /uses:/ also matches
       // the tail of `statuses: write`.
@@ -95,6 +297,184 @@ describe('templates/ci deploy seam', () => {
     const tag = read('ci/workflows/tag.yml');
     expect(tag).toContain('# no-pipefail:');
     expect(tag).not.toContain('set -euo pipefail');
+  });
+});
+
+describe('templates/ci token permissions and the coverage ratchet', () => {
+  // A job with no `permissions:` gets the repository's default token, which on
+  // many repositories is read-write on everything.
+  it('scopes the token of every job in every workflow', () => {
+    const workflows: Array<[string, string]> = [
+      ...ciWorkflows().map((wf): [string, string] => [wf, read(wf)]),
+      ...simpleWorkflows(),
+    ];
+    for (const [wf, content] of workflows) {
+      const workflowLevel = permissionsAt(content, 0);
+      const found = jobs(content);
+      expect(found.size, `${wf} has no jobs the scan can see`).toBeGreaterThan(0);
+      for (const [id, block] of found) {
+        expect(
+          permissionsAt(block, 4) ?? workflowLevel,
+          `${wf} job '${id}' runs with the default token permissions`,
+        ).not.toBeNull();
+      }
+    }
+  });
+
+  // GitHub substitutes an expression into the script text before bash reads
+  // it, so a value with a quote, `;` or `$(` in it changes what runs. Values
+  // reach a script through `env:`.
+  // A header the reader took for a one-line value would hide its whole block
+  // from the check below.
+  it.each([
+    ['|'], ['>'], ['|-'], ['|+'], ['>-'], ['>+'], ['|2'], ['>1'], ['|2-'], ['|-2'], ['>+3'], ['|  '],
+    ['| # the script'], ['>- # folded'],
+  ])('reads the block under `run: %s` as the body', (header) => {
+    const yaml = ['steps:', `  - run: ${header}`, '      echo "${{ github.ref }}"', '    env: {}'].join('\n');
+    expect(runBodies(yaml)).toEqual(['      echo "${{ github.ref }}"']);
+  });
+
+  it('reads a value continued on more-indented lines as part of the body', () => {
+    const plain = ['steps:', '  - run: echo one', '      "${{ github.ref }}"', '  - run: echo two'].join('\n');
+    expect(runBodies(plain)).toEqual(['echo one\n      "${{ github.ref }}"', 'echo two']);
+    const below = ['steps:', '  - run:', '      echo "${{ github.ref }}"'].join('\n');
+    expect(runBodies(below).join('\n')).toContain('${{ github.ref }}');
+  });
+
+  it('never pastes an expression into a run: body', () => {
+    const files: Array<[string, string]> = [
+      ...ciYamlFiles().map((f): [string, string] => [f, read(f)]),
+      ...simpleWorkflows(),
+    ];
+    for (const [file, content] of files) {
+      for (const body of runBodies(content)) {
+        expect(body, `${file} pastes an expression into run:`).not.toContain('${{');
+      }
+    }
+  });
+
+  // PR CI used to push a baseline commit and write its own green "Test"
+  // status onto it before the build had run, so a PR whose build failed could
+  // still pass a required "Test" check.
+  it('keeps PR CI read-only, with no commit and no forwarded status', () => {
+    const ci = read('ci/workflows/ci.yml');
+    for (const [id, block] of jobs(ci)) {
+      expect(permissionsAt(block, 4), `ci.yml job '${id}'`).toEqual(['contents: read']);
+    }
+    expect(ci).not.toMatch(/^\s*statuses:/m);
+    expect(ci).not.toContain('createCommitStatus');
+    expect(ci).not.toContain('git push');
+    expect(ci).not.toContain('git commit');
+  });
+
+  it('ratchets the baseline on main after the merge, from a real run', () => {
+    const workflow = read('ci/workflows/coverage-baseline.yml');
+    expect(workflow).toMatch(/on:\s*\n\s+push:\s*\n\s+branches:\s*\n\s+- main/);
+    const [ratchet] = [...jobs(workflow).values()];
+    expect(permissionsAt(ratchet, 4)).toEqual(['contents: write']);
+    expect(workflow).toContain('git push origin HEAD:main');
+    // workflow_dispatch runs on any branch, and `HEAD:main` from a branch that
+    // descends from main fast-forwards its unreviewed commits onto main.
+    expect(ratchet).toMatch(/^ {4}if: github\.ref == 'refs\/heads\/main'$/m);
+    expect(ratchet.indexOf('[ "$GITHUB_REF" != refs/heads/main ]')).toBeGreaterThan(-1);
+    expect(ratchet.indexOf('[ "$GITHUB_REF" != refs/heads/main ]')).toBeLessThan(ratchet.indexOf('git commit'));
+    // A cache hit replays the task without running the ratchet check, so the
+    // baseline would never be written.
+    expect(workflow).toContain('npm run test:coverage -- --skip-nx-cache');
+    // Each run pushes a commit: a cancelled one drops a ratchet.
+    expect(workflow).toMatch(/concurrency:\s*\n\s+group: coverage-baseline\s*\n\s+cancel-in-progress: false/);
+  });
+
+  // A composite is validated only when a job loads it, so a duplicate key or a
+  // call site out of step with the action merges green and fails the deploy.
+  it('runs the strict workflow-YAML guard in PR CI', () => {
+    expect(read('ci/workflows/ci.yml')).toContain('run: npm run verify:workflow-yaml');
+    const guard = read('ci/scripts/verify-workflow-yaml.mjs');
+    expect(guard).toContain('uniqueKeys: true');
+    expect(guard).toContain('does not pass required input');
+    expect(guard).toContain('is declared but never referenced');
+    expect(guard).toContain('process.exit(1)');
+  });
+
+  // Libraries with no build target are otherwise never type-checked.
+  it('typechecks the affected projects in PR CI', () => {
+    expect(read('ci/workflows/ci.yml')).toContain(
+      'npx nx affected --target=typecheck --base=origin/main --head=HEAD',
+    );
+  });
+
+  // PR CI runs in no environment, so `vars.NEXT_PUBLIC_CONVEX_URL` there is a
+  // repo-level value that can name a real plane, and a made-up cloud name can
+  // be claimed by someone else. Loopback reaches nothing.
+  it('builds CI bundles against a loopback Convex URL only', () => {
+    for (const wf of ['ci/workflows/ci.yml', 'ci/workflows/mobile-build.yml']) {
+      const content = read(wf);
+      expect(content, wf).not.toContain('convex.cloud');
+      expect(content, wf).not.toContain('vars.NEXT_PUBLIC_CONVEX_URL');
+      expect(content, wf).toContain("'http://127.0.0.1:3210'");
+    }
+  });
+
+  // A `'**.md'` paths-ignore also skips Markdown the apps render.
+  it('runs PR CI for app Markdown while skipping docs-only changes', () => {
+    const ci = read('ci/workflows/ci.yml');
+    expect(ci).not.toMatch(/^\s*paths-ignore:/m);
+    for (const pattern of ["- '**'", "- '!**.md'", "- 'apps/**/*.md'", "- '!**/README.md'", "- '!docs/**'"]) {
+      expect(ci).toContain(pattern);
+    }
+    // Later patterns win, so the carve-out must follow the exclusion.
+    expect(ci.indexOf("- 'apps/**/*.md'")).toBeGreaterThan(ci.indexOf("- '!**.md'"));
+  });
+
+  it('keys the Playwright browser cache by architecture', () => {
+    expect(read('ci/workflows/ci.yml')).toContain(
+      'key: playwright-${{ runner.os }}-${{ runner.arch }}-${{ steps.playwright-version.outputs.version }}',
+    );
+  });
+});
+
+describe('templates/ci secret scan', () => {
+  const workflow = () => read('ci/workflows/secret-scan.yml');
+
+  // A new secret fails the PR; main and the weekly run keep history clean.
+  it('scans each PR, main and the full history weekly with the shared workflow', () => {
+    const content = workflow();
+    expect(content).toMatch(/^on:\n {2}pull_request:\n {2}push:\n {4}branches: \[main\]\n {2}schedule:/m);
+    const found = jobs(content);
+    expect(found.get('pr')).toContain('mode: pr');
+    expect(found.get('pr')).toContain('base-ref: ${{ github.base_ref }}');
+    expect(found.get('full')).toContain('mode: full');
+    for (const block of found.values()) {
+      expect(block).toMatch(/uses: monkilabs\/\.github\/\.github\/workflows\/secret-scan\.yml@[0-9a-f]{40} /);
+    }
+    expect(permissionsAt(content, 0)).toEqual(['contents: read']);
+  });
+
+  // The shared workflow exits 1 when the caller's config is missing, and the
+  // scanner refuses to load an allowlist with no check in it ("must contain
+  // at least one check"), which would fail every scan just the same.
+  it('ships a config that extends the default rules and allowlists nothing', () => {
+    const config = read('ci/infisical-scan.toml');
+    expect(config).toMatch(/^\[extend\]\nuseDefault = true$/m);
+    const live = config
+      .split('\n')
+      .filter((l) => !l.trim().startsWith('#'))
+      .join('\n');
+    expect(live).not.toMatch(/^\[\[?allowlists?\]\]?/m);
+  });
+});
+
+describe('templates/ci stays generic', () => {
+  // Ported from a product repo, where comments name the product, its sibling
+  // repos and its tracker. None of that belongs in a scaffolded project.
+  it('names no upstream product, sibling repo or tracker id', () => {
+    const walk = (dir: string): string[] =>
+      readdirSync(join(TEMPLATES, dir), { withFileTypes: true }).flatMap((entry) =>
+        entry.isDirectory() ? walk(`${dir}/${entry.name}`) : [`${dir}/${entry.name}`],
+      );
+    for (const file of walk('ci')) {
+      expect(read(file), file).not.toMatch(/tinybear|reevo|hospitality-sites|\bMON-\d+|\bLES-\d+/i);
+    }
   });
 });
 

@@ -41,6 +41,8 @@
     "@nx/eslint-plugin": "^22.0.0",
     "@typescript-eslint/parser": "^8.0.0",
     "@typescript-eslint/eslint-plugin": "^8.0.0",
+    "eslint-plugin-react-hooks": "^7.0.0",
+    "eslint-plugin-storybook": "^10.0.0",
     "@nx/next": "^22.0.0",
     "@nx/react": "^22.0.0",
     "@nx/js": "^22.0.0",
@@ -68,6 +70,7 @@
     "@playwright/test": "^1.0.0",
     "@storybook/react-vite": "^10.0.0",
     "@storybook/react": "^10.0.0",
-    "storybook": "^10.0.0"
+    "storybook": "^10.0.0",
+    "@types/node": "^22.0.0"
   }
 }

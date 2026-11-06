@@ -1,7 +1,16 @@
 #!/bin/bash
+# Local mirror of CI's checks. Advisory: `--no-verify` skips it and CI is the
+# gate. Each step below is one CI runs, so a push that passes here should not
+# come back red for anything but E2E.
 set -euo pipefail
 
 REMOTE="${1:-}"
+
+# nx locates the workspace via NX_WORKSPACE_ROOT_PATH. If it leaks in from a
+# sibling checkout (an editor session, another worktree), `nx affected`
+# resolves the WRONG workspace and selects zero projects, and every check below
+# then passes vacuously. Pin nx to this checkout before anything else.
+unset NX_WORKSPACE_ROOT_PATH
 
 # CI environments run their own dedicated check steps — skip the hook there.
 if [ "${CI:-}" = "true" ]; then
@@ -22,18 +31,28 @@ echo ""
 echo "--- lint ---"
 npx nx affected --target=lint --base="$BASE" --head="$HEAD"
 
+# A repo-wide guard, not an Nx target, so `nx affected` never selects it.
 echo ""
-echo "--- build ---"
-npx nx affected --target=build --base="$BASE" --head="$HEAD"
+echo "--- workflow shells ---"
+npm run --silent verify:workflow-shells
 
 echo ""
-echo "--- test ---"
-npx nx affected --target=test --base="$BASE" --head="$HEAD"
+echo "--- typecheck ---"
+# The source-only libraries have no build target: this is the only step that
+# type-checks them.
+npx nx affected --target=typecheck --base="$BASE" --head="$HEAD"
 
 echo ""
 echo "--- test-coverage ---"
-# Run sequentially (--parallel=1) to prevent concurrent writes to coverage-baseline.json.
+# test-coverage runs each project's Jest suite with coverage and then the
+# ratchet, so a separate `test` step would run every suite twice.
+# Sequential (--parallel=1): the ratchet's atomic write keeps a concurrent
+# reader safe, but two concurrent writers would still lose one project's update.
 npx nx affected --target=test-coverage --base="$BASE" --head="$HEAD" --parallel=1
+
+echo ""
+echo "--- build ---"
+npx nx affected --target=build --base="$BASE" --head="$HEAD"
 
 echo ""
 echo "Pre-push checks passed."

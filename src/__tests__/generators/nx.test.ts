@@ -97,6 +97,18 @@ describe('generateNxWorkspace', () => {
     expect(readme).not.toContain('{{projectName}}');
   });
 
+  // An Nx scaffold installs from the root package.json only. Without
+  // @astrojs/check there, the web app's `astro check` stops to ask whether to
+  // install it, and a CI run hangs.
+  it('installs @astrojs/check at the root for an Astro web app', async () => {
+    vol.fromJSON(TEMPLATE_FILES);
+    const { generateNxWorkspace } = await import('../../cli/generators/nx.js');
+    await generateNxWorkspace('my-project', OUT_DIR, makeOptions({ framework: 'astro', mobile: 'none' }));
+
+    const pkg = JSON.parse(vol.readFileSync(join(OUT_DIR, 'package.json'), 'utf8') as string);
+    expect(pkg.devDependencies).toHaveProperty(['@astrojs/check']);
+  });
+
   it('creates required stub directories', async () => {
     vol.fromJSON(TEMPLATE_FILES);
     const { generateNxWorkspace } = await import('../../cli/generators/nx.js');

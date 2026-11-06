@@ -94,6 +94,15 @@ function buildReadme(projectName: string, options: CliOptions): string {
       '',
       '   Get your key from [resend.com/api-keys](https://resend.com/api-keys).',
       '',
+      ...(framework === 'nextjs'
+        ? [
+            '4. Send the codes the pages ask for: the sign-up page asks for the code from the confirmation',
+            '   email and the forgot-password page for the one from the reset email, and Supabase\'s default',
+            '   emails carry only a link. In the dashboard, Authentication → Email Templates, add',
+            '   `{{ .Token }}` to the body of both "Confirm signup" and "Reset Password".',
+            '',
+          ]
+        : []),
       '## Development',
       '',
       '```bash',
@@ -235,6 +244,16 @@ function buildReadme(projectName: string, options: CliOptions): string {
       'Repository **variables** (not secrets): `DOKKU_APP`, `DOKKU_HOST`,',
       '`DOKKU_SSH_KNOWN_HOSTS`, `DOKKU_ACCESS_CLIENT_ID`.',
     );
+    if (backend === 'supabase' && monorepo === 'nx' && framework === 'nextjs') {
+      lines.push(
+        '',
+        'On each of the `staging` and `production` environments, set the variables',
+        '`NEXT_PUBLIC_SITE_URL`, `NEXT_PUBLIC_SUPABASE_URL` and',
+        '`NEXT_PUBLIC_SUPABASE_ANON_KEY` for that plane. They are inlined into',
+        'the image at build time, and the deploy refuses a plane missing one.',
+        'The anon key ships to every browser, so it is a variable, not a secret.',
+      );
+    }
   }
 
   lines.push(
@@ -464,15 +483,25 @@ function buildRichReadme(projectName: string, options: CliOptions): string {
       ? [
           'npx convex env set STRIPE_SECRET_KEY sk_test_xxx',
           'npx convex env set STRIPE_WEBHOOK_SECRET whsec_xxx',
+          'npx convex env set STRIPE_PRO_MONTHLY_PRICE_ID price_xxx   # the Pro plan\'s Prices',
+          'npx convex env set STRIPE_PRO_YEARLY_PRICE_ID price_xxx',
         ]
       : []),
     '```',
+    // convex/stripe.ts keeps the plan while a renewal is past due, so only
+    // Stripe giving up ends it; the account's default can leave it past due.
+    ...(payments === 'stripe'
+      ? [
+          '',
+          'In Stripe, set what happens after the last retry of a failed payment to cancel the subscription or mark it unpaid. A past-due subscription keeps its plan while Stripe retries; left past due, it keeps the plan for good.',
+        ]
+      : []),
     '',
     '## Helpful Commands',
     '',
     '- Run tests: `npx nx test features` (or any project)',
     '- Coverage ratchet: `npm run test:coverage` (baseline in `coverage-baseline.json`)',
-    '- Lint + module boundaries: `npm run lint`',
+    '- Lint (typescript-eslint, react-hooks, module boundaries): `npm run lint`',
     '- E2E: `npx nx e2e web-e2e`' + (hasMobile ? ' / `npx nx e2e mobile-e2e`' : ''),
     ...(packages.uiLib ? ['- Storybook: `npx nx storybook ui`'] : []),
     '- Project graph: `npx nx graph`',
@@ -480,16 +509,24 @@ function buildRichReadme(projectName: string, options: CliOptions): string {
     '',
     '## CI / CD',
     '',
-    '- `ci.yml` — PRs run `nx affected` lint → test-coverage → build, plus Playwright e2e;',
-    '  the coverage baseline auto-ratchets.',
+    '- `ci.yml` — PRs run `nx affected` lint → typecheck → test-coverage → build, plus',
+    '  Playwright e2e, with a read-only token.',
+    '- `coverage-baseline.yml` — after a merge, raises `coverage-baseline.json` on `main`',
+    '  (if `main` is protected, let GitHub Actions bypass the rule). The bypass covers',
+    '  every workflow run, and a run uses the workflow file of the branch it runs on:',
+    '  a branch that edits this workflow, or adds one with `contents: write`, can then',
+    '  push to `main` unreviewed. Grant it only if everyone who can push a branch may',
+    '  change `main` without review.',
+    '- `secret-scan.yml` — PRs, pushes to `main` and a weekly run are scanned for committed secrets.',
     ...(deployment === 'dokku'
       ? [
-          '- `deploy.yml` — pushes to `main` deploy **staging**: `convex deploy`, then a',
-          '  native image pushed to GHCR **by digest**, signed with keyless cosign, and',
-          '  shipped to Dokku by that digest (never a tag — a tag is mutable).',
+          '- `deploy.yml` — pushes to `main` deploy **staging**: a native image pushed to',
+          '  GHCR **by digest** and signed with keyless cosign; then `convex deploy`, with',
+          '  an admin key that must belong to the plane; then the image shipped to Dokku',
+          '  by that digest (never a tag — a tag is mutable), and a smoke check.',
           '- `tag.yml` — merged PRs get a semver tag + **draft** GitHub release.',
           '- `deploy-production.yml` — **publishing** a release deploys production, after',
-          '  verifying the ref is on `main` history.',
+          '  verifying the ref is on `main` history; republishing an older tag rolls back.',
         ]
       : ['- `deploy.yml` — deploys on pushes to `main`.']),
     ...(hasMobile ? ['- `mobile-build.yml` — mobile web bundle + unsigned Android debug APK.'] : []),

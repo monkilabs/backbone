@@ -78,6 +78,18 @@ describe('generateAstroApp', () => {
     expect(vol.existsSync(projectJsonPath)).toBe(true);
   });
 
+  it('type-checks the app, .astro files included, as an Nx target', async () => {
+    const { generateAstroApp } = await import('../../cli/generators/astro.js');
+    await generateAstroApp('my-project', OUT_DIR, makeOptions({ monorepo: 'nx' }));
+
+    // CI runs `nx affected -t typecheck`, which skips a project without the target.
+    const project = JSON.parse(vol.readFileSync(join(OUT_DIR, 'apps', 'web', 'project.json'), 'utf8') as string);
+    expect(project.targets.typecheck.options).toEqual({ command: 'astro check', cwd: 'apps/web' });
+    const pkg = JSON.parse(vol.readFileSync(join(OUT_DIR, 'apps', 'web', 'package.json'), 'utf8') as string);
+    expect(pkg.devDependencies).toHaveProperty(['@astrojs/check']);
+    expect(pkg.scripts.typecheck).toBe('astro check');
+  });
+
   it('does NOT create project.json for turborepo monorepo', async () => {
     const { generateAstroApp } = await import('../../cli/generators/astro.js');
     await generateAstroApp('my-project', OUT_DIR, makeOptions({ monorepo: 'turborepo' }));

@@ -1,0 +1,5 @@
+{
+  "//": "What ts-jest compiles the web app's tests and coverage with. tsconfig.json keeps `jsx: preserve` for Next, which leaves JSX for Next's compiler; under Jest nothing compiles it after ts-jest, so every .tsx failed to load, and coverage dropped each one with a 'Failed to collect coverage' line instead of counting it at 0 %. resolveJsonModule: src/i18n/request.ts imports the message catalogs.",
+  "extends": "./tsconfig.json",
+  "compilerOptions": { "jsx": "react-jsx", "resolveJsonModule": true }
+}

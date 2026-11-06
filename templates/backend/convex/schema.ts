@@ -21,6 +21,11 @@ export default defineSchema({
     locale: v.string(),
     welcomeEmailSent: v.optional(v.boolean()),
     createdAt: v.number(),
+    /**
+     * The pending password-change code's SHA-256, as lower-case hex. Never
+     * the code itself: only the email carries that, so reading this row
+     * doesn't give what proves access to the inbox.
+     */
     passwordChangeCode: v.optional(v.string()),
     passwordChangeCodeExpiresAt: v.optional(v.number()),
   }).index('by_user', ['userId']),
@@ -37,5 +42,45 @@ export default defineSchema({
     createdAt: v.number(),
     stripeCustomerId: v.optional(v.string()),
     stripeSubscriptionId: v.optional(v.string()),
-  }).index('by_user', ['userId']),
+    /**
+     * When the webhook last read this row's subscription from Stripe. A write
+     * carrying an older read is skipped, so deliveries that read in one order
+     * and write in the other can't undo a newer state.
+     */
+    stripeSyncedAt: v.optional(v.number()),
+  })
+    .index('by_user', ['userId'])
+    // The Stripe webhook finds a plan by the ids Stripe sends.
+    .index('by_stripe_subscription', ['stripeSubscriptionId'])
+    .index('by_stripe_customer', ['stripeCustomerId']),
+
+  /**
+   * Stripe webhook events already handled, so a redelivered event changes
+   * nothing. `inFlight` is set while a delivery holds the claim.
+   */
+  stripeEvents: defineTable({
+    eventId: v.string(),
+    /**
+     * When the event was claimed, then when it finished. While in flight it
+     * is the claim's token: only the delivery holding that claim may finish
+     * or release it.
+     */
+    processedAt: v.number(),
+    inFlight: v.optional(v.boolean()),
+  })
+    .index('by_event_id', ['eventId'])
+    .index('by_processed_at', ['processedAt']),
+
+  /**
+   * Rate-limit counters (rateLimitUtils.ts): how many code emails an address
+   * has been sent, how many password-change codes a user has guessed. A row is
+   * reused per window; crons.ts deletes rows a day past their window.
+   */
+  rateLimitAttempts: defineTable({
+    identifier: v.string(),
+    windowStart: v.number(),
+    count: v.number(),
+  })
+    .index('by_identifier', ['identifier'])
+    .index('by_window_start', ['windowStart']),
 });
