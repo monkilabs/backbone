@@ -1,0 +1,116 @@
+import { describe, it, expect } from 'vitest';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { dirname, join, relative, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+/**
+ * Invariants of the SHIPPED Nx tooling templates (templates/nx and every
+ * template project.json), read from the real filesystem. Kept apart from
+ * templates.test.ts, which covers templates/ci.
+ */
+const TEMPLATES = resolve(dirname(fileURLToPath(import.meta.url)), '../../templates');
+const read = (rel: string) => readFileSync(join(TEMPLATES, rel), 'utf8');
+
+type Input = string | { externalDependencies: string[] };
+interface NxJson {
+  namedInputs: Record<string, Input[]>;
+  targetDefaults: Record<string, { cache?: boolean; inputs?: Input[] }>;
+}
+interface ProjectJson {
+  name: string;
+  targets: Record<string, { executor: string; options?: { command?: string } }>;
+}
+
+function projectJsons(dir = TEMPLATES): string[] {
+  return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
+    const child = join(dir, entry.name);
+    if (entry.isDirectory()) return entry.name === 'node_modules' ? [] : projectJsons(child);
+    return entry.name === 'project.json' ? [relative(TEMPLATES, child)] : [];
+  });
+}
+
+/**
+ * Where a template project lands in the generated repo, and the template
+ * folders that are copied there. Convex's Nx-only files (its jest config and
+ * tsconfig.spec.json) are laid over convex/ from backend/convex-nx.
+ */
+function projectLayout(templateProjectJson: string): { root: string; sources: string[] } {
+  const dir = dirname(templateProjectJson);
+  if (dir === 'backend/convex') return { root: 'convex', sources: ['backend/convex', 'backend/convex-nx'] };
+  return { root: dir, sources: [dir] };
+}
+
+describe('templates/nx/nx.json inputs', () => {
+  const nx = JSON.parse(read('nx/nx.json')) as NxJson;
+  const inputsOf = (target: string) => nx.targetDefaults[target]?.inputs ?? [];
+
+  // Without namedInputs Nx hashes only project files, so a change to a root
+  // config every project runs under was answered from a stale cache entry.
+  it('reruns tests when the shared Jest preset changes', () => {
+    expect(inputsOf('test')).toContain('jestRuntime');
+    expect(nx.namedInputs.jestRuntime).toContain('{workspaceRoot}/jest.preset.cjs');
+  });
+
+  it('reruns lint when the shared ESLint config changes', () => {
+    expect(inputsOf('lint')).toContain('{workspaceRoot}/eslint.config.mjs');
+  });
+
+  it('hashes every project against the shared tsconfig', () => {
+    expect(nx.namedInputs.default).toEqual(['{projectRoot}/**/*', 'sharedGlobals']);
+    expect(nx.namedInputs.sharedGlobals).toContain('{workspaceRoot}/tsconfig.base.json');
+  });
+
+  // A spec or story edit in a library must not invalidate its consumers' builds.
+  it('keeps tests and stories out of what dependents hash', () => {
+    for (const target of ['build', 'test', 'lint', 'typecheck']) {
+      expect(inputsOf(target), target).toContain('^production');
+    }
+    const production = nx.namedInputs.production;
+    expect(production[0]).toBe('default');
+    expect(production).toEqual(
+      expect.arrayContaining(['!{projectRoot}/**/__tests__/**', '!{projectRoot}/**/*.stories.[jt]s?(x)']),
+    );
+  });
+
+  // typecheck is a run-commands target: Nx does not hash the typescript
+  // version it runs unless the inputs name it.
+  it('caches typecheck against the typescript version', () => {
+    expect(nx.targetDefaults.typecheck?.cache).toBe(true);
+    expect(inputsOf('typecheck')).toContainEqual({ externalDependencies: ['typescript'] });
+  });
+
+  it('never replays the coverage ratchet from cache', () => {
+    expect(nx.targetDefaults['test-coverage']?.cache).toBe(false);
+  });
+});
+
+describe('template project.json typecheck targets', () => {
+  const projects = projectJsons();
+
+  it('finds the template projects', () => {
+    expect(projects.length).toBeGreaterThanOrEqual(14);
+  });
+
+  // The generated CI and pre-push run `nx affected -t typecheck`; a project
+  // without the target is skipped silently, never type-checked.
+  it.each(projects)('%s has a typecheck target on a tsconfig that ships with it', (file) => {
+    const project = JSON.parse(read(file)) as ProjectJson;
+    const typecheck = project.targets.typecheck;
+    expect(typecheck, `${project.name} has no typecheck target`).toBeDefined();
+    expect(typecheck.executor).toBe('nx:run-commands');
+
+    const command = typecheck.options?.command ?? '';
+    const tsconfigs = [...command.matchAll(/\btsc -p (\S+) --noEmit\b/g)].map((m) => m[1]);
+    expect(tsconfigs.length, `unexpected typecheck command: ${command}`).toBeGreaterThan(0);
+
+    const { root, sources } = projectLayout(file);
+    for (const tsconfig of tsconfigs) {
+      expect(tsconfig.startsWith(`${root}/`), `${tsconfig} is outside ${root}/`).toBe(true);
+      const inProject = tsconfig.slice(root.length + 1);
+      expect(
+        sources.some((source) => existsSync(join(TEMPLATES, source, inProject))),
+        `${tsconfig} is not shipped in templates/${sources.join(' or templates/')}`,
+      ).toBe(true);
+    }
+  });
+});

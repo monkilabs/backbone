@@ -45,6 +45,12 @@
           "packages/llm/**/*.{ts,tsx}"
         ]
       }
+    },
+    "typecheck": {
+      "executor": "nx:run-commands",
+      "options": {
+        "command": "tsc -p packages/llm/tsconfig.json --noEmit"
+      }
     }
   }
 }

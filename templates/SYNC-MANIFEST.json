@@ -22,7 +22,8 @@
     },
     {
       "template": "templates/nx/nx.json",
-      "source": "nx.json"
+      "source": "nx.json",
+      "notes": "ported: the typecheck targetDefault (d462b3af) and namedInputs (d48d70c6): sharedGlobals, default, production, jestRuntime, with inputs on build, test, lint and typecheck, so a jest.preset.cjs or eslint.config.mjs change is no longer answered from cache. Not ported, because the template has none of these files: types/** in sharedGlobals; jest.env.ts, jest.aliases.ts, jest.coverage.ts (b17b0504) and a root tsconfig.json in jestRuntime and the typecheck inputs. typeSource/typeSurface not ported: upstream they equal default/production except for the i18n package's translation catalogs, which the template's i18n package does not carry, so lint and typecheck name default/^production directly. The coverage/test-coverage split (d48d70c6, a cached Jest half and an uncached ratchet) not ported: it saves CI time but fixes nothing, and it changes the targets the generated CI and pre-push call."
     },
     {
       "template": "templates/nx/.githooks/pre-push",
@@ -90,6 +91,21 @@
       "template": "templates/apps/web-e2e/playwright.config.ts",
       "source": "apps/web-e2e/playwright.config.ts",
       "notes": "analytics env plumbing stripped; navigationTimeout raised for dev-server first-compile"
+    },
+    {
+      "template": "templates/apps/web-e2e/tsconfig.json",
+      "source": "apps/web-e2e/tsconfig.json",
+      "notes": "added for the typecheck target (b69c1933 upstream). Includes src/ and playwright.config.ts only; upstream's i18n-screenshot config does not exist here."
+    },
+    {
+      "template": "templates/apps/mobile-e2e/tsconfig.json",
+      "source": "apps/mobile-e2e/tsconfig.json",
+      "notes": "added for the typecheck target (4107c012 upstream). Includes src/ and playwright.config.ts only; upstream's store-screenshot scripts do not exist here."
+    },
+    {
+      "template": "templates/packages/api/tsconfig.json",
+      "source": "packages/api/tsconfig.json",
+      "notes": "added for the typecheck target (d462b3af upstream). No declaration or outDir: the package has no build target."
     },
     {
       "template": "templates/ci/workflows/ci.yml",
@@ -212,7 +228,7 @@
     {
       "template": "templates/backend/convex/project.json",
       "source": "convex/project.json",
-      "notes": "test, test-coverage and lint only: upstream's dev, deploy, coverage and typecheck targets dropped. The `//` comment says why Nx carries the project at all (Convex deploys with `npx convex deploy`)."
+      "notes": "test, test-coverage, lint and typecheck: upstream's dev, deploy and coverage targets dropped. typecheck runs `tsc -p convex/tsconfig.spec.json --noEmit`, where upstream runs convex/tsconfig.json: upstream's convex/tsconfig.json has the same options and file set as the template's tsconfig.spec.json (jest and node types, every .ts but jest.config.ts). The template ships no convex/tsconfig.json because Convex's codegen writes its own there on the first `npx convex dev` (and keeps an existing one), and its CLI type-checks functions with that file before each push; shipping one would change that check, in Turborepo scaffolds too. tsconfig.spec.json is laid over convex/ in Nx scaffolds only, and Turborepo scaffolds drop this project.json. The `//` comment says why Nx carries the project at all (Convex deploys with `npx convex deploy`)."
     },
     {
       "template": "templates/backend/convex/crons.ts",

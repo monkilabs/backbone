@@ -55,6 +55,12 @@
           "apps/mobile/**/*.{ts,tsx}"
         ]
       }
+    },
+    "typecheck": {
+      "executor": "nx:run-commands",
+      "options": {
+        "command": "tsc -p apps/mobile/tsconfig.json --noEmit"
+      }
     }
   }
 }
