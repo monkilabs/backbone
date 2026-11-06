@@ -189,13 +189,52 @@ async function copyTemplate(
 }
 
 /**
+ * The `yaml` range the workflow-YAML guard is written against: `parseDocument`
+ * with `uniqueKeys` reporting duplicate keys as errors, as in 2.x. Only this
+ * generator adds it, so it lives here rather than in TEMPLATE_VERSIONS.
+ */
+const YAML_VERSION = '^2.9.1';
+
+/**
+ * Installs scripts/verify-workflow-yaml.mjs and wires `npm run
+ * verify:workflow-yaml`, which ci.yml runs. The script imports `yaml`, so the
+ * dependency is declared here too: a guard that cannot load fails every PR.
+ */
+async function addWorkflowYamlGuard(outDir: string): Promise<void> {
+  const scriptsDir = join(outDir, 'scripts');
+  await mkdir(scriptsDir, { recursive: true });
+  await copyTemplate(
+    join(CI_TEMPLATE_DIR, 'scripts', 'verify-workflow-yaml.mjs'),
+    join(scriptsDir, 'verify-workflow-yaml.mjs'),
+  );
+
+  const pkgPath = join(outDir, 'package.json');
+  const pkgRaw = await readFile(pkgPath, 'utf8').catch((err: unknown) => {
+    throw new Error(
+      `[GitHub Actions] ${pkgPath} is missing; the monorepo generator must run first (${String(err)})`,
+    );
+  });
+  const pkg = JSON.parse(pkgRaw) as {
+    scripts?: Record<string, string>;
+    devDependencies?: Record<string, string>;
+    [key: string]: unknown;
+  };
+  pkg.scripts = { ...pkg.scripts, 'verify:workflow-yaml': 'node scripts/verify-workflow-yaml.mjs' };
+  pkg.devDependencies = { ...pkg.devDependencies, yaml: YAML_VERSION };
+  await writeFile(pkgPath, JSON.stringify(pkg, null, 2) + '\n', 'utf8');
+}
+
+/**
  * Rich path (Nx + Next.js + Playwright): the full pipeline —
- * `ci.yml` (nx affected lint/test-coverage/build + e2e with browser caching
- * and baseline auto-commit), `tag.yml` (semver + draft release), Dependabot
+ * `ci.yml` (read-only: nx affected lint/typecheck/test-coverage/build + e2e
+ * with browser caching), `coverage-baseline.yml` (the ratchet, committed on
+ * main after the merge), `tag.yml` (semver + draft release), `secret-scan.yml`
+ * (the org's shared scan, with its `.infisical-scan.toml` allowlist), Dependabot
  * config, and — with Dokku — the staging/production deploy split built on the
- * `prepare-web-build` → `build-web-image` → `deploy-dokku` composite actions
- * (convex deploy, then a native image pushed by digest, cosign-signed, and
- * deployed by that digest). `mobile-build.yml` is added when Ionic is selected.
+ * `build-web-image` → `deploy-convex` → `deploy-dokku` → `smoke-check`
+ * composite actions (a native image pushed by digest and cosign-signed, then
+ * the Convex deploy, then that digest deployed and probed).
+ * `mobile-build.yml` is added when Ionic is selected.
  *
  * Every other combination keeps the original single `deploy.yml`.
  */
@@ -220,7 +259,26 @@ export async function generateGithubActions(
   const stripConvex = options.backend !== 'convex';
 
   await copyTemplate(join(CI_TEMPLATE_DIR, 'workflows', 'ci.yml'), join(workflowsDir, 'ci.yml'));
+  // ci.yml is read-only, so the coverage ratchet it no longer commits has to
+  // land somewhere: this runs it on main after every merge. One without the
+  // other leaves the baseline frozen at whatever the scaffold shipped.
+  await copyTemplate(
+    join(CI_TEMPLATE_DIR, 'workflows', 'coverage-baseline.yml'),
+    join(workflowsDir, 'coverage-baseline.yml'),
+  );
   await copyTemplate(join(CI_TEMPLATE_DIR, 'workflows', 'tag.yml'), join(workflowsDir, 'tag.yml'));
+  await addWorkflowYamlGuard(outDir);
+  // The shared scan fails when the caller has no allowlist file, so the two
+  // ship together.
+  await copyTemplate(
+    join(CI_TEMPLATE_DIR, 'workflows', 'secret-scan.yml'),
+    join(workflowsDir, 'secret-scan.yml'),
+  );
+  await copyTemplate(
+    join(CI_TEMPLATE_DIR, 'infisical-scan.toml'),
+    join(outDir, '.infisical-scan.toml'),
+    (content) => content.replaceAll('{{projectName}}', projectName),
+  );
   await copyTemplate(
     join(CI_TEMPLATE_DIR, 'dependabot.yml'),
     join(outDir, '.github', 'dependabot.yml'),
@@ -242,9 +300,10 @@ export async function generateGithubActions(
   }
 
   if (options.deployment === 'dokku') {
-    // On a non-Convex backend the `prepare` job has nothing to deploy, so the
-    // Convex inputs come out of the workflows as well as out of the action —
-    // otherwise they'd be passed to an action that no longer declares them.
+    // On a non-Convex backend there is nothing to deploy to Convex, so the
+    // deploy-convex job, the deploy job's wait on it and the smoke check's
+    // Convex probe come out of the workflows, and the action is not written:
+    // a job calling an action that does not exist fails at load time.
     const stripConvexDeploy = stripConvex
       ? (content: string) => stripMarkedBlock(content, 'convex-deploy')
       : undefined;
@@ -259,16 +318,23 @@ export async function generateGithubActions(
       join(workflowsDir, 'deploy-production.yml'),
       stripConvexDeploy,
     );
-    // The release seam, in pipeline order. `deploy-dokku` is deliberately
-    // byte-identical across every MonkiLabs repo that carries it — don't
-    // customise it here; it is driven entirely by its inputs.
-    for (const action of ['prepare-web-build', 'build-web-image', 'deploy-dokku']) {
+    // The release seam, in pipeline order: build + sign, deploy the backend
+    // once the image exists, flip Dokku, then prove the plane serves.
+    // `deploy-dokku` is deliberately byte-identical across every MonkiLabs
+    // repo that carries it — don't customise it here; it is driven entirely by
+    // its inputs.
+    const seam = [
+      'build-web-image',
+      ...(stripConvex ? [] : ['deploy-convex']),
+      'deploy-dokku',
+      'smoke-check',
+    ];
+    for (const action of seam) {
       const actionDir = join(outDir, '.github', 'actions', action);
       await mkdir(actionDir, { recursive: true });
       await copyTemplate(
         join(CI_TEMPLATE_DIR, 'actions', action, 'action.yml'),
         join(actionDir, 'action.yml'),
-        action === 'prepare-web-build' ? stripConvexDeploy : undefined,
       );
     }
   } else {

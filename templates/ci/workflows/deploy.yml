@@ -11,6 +11,15 @@ on:
       # <<< convex-deploy
       - 'packages/**'
       - 'package.json'
+      # The rest of what the image reads: apps/web/Dockerfile copies the
+      # lockfile and .npmrc into `npm ci`, and `nx run web:build` hashes
+      # nx.json and tsconfig.base.json. Without them a lockfile-only merge
+      # (`npm audit fix`) never reaches staging — or, through tag.yml,
+      # production. Keep tag.yml's list in step with this one.
+      - 'package-lock.json'
+      - '.npmrc'
+      - 'nx.json'
+      - 'tsconfig.base.json'
   # Manual trigger so the pipeline can be exercised deliberately rather than
   # discovering breakage on someone's next feature push. Changes under
   # `.github/**` are excluded by the path filters above, so a CI-only change
@@ -28,21 +37,19 @@ env:
   REGISTRY: ghcr.io
   IMAGE_NAME: ${{ github.repository }}
 
-# Three jobs: prepare -> build+sign -> deploy.
-# `prepare` exists because the Convex function deploy must happen exactly once
-# per deploy; `build` pushes by digest and signs it; `deploy` verifies that
-# signature and ships the DIGEST — never a tag, which is mutable.
+# prepare -> build+sign -> deploy Convex -> deploy.
+# `prepare` refuses a half-configured plane before anything is built; `build`
+# pushes by digest and signs it; the Convex deploy, the first irreversible
+# step, waits for the image; `deploy` verifies the signature, ships the DIGEST
+# (never a tag, which is mutable) and checks that the plane serves.
 jobs:
   prepare:
     name: Prepare (once)
     runs-on: ubuntu-24.04
     environment: staging
-    permissions:
-      contents: read
+    # Reads only variables; no checkout, so the token needs no scope at all.
+    permissions: {}
     steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-
       # ⚠️ FAIL-CLOSED PLANE CHECK. NEXT_PUBLIC_* is inlined into the client
       # bundle at BUILD time, so the image IS the plane — no runtime env var or
       # DNS trick can redirect it afterwards. An unset variable here would
@@ -72,20 +79,13 @@ jobs:
           fi
           echo "staging plane: $SITE_URL -> $CONVEX_URL"
 
-      - name: Prepare
-        uses: ./.github/actions/prepare-web-build
-        # >>> convex-deploy
-        with:
-          convex-deploy-key: ${{ secrets.CONVEX_DEPLOY_KEY }}
-          convex-self-hosted-url: ${{ vars.CONVEX_SELF_HOSTED_URL }}
-          convex-self-hosted-admin-key: ${{ secrets.CONVEX_SELF_HOSTED_ADMIN_KEY }}
-          # <<< convex-deploy
-
   build:
     name: Build + sign
     needs: prepare
     runs-on: ubuntu-24.04
     environment: staging
+    # The release identity: what cosign signed and what the dokku seam deploys.
+    # A step output is job-local, so publish it.
     outputs:
       digest: ${{ steps.image.outputs.digest }}
     permissions:
@@ -101,6 +101,7 @@ jobs:
         uses: ./.github/actions/build-web-image
         with:
           image-repo: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}
+          cache-scope: staging
           tags: |
             ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:staging
             ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:staging-${{ github.sha }}
@@ -109,17 +110,50 @@ jobs:
           next-public-convex-url: ${{ vars.NEXT_PUBLIC_CONVEX_URL }}
           next-public-site-url: ${{ vars.NEXT_PUBLIC_SITE_URL }}
 
-  deploy:
-    name: Deploy staging
+  # >>> convex-deploy
+  # The FIRST irreversible act of a release, and deliberately the last thing
+  # before the flip. It used to run inside `prepare`, BEFORE the image was
+  # built, so a build failure left the backend ahead of a frontend that was
+  # never published, with nothing to roll back to. Building is the step most
+  # likely to fail and it can be retried for free; deploying the backend cannot.
+  #
+  # Activation order is still backend-first: Convex goes live, THEN Dokku flips.
+  # Only the fallible, reversible work moved ahead of it.
+  deploy-convex:
+    name: Deploy Convex
     needs: build
     runs-on: ubuntu-24.04
     environment: staging
     permissions:
       contents: read
-      # No `packages: write` needed: the signature is read with GHCR_READ_TOKEN,
-      # because GITHUB_TOKEN is refused for a private package's `.sig` tag at
-      # any scope.
-      packages: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - name: Deploy Convex functions
+        uses: ./.github/actions/deploy-convex
+        with:
+          plane: staging
+          convex-deploy-key: ${{ secrets.CONVEX_DEPLOY_KEY }}
+          convex-self-hosted-url: ${{ vars.CONVEX_SELF_HOSTED_URL }}
+          convex-self-hosted-admin-key: ${{ secrets.CONVEX_SELF_HOSTED_ADMIN_KEY }}
+          convex-instance-name: ${{ vars.CONVEX_INSTANCE_NAME }}
+  # <<< convex-deploy
+
+  deploy:
+    name: Deploy staging
+    needs:
+      - build
+      # >>> convex-deploy
+      - deploy-convex
+      # <<< convex-deploy
+    runs-on: ubuntu-24.04
+    environment: staging
+    # contents: read for the checkout only. No packages scope: the signature
+    # is read with GHCR_READ_TOKEN, because GITHUB_TOKEN is refused for a
+    # private package's `.sig` tag at any scope.
+    permissions:
+      contents: read
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -138,3 +172,17 @@ jobs:
           registry-password: ${{ secrets.GHCR_READ_TOKEN }}
           access-client-id: ${{ vars.DOKKU_ACCESS_CLIENT_ID }}
           access-client-secret: ${{ secrets.DOKKU_ACCESS_CLIENT_SECRET }}
+
+      # Nothing verified a deploy before this: the flip reports success once
+      # the container accepts a connection, whether or not it serves.
+      - name: Smoke check
+        uses: ./.github/actions/smoke-check
+        with:
+          site-url: ${{ vars.NEXT_PUBLIC_SITE_URL }}
+          # >>> convex-deploy
+          convex-url: ${{ vars.NEXT_PUBLIC_CONVEX_URL }}
+          # Public and argument-free in convex/userSettings.ts: it returns null
+          # without a session, so it needs no credentials, and it still runs
+          # the deployed bundle's auth code rather than the backend's /version.
+          convex-query: userSettings:getSettings
+          # <<< convex-deploy

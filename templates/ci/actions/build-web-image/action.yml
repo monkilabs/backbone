@@ -18,6 +18,12 @@ inputs:
   image-repo:
     description: Repository without tag, e.g. ghcr.io/owner/repo
     required: true
+  cache-scope:
+    description: >
+      Which plane this build's layer cache belongs to (`staging` /
+      `production`). Each plane gets its own cache ref, so a production build
+      cannot evict staging's layers.
+    required: true
   tags:
     description: >
       Newline- or comma-separated tags to apply to the pushed image, e.g.
@@ -64,6 +70,49 @@ runs:
         username: ${{ inputs.ghcr-username }}
         password: ${{ inputs.ghcr-token }}
 
+    # THE LAYER CACHE LIVES IN GHCR, NOT IN THE ACTIONS CACHE.
+    #
+    # `type=gha` is content-addressed and append-only: the backend gives
+    # BuildKit no way to delete what it replaced, so every build leaves another
+    # generation behind and only the newest is ever imported. Upstream measured
+    # nine of them, 4.91 GiB, 57% of the repository's 10 GB Actions cache
+    # budget. That budget is shared with node_modules, Playwright and the Nx
+    # cache, so the layer cache quietly evicts every cache that saves real time.
+    #
+    # A registry ref overwrites one tag instead of accumulating, does not touch
+    # the Actions budget at all, and is readable from any branch rather than
+    # main-only. The platform carries a slash, which a tag cannot, so it is
+    # slugged here; the inputs go through the environment rather than straight
+    # into the shell.
+    - name: Derive the layer-cache ref
+      id: cacheref
+      shell: bash
+      env:
+        PLATFORM: ${{ inputs.platform }}
+        IMAGE_REPO: ${{ inputs.image-repo }}
+        SCOPE: ${{ inputs.cache-scope }}
+      run: |
+        set -euo pipefail
+        slug="${PLATFORM//\//-}"
+        ref="${IMAGE_REPO}:buildcache-${SCOPE}-${slug}"
+        echo "ref=${ref}" >> "$GITHUB_OUTPUT"
+        # The whole cache-from list is built here rather than in YAML: an output
+        # name with a hyphen cannot be read as `outputs.staging-ref` (the
+        # expression parser reads the hyphen as subtraction and yields an empty
+        # ref), and staging must not list its own ref twice.
+        {
+          echo "from<<CACHE_FROM"
+          echo "type=registry,ref=${ref}"
+          if [ "$SCOPE" != staging ]; then
+            # Every layer up to the NEXT_PUBLIC_* build args is identical across
+            # planes, and that includes `npm ci` -- the expensive one. Reading
+            # staging's cache gives a production build those layers for free.
+            echo "type=registry,ref=${IMAGE_REPO}:buildcache-staging-${slug}"
+          fi
+          echo "CACHE_FROM"
+        } >> "$GITHUB_OUTPUT"
+        echo "layer cache: ${ref}"
+
     - name: Build and push
       id: build
       uses: docker/build-push-action@53b7df96c91f9c12dcc8a07bcb9ccacbed38856a # v7
@@ -77,11 +126,10 @@ runs:
         build-args: |
           NEXT_PUBLIC_CONVEX_URL=${{ inputs.next-public-convex-url }}
           NEXT_PUBLIC_SITE_URL=${{ inputs.next-public-site-url }}
-        # Per-platform cache scope: if you add a second architecture, one shared
-        # scope would have the two arches evicting each other's layers on every
-        # run.
-        cache-from: type=gha,scope=web-${{ inputs.platform }}
-        cache-to: type=gha,mode=max,scope=web-${{ inputs.platform }}
+        # Per-plane and per-platform refs (see the step above): a second
+        # architecture gets its own ref, so the two cannot evict each other.
+        cache-from: ${{ steps.cacheref.outputs.from }}
+        cache-to: type=registry,ref=${{ steps.cacheref.outputs.ref }},mode=max
 
     - name: Check the build produced a digest
       shell: bash
@@ -95,8 +143,6 @@ runs:
     # The published image must really carry the architecture the nodes run, so a
     # wrong-arch image cannot reach them and fail at `docker pull`. With a build
     # matrix this belongs in the merge job instead, asserting the manifest list.
-    # The published image must really carry the architecture the nodes run, so a
-    # wrong-arch image cannot reach them and fail at `docker pull`.
     #
     # TWO SHAPES. A multi-platform push is an INDEX whose entries declare their
     # platform. A single-platform push is a plain IMAGE MANIFEST, and its

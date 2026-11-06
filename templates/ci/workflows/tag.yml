@@ -14,6 +14,13 @@ on:
       - 'convex/**'
       - 'packages/**'
       - 'package.json'
+      # Kept in step with deploy.yml's trigger: whatever changes the staging
+      # image must also cut a release, or it never reaches production. A
+      # lockfile-only merge (`npm audit fix`) is the usual case.
+      - 'package-lock.json'
+      - '.npmrc'
+      - 'nx.json'
+      - 'tsconfig.base.json'
   workflow_dispatch:
     inputs:
       release_type:
