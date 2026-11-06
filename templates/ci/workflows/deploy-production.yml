@@ -211,6 +211,21 @@ jobs:
     permissions:
       contents: read
     steps:
+      # WHICH COMPOSITES RUN. This checkout is the workflow's own ref (the
+      # release tag, or the branch a dispatch runs from), so deploy-dokku and
+      # smoke-check are that ref's copies. `build` checks out the gated SHA,
+      # so build-web-image is the copy the deployed commit shipped with, fed
+      # this workflow's inputs; verify-workflow-yaml checks only the current
+      # pairing, never an older tag's action against today's call site.
+      # >>> convex-deploy
+      #
+      # deploy-convex checks out the gated SHA too. Redeploying a tag cut
+      # before .github/actions/deploy-convex existed therefore fails at
+      # "Deploy Convex" with the action not found: after the image is built
+      # and before anything is deployed, so nothing is half-applied. Roll such
+      # a release back forward instead: revert on main and release the revert.
+      # Tags cut after it roll back normally.
+      # <<< convex-deploy
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
