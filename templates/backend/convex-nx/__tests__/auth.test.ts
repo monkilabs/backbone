@@ -322,6 +322,23 @@ describe('password reset', () => {
     expect(providerAuthorize).not.toHaveBeenCalled();
   });
 
+  it('counts the address a configured profile derives, as the library looks it up', async () => {
+    jest.useFakeTimers();
+    // A project that drops +tags, so every tagged form is one account.
+    const profile = (params: Record<string, unknown>) => ({ email: String(params.email).replace(/\+[^@]*/, '') });
+    const authorize = authorizeWith(async () => null, { profile });
+    const t = fakeConvex({ functions: { rateLimit } });
+    const ctx = t.actionContext();
+    for (const tag of ['a', 'b', 'c']) await timedReset(authorize, ctx, { ...reset, email: `a+${tag}@example.com` });
+    providerAuthorize.mockClear();
+
+    const { answer } = await timedReset(authorize, ctx, { ...reset, email: 'a+d@example.com' });
+
+    expect(t.rows('rateLimitAttempts')).toEqual([expect.objectContaining({ identifier: 'otp-reset:a@example.com', count: 3 })]);
+    expect(providerAuthorize).not.toHaveBeenCalled();
+    expect(answer).toBeNull();
+  });
+
   // An address longer than any that can receive mail (RFC 5321) has no
   // account; counting it would let a caller store any text in rateLimitAttempts.
   it('neither counts nor asks the library about an address over 254 characters, and answers at the same time', async () => {

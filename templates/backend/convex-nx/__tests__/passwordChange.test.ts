@@ -81,6 +81,15 @@ describe('requestPasswordChange', () => {
     expect(mockSendEmail).toHaveBeenCalledTimes(5);
   });
 
+  it("counts each account's requests apart, so one account's limit never blocks another's", async () => {
+    const { t, user, neighbour } = backend();
+    for (let i = 0; i < 5; i++) await t.run(passwordChange.requestPasswordChange, {}, { userId: user });
+
+    await t.run(passwordChange.requestPasswordChange, {}, { userId: neighbour });
+
+    expect(mockSendEmail).toHaveBeenLastCalledWith(expect.objectContaining({ to: 'bob@example.com' }));
+  });
+
   it('sends nothing for an account whose settings were never created', async () => {
     const { t } = backend();
     const stranger = t.insert('users', { email: 'new@example.com' });
@@ -138,6 +147,26 @@ describe('confirmPasswordChange', () => {
     await t.run(passwordChange.requestPasswordChange, {}, { userId: user });
 
     await expect(confirm(t, user, '99999999')).rejects.toThrow('Invalid code');
+    expect(modifyAccountCredentials).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['one digit short', SENT_CODE.slice(0, 7)],
+    ['the code with a digit added', `${SENT_CODE}0`],
+  ])('refuses a code of the wrong length: %s', async (_case, code) => {
+    const { t, user } = backend();
+    await t.run(passwordChange.requestPasswordChange, {}, { userId: user });
+
+    await expect(confirm(t, user, code)).rejects.toThrow('Invalid code');
+    expect(modifyAccountCredentials).not.toHaveBeenCalled();
+  });
+
+  it('refuses the stored hash given as the code', async () => {
+    const { t, user, settings } = backend();
+    await t.run(passwordChange.requestPasswordChange, {}, { userId: user });
+
+    // Whoever reads the row (a leaked backup, an admin query) must still need the email.
+    await expect(confirm(t, user, t.doc(settings)!.passwordChangeCode as string)).rejects.toThrow('Invalid code');
     expect(modifyAccountCredentials).not.toHaveBeenCalled();
   });
 
