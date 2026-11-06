@@ -1,9 +1,40 @@
 import { ConvexError, v } from 'convex/values';
-import { action, httpAction, internalQuery } from './_generated/server';
+import { action, httpAction, internalMutation, internalQuery, type QueryCtx } from './_generated/server';
 import { internal } from './_generated/api';
 import type { Id } from './_generated/dataModel';
 import { getAuthUserId } from '@convex-dev/auth/server';
 import Stripe from 'stripe';
+import { isEffectivePro } from './plans';
+
+type BillingInterval = 'monthly' | 'yearly';
+
+/**
+ * The site's origin for Stripe's redirects: the deployment's SITE_URL (set by
+ * `npx @convex-dev/auth`), without a trailing slash. Unset or not an http(s)
+ * URL, it refuses: a fallback would send paying customers to an address that
+ * is not the site's, such as localhost in production.
+ */
+function siteUrl(): string {
+  const raw = process.env.SITE_URL?.trim();
+  if (raw) {
+    let protocol: string | null = null;
+    try {
+      protocol = new URL(raw).protocol;
+    } catch {
+      // Not a URL: refused below, the same as unset.
+    }
+    if (protocol === 'https:' || protocol === 'http:') return raw.replace(/\/+$/, '');
+  }
+  throw new ConvexError('SITE_URL not configured');
+}
+
+/** The billing interval of a Price, from its recurring interval; null for anything but a month or a year. */
+function intervalOf(price: Stripe.Price | null | undefined): BillingInterval | null {
+  const recurring = price?.recurring?.interval;
+  if (recurring === 'month') return 'monthly';
+  if (recurring === 'year') return 'yearly';
+  return null;
+}
 
 export const createCheckoutSession = action({
   args: {
@@ -13,14 +44,24 @@ export const createCheckoutSession = action({
     const userId = await getAuthUserId(ctx);
     if (userId === null) throw new ConvexError('Not authenticated');
 
-    const user = await ctx.runQuery(internal.stripe.getUserEmail, { userId });
+    const [user, plan] = await Promise.all([
+      ctx.runQuery(internal.stripe.getUserEmail, { userId }),
+      ctx.runQuery(internal.stripe.getUserPlan, { userId }),
+    ]);
+
+    // One subscription per account: a second checkout would bill twice. A paid
+    // plan with no Stripe subscription behind it (one granted by hand) may
+    // still buy one, and so may a subscriber whose plan has ended.
+    if (plan?.stripeSubscriptionId && isEffectivePro(plan)) {
+      throw new ConvexError('You already have a subscription. Manage it in the billing portal.');
+    }
 
     const stripeSecretKey = process.env.STRIPE_SECRET_KEY;
     if (!stripeSecretKey) throw new ConvexError('Stripe not configured');
 
     const stripe = new Stripe(stripeSecretKey);
 
-    const siteUrl = process.env.NEXT_PUBLIC_SITE_URL ?? 'http://localhost:3000';
+    const site = siteUrl();
 
     const isYearly = interval === 'yearly';
     const priceId = isYearly
@@ -32,8 +73,8 @@ export const createCheckoutSession = action({
       mode: 'subscription',
       ...(user?.email ? { customer_email: user.email } : {}),
       line_items: [{ price: priceId, quantity: 1 }],
-      success_url: `${siteUrl}/dashboard?success=true`,
-      cancel_url: `${siteUrl}/dashboard`,
+      success_url: `${site}/dashboard?success=true`,
+      cancel_url: `${site}/dashboard`,
       metadata: {
         convexUserId: userId,
         interval,
@@ -59,16 +100,21 @@ export const createPortalSession = action({
     if (!plan?.stripeCustomerId) throw new ConvexError('No Stripe customer found');
 
     const stripe = new Stripe(stripeSecretKey);
-    const siteUrl = process.env.NEXT_PUBLIC_SITE_URL ?? 'http://localhost:3000';
+    const site = siteUrl();
 
     const session = await stripe.billingPortal.sessions.create({
       customer: plan.stripeCustomerId,
-      return_url: `${siteUrl}/settings`,
+      return_url: `${site}/settings`,
     });
 
     return session.url;
   },
 });
+
+/** Statuses under which Stripe is still collecting: the plan stays. `past_due` is a renewal Stripe is retrying. */
+const PAID_SUBSCRIPTION_STATUSES = new Set<string>(['active', 'trialing', 'past_due']);
+/** Statuses that mean nobody is paying any more: the plan ends. */
+const ENDED_SUBSCRIPTION_STATUSES = new Set<string>(['canceled', 'unpaid', 'incomplete_expired', 'paused']);
 
 export const handleStripeWebhook = httpAction(async (ctx, request) => {
   const stripeSecretKey = process.env.STRIPE_SECRET_KEY;
@@ -93,97 +139,240 @@ export const handleStripeWebhook = httpAction(async (ctx, request) => {
     return new Response('Invalid signature', { status: 400 });
   }
 
-  switch (event.type) {
-    case 'checkout.session.completed': {
-      const session = event.data.object as Stripe.Checkout.Session;
-      const convexUserId = session.metadata?.convexUserId;
-      if (!convexUserId || !session.customer || !session.subscription) {
-        console.error('[Stripe] Missing data in checkout.session.completed', {
-          hasUserId: !!convexUserId,
-          hasCustomer: !!session.customer,
-          hasSubscription: !!session.subscription,
+  // Stripe may deliver an event more than once. Claim it in one transaction,
+  // so two deliveries can't both get past a check before either has finished.
+  const claim = await ctx.runMutation(internal.stripe.claimEvent, { eventId: event.id });
+  if (claim === 'done') {
+    console.log('[Stripe] Skipping duplicate event', event.id);
+    return new Response('OK', { status: 200 });
+  }
+  if (claim === 'busy') {
+    // Another delivery is handling it; a non-2xx makes Stripe try again later.
+    return new Response('Event in progress', { status: 409 });
+  }
+
+  try {
+    switch (event.type) {
+      case 'checkout.session.completed': {
+        const session = event.data.object as Stripe.Checkout.Session;
+        const convexUserId = session.metadata?.convexUserId;
+        if (!convexUserId || !session.customer || !session.subscription) {
+          console.error('[Stripe] Missing data in checkout.session.completed', {
+            hasUserId: !!convexUserId,
+            hasCustomer: !!session.customer,
+            hasSubscription: !!session.subscription,
+          });
+          break;
+        }
+        // Convex Id stored as string in Stripe metadata by createCheckoutSession.
+        const userId = convexUserId as Id<'users'>;
+        const subscriptionId =
+          typeof session.subscription === 'string'
+            ? session.subscription
+            : session.subscription.id;
+
+        // Read the subscription back: its billing period end, and its state now.
+        const subscription = await stripe.subscriptions.retrieve(subscriptionId);
+        // Stripe retries a failed delivery for up to three days and does not
+        // keep events in order, so the subscription may have ended before this
+        // completion arrives, its own `subscription.deleted` already handled.
+        // Granting now would give a whole period that nobody pays for.
+        if (ENDED_SUBSCRIPTION_STATUSES.has(subscription.status)) {
+          // The customer paid at checkout and gets no plan; nobody else would notice.
+          console.error('[Stripe] Checkout completed for a subscription that has already ended. No plan granted: check in Stripe whether the payment needs a refund.', {
+            userId,
+            subscriptionId,
+            status: subscription.status,
+            eventId: event.id,
+          });
+          // TODO: alert the team here
+          break;
+        }
+        const item = subscription.items.data[0];
+        const periodEndsAt = item.current_period_end * 1000; // Convert to ms
+        const metadataInterval = session.metadata?.interval;
+        const interval =
+          metadataInterval === 'monthly' || metadataInterval === 'yearly'
+            ? metadataInterval
+            : intervalOf(item.price);
+
+        // Two checkouts opened side by side both pass createCheckoutSession's
+        // one-subscription guard, and both bill. The plan keeps the newer
+        // subscription; the older one bills until it is cancelled in Stripe.
+        const previous = await ctx.runQuery(internal.stripe.getUserPlan, { userId });
+        const duplicateOf =
+          previous?.stripeSubscriptionId &&
+          previous.stripeSubscriptionId !== subscriptionId &&
+          isEffectivePro(previous)
+            ? previous.stripeSubscriptionId
+            : null;
+
+        await ctx.runMutation(internal.plans.upgradePlan, {
+          userId,
+          plan: 'pro',
+          stripeCustomerId:
+            typeof session.customer === 'string' ? session.customer : session.customer.id,
+          stripeSubscriptionId: subscriptionId,
+          ...(interval ? { interval } : {}),
+          periodEndsAt,
+          // A cancellation made before this completion was handled.
+          ...(subscription.cancel_at_period_end ? { cancelledAt: Date.now() } : {}),
+        });
+        // TODO: send plan upgrade confirmation email here
+        console.log('[Stripe] Plan upgraded for user', userId, { interval, periodEndsAt });
+
+        if (duplicateOf) {
+          console.error('[Stripe] Second live subscription for one account: cancel and refund the older one in Stripe.', {
+            userId,
+            kept: subscriptionId,
+            alsoBilling: duplicateOf,
+            eventId: event.id,
+          });
+          // TODO: alert the team here
+        }
+        break;
+      }
+
+      case 'customer.subscription.deleted': {
+        const subscription = event.data.object as Stripe.Subscription;
+        // Null when an earlier status update had already ended the plan.
+        const endedUserId = await ctx.runMutation(internal.plans.downgradeExpiredPlan, {
+          stripeSubscriptionId: subscription.id,
+        });
+        // TODO: send the subscription ended email to endedUserId here
+        console.log('[Stripe] Plan downgraded for subscription', subscription.id, { userId: endedUserId });
+        break;
+      }
+
+      case 'customer.subscription.updated': {
+        // Stripe does not deliver events in the order it made them, and retries
+        // a failed delivery for days: an update can arrive after a newer one,
+        // or after the deletion. The event only names the subscription that
+        // changed; acting on Stripe's state now means a late update can't undo
+        // a newer cancellation or bring back a plan that has since ended.
+        const subscription = await stripe.subscriptions.retrieve(
+          (event.data.object as Stripe.Subscription).id,
+        );
+
+        if (ENDED_SUBSCRIPTION_STATUSES.has(subscription.status)) {
+          // Null when the plan had already ended.
+          const endedUserId = await ctx.runMutation(internal.plans.endSubscriptionPlan, {
+            stripeSubscriptionId: subscription.id,
+          });
+          // TODO: send the subscription ended email to endedUserId here
+          console.log('[Stripe] Plan ended by subscription status', subscription.id, {
+            status: subscription.status,
+            userId: endedUserId,
+          });
+          break;
+        }
+        if (!PAID_SUBSCRIPTION_STATUSES.has(subscription.status)) {
+          // `incomplete`: the first payment is still pending, and the checkout's
+          // completion grants the plan. A status newer than these lists is
+          // logged, not guessed at.
+          console.warn('[Stripe] subscription.updated: status left as is', subscription.id, {
+            status: subscription.status,
+          });
+          break;
+        }
+
+        // `past_due` keeps the plan while Stripe retries the renewal.
+        const item = subscription.items.data[0];
+        const interval = intervalOf(item.price);
+        await ctx.runMutation(internal.plans.syncSubscriptionPlan, {
+          stripeSubscriptionId: subscription.id,
+          ...(interval ? { interval } : {}),
+          periodEndsAt: item.current_period_end * 1000,
+          // Set when the customer cancelled in the billing portal: the grace
+          // period runs to the end of the paid period. Clear: reactivated.
+          cancelAtPeriodEnd: subscription.cancel_at_period_end,
+        });
+        console.log('[Stripe] Subscription synced', subscription.id, {
+          status: subscription.status,
+          cancelAtPeriodEnd: subscription.cancel_at_period_end,
         });
         break;
       }
-      const interval = (session.metadata?.interval ?? 'yearly') as 'monthly' | 'yearly';
-      const subscriptionId =
-        typeof session.subscription === 'string'
-          ? session.subscription
-          : session.subscription.id;
 
-      // Fetch subscription to get the actual billing period end
-      const subscription = await stripe.subscriptions.retrieve(subscriptionId);
-      const periodEndsAt = subscription.items.data[0].current_period_end * 1000; // Convert to ms
-
-      await ctx.runMutation(internal.plans.upgradePlan, {
-        userId: convexUserId as Id<'users'>, // Convex Id stored as string in Stripe metadata
-        plan: 'pro',
-        stripeCustomerId:
-          typeof session.customer === 'string' ? session.customer : session.customer.id,
-        stripeSubscriptionId: subscriptionId,
-        interval,
-        periodEndsAt,
-      });
-      // TODO: send plan upgrade confirmation email here
-      console.log('[Stripe] Plan upgraded for user', convexUserId, { interval, periodEndsAt });
-      break;
-    }
-
-    case 'customer.subscription.deleted': {
-      const subscription = event.data.object as Stripe.Subscription;
-      await ctx.runMutation(internal.plans.downgradeExpiredPlan, {
-        stripeSubscriptionId: subscription.id,
-      });
-      // TODO: send subscription ended email here
-      console.log('[Stripe] Plan downgraded for subscription', subscription.id);
-      break;
-    }
-
-    case 'customer.subscription.updated': {
-      const subscription = event.data.object as Stripe.Subscription;
-      if (subscription.cancel_at_period_end) {
-        // User cancelled via Billing Portal — enter grace period
-        await ctx.runMutation(internal.plans.markSubscriptionCancelled, {
-          stripeSubscriptionId: subscription.id,
-          cancelledAt: Date.now(),
-          periodEndsAt: subscription.items.data[0].current_period_end * 1000,
-        });
-        console.log('[Stripe] Subscription entering grace period', subscription.id);
-      } else {
-        // Subscription reactivated — clear cancellation
-        await ctx.runMutation(internal.plans.markSubscriptionCancelled, {
-          stripeSubscriptionId: subscription.id,
-          cancelledAt: undefined,
-        });
-        console.log('[Stripe] Subscription reactivated', subscription.id);
+      case 'invoice.payment_failed': {
+        const invoice = event.data.object as Stripe.Invoice;
+        const customerId =
+          typeof invoice.customer === 'string' ? invoice.customer : invoice.customer?.id;
+        console.warn('[Stripe] Payment failed for customer', customerId);
+        // TODO: send payment failed notification email here (getUserByStripeCustomer finds the user)
+        break;
       }
-      break;
-    }
 
-    case 'invoice.payment_failed': {
-      const invoice = event.data.object as Stripe.Invoice;
-      const customerId =
-        typeof invoice.customer === 'string' ? invoice.customer : invoice.customer?.id;
-      console.warn('[Stripe] Payment failed for customer', customerId);
-      // TODO: send payment failed notification email here
-      break;
+      default:
+        break;
     }
-
-    default:
-      break;
+  } catch (error) {
+    // Let Stripe's retry handle the event again from the start.
+    await ctx.runMutation(internal.stripe.releaseEvent, { eventId: event.id });
+    throw error;
   }
 
+  await ctx.runMutation(internal.stripe.finishEvent, { eventId: event.id });
   return new Response('OK', { status: 200 });
 });
 
-export const getUserBySubscription = internalQuery({
-  args: { stripeSubscriptionId: v.string() },
-  handler: async (ctx, { stripeSubscriptionId }) => {
-    const plan = await ctx.db
-      .query('plans')
-      .filter((q) => q.eq(q.field('stripeSubscriptionId'), stripeSubscriptionId))
-      .first();
-    return plan?.userId ?? null;
+// A delivery that has held its claim this long died; the next one takes over.
+const CLAIM_STALE_MS = 10 * 60 * 1000;
+/** Stripe stops redelivering an event after three days; a month of ids is plenty. */
+const PROCESSED_EVENT_RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
+/** Expired ids each finished event clears: more than one, so the table shrinks while events keep coming. */
+const PRUNE_BATCH = 10;
+
+function eventRow(ctx: Pick<QueryCtx, 'db'>, eventId: string) {
+  return ctx.db
+    .query('stripeEvents')
+    .withIndex('by_event_id', (q) => q.eq('eventId', eventId))
+    .first();
+}
+
+/** `claimed`: handle it. `done`: already handled. `busy`: another delivery is handling it. */
+export const claimEvent = internalMutation({
+  args: { eventId: v.string() },
+  returns: v.union(v.literal('claimed'), v.literal('done'), v.literal('busy')),
+  handler: async (ctx, { eventId }) => {
+    const row = await eventRow(ctx, eventId);
+    const now = Date.now();
+    if (!row) {
+      await ctx.db.insert('stripeEvents', { eventId, processedAt: now, inFlight: true });
+      return 'claimed' as const;
+    }
+    if (!row.inFlight) return 'done' as const;
+    if (now - row.processedAt < CLAIM_STALE_MS) return 'busy' as const;
+    await ctx.db.patch(row._id, { processedAt: now });
+    return 'claimed' as const;
+  },
+});
+
+/**
+ * The handler finished: the event is done. Each finished event also forgets a
+ * few ids past the retention, which keeps the table at about a month of
+ * events with no scheduled job.
+ */
+export const finishEvent = internalMutation({
+  args: { eventId: v.string() },
+  handler: async (ctx, { eventId }) => {
+    const now = Date.now();
+    const row = await eventRow(ctx, eventId);
+    if (row) await ctx.db.patch(row._id, { inFlight: undefined, processedAt: now });
+    const expired = await ctx.db
+      .query('stripeEvents')
+      .withIndex('by_processed_at', (q) => q.lt('processedAt', now - PROCESSED_EVENT_RETENTION_MS))
+      .take(PRUNE_BATCH);
+    for (const old of expired) await ctx.db.delete(old._id);
+  },
+});
+
+/** The handler failed: drop the claim, so Stripe's retry handles the event from the start. */
+export const releaseEvent = internalMutation({
+  args: { eventId: v.string() },
+  handler: async (ctx, { eventId }) => {
+    const row = await eventRow(ctx, eventId);
+    if (row?.inFlight) await ctx.db.delete(row._id);
   },
 });
 
@@ -192,7 +381,7 @@ export const getUserByStripeCustomer = internalQuery({
   handler: async (ctx, { stripeCustomerId }) => {
     const plan = await ctx.db
       .query('plans')
-      .filter((q) => q.eq(q.field('stripeCustomerId'), stripeCustomerId))
+      .withIndex('by_stripe_customer', (q) => q.eq('stripeCustomerId', stripeCustomerId))
       .first();
     return plan?.userId ?? null;
   },
