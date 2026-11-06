@@ -339,6 +339,37 @@ describe('templates/ci token permissions and the coverage ratchet', () => {
   });
 });
 
+describe('templates/ci secret scan', () => {
+  const workflow = () => read('ci/workflows/secret-scan.yml');
+
+  // A new secret fails the PR; main and the weekly run keep history clean.
+  it('scans each PR, main and the full history weekly with the shared workflow', () => {
+    const content = workflow();
+    expect(content).toMatch(/^on:\n {2}pull_request:\n {2}push:\n {4}branches: \[main\]\n {2}schedule:/m);
+    const found = jobs(content);
+    expect(found.get('pr')).toContain('mode: pr');
+    expect(found.get('pr')).toContain('base-ref: ${{ github.base_ref }}');
+    expect(found.get('full')).toContain('mode: full');
+    for (const block of found.values()) {
+      expect(block).toMatch(/uses: monkilabs\/\.github\/\.github\/workflows\/secret-scan\.yml@[0-9a-f]{40} /);
+    }
+    expect(permissionsAt(content, 0)).toEqual(['contents: read']);
+  });
+
+  // The shared workflow exits 1 when the caller's config is missing, and the
+  // scanner refuses to load an allowlist with no check in it ("must contain
+  // at least one check"), which would fail every scan just the same.
+  it('ships a config that extends the default rules and allowlists nothing', () => {
+    const config = read('ci/infisical-scan.toml');
+    expect(config).toMatch(/^\[extend\]\nuseDefault = true$/m);
+    const live = config
+      .split('\n')
+      .filter((l) => !l.trim().startsWith('#'))
+      .join('\n');
+    expect(live).not.toMatch(/^\[\[?allowlists?\]\]?/m);
+  });
+});
+
 describe('templates/ci stays generic', () => {
   // Ported from a product repo, where comments name the product, its sibling
   // repos and its tracker. None of that belongs in a scaffolded project.

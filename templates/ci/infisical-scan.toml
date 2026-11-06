@@ -1,0 +1,31 @@
+# Secret-scan config (Infisical CLI, gitleaks rules) for {{projectName}}.
+#
+# Two scans read this file, both from the shared workflow in monkilabs/.github
+# that .github/workflows/secret-scan.yml calls:
+#   * the PR gate scans only the commits a pull request adds, so a NEW secret
+#     fails the build without old history blocking unrelated work;
+#   * the full-history scan on every push to main and weekly keeps the whole
+#     repository clean against this allowlist, so any finding is unambiguous.
+#
+# The scaffold itself has no findings under the default rules, so there is no
+# allowlist yet. An empty one is not an option: the scanner refuses an
+# allowlist with no check in it, and every scan then fails.
+#
+# When a finding appears, read it and classify it before allowlisting
+# anything. Keep each entry as narrow as the finding: a path pattern for test
+# fixtures, a line pattern for a token that is public by design, a single
+# commit for a real leak that has been rotated. Never allowlist by rule, and
+# never allowlist a value that still works. The shape, uncommented:
+#
+#   [allowlist]
+#   description = "Known non-secrets"
+#   # Matched against the whole LINE, not the secret, so a pattern can name
+#   # the surrounding attribute rather than a value.
+#   regexTarget = "line"
+#   regexes = ['''data-public-token=''']
+#   paths = ['''(^|/)__tests__/''']
+#   commits = ["<sha of a commit whose leaked key was rotated>"]
+title = "{{projectName}}"
+
+[extend]
+useDefault = true

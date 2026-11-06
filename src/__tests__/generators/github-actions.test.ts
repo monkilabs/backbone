@@ -227,6 +227,8 @@ describe('generateGithubActions', () => {
           'name: CI\n# nx affected pipeline\n  - run: npm run verify:workflow-shells\n',
         [realJoin(ciRoot, 'workflows/coverage-baseline.yml')]: 'name: Coverage Baseline\n',
         [realJoin(ciRoot, 'workflows/tag.yml')]: 'name: Create Release Tag\n',
+        [realJoin(ciRoot, 'workflows/secret-scan.yml')]: 'name: Secret Scan\n',
+        [realJoin(ciRoot, 'infisical-scan.toml')]: 'title = "{{projectName}}"\n[extend]\nuseDefault = true\n',
         [realJoin(ciRoot, 'workflows/deploy.yml')]: deployFixture('Deploy Staging', 'staging'),
         [realJoin(ciRoot, 'workflows/deploy-production.yml')]: deployFixture('Deploy Production', 'production'),
         [realJoin(ciRoot, 'workflows/mobile-build.yml')]: 'name: Mobile Build\n',
@@ -272,6 +274,19 @@ describe('generateGithubActions', () => {
 
       const workflow = vol.readFileSync(join(OUT_DIR, '.github/workflows/coverage-baseline.yml'), 'utf8') as string;
       expect(workflow).toContain('Coverage Baseline');
+    });
+
+    // The shared scan refuses to run without the repository's own allowlist.
+    it('emits the secret scan together with its allowlist', async () => {
+      await seedCiTemplates();
+      const { generateGithubActions } = await import('../../cli/generators/github-actions.js');
+      await generateGithubActions('my-project', OUT_DIR, richOptions());
+
+      expect(vol.readFileSync(join(OUT_DIR, '.github/workflows/secret-scan.yml'), 'utf8')).toContain('Secret Scan');
+      const config = vol.readFileSync(join(OUT_DIR, '.infisical-scan.toml'), 'utf8') as string;
+      expect(config).toContain('title = "my-project"');
+      expect(config).toContain('useDefault = true');
+      expect(vol.existsSync(join(OUT_DIR, 'infisical-scan.toml'))).toBe(false);
     });
 
     // ci.yml runs `npm run verify:workflow-yaml`; without the script, the npm

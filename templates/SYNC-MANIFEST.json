@@ -94,7 +94,7 @@
     {
       "template": "templates/ci/workflows/coverage-baseline.yml",
       "source": ".github/workflows/coverage-baseline.yml",
-      "notes": "Added in MON-695 from d462b3af, with upstream's later refinements: --skip-nx-cache (d48d70c6) and the push loop that skips when main moved. ubuntu-latest instead of ARM; the Langfuse inputs dropped from the setup-ci call; `paths` drops jest.coverage.ts and coverage-policy.json, MON-600 files generated repos do not have (add them back if templates/nx gains them); the final error names the protected-main bypass. The push uses GITHUB_TOKEN, so a protected main needs a bypass for GitHub Actions."
+      "notes": "Added in MON-695 from d462b3af, with every later upstream change accounted for: 8537c97b (scripts/** in `paths`) and 7aad48a0 (the Nx cache save) ported; d48d70c6 (--skip-nx-cache) ported; 95af272d (push only a baseline measured on main's current tip; a moved tip skips) ported; b17b0504's paths (jest.coverage.ts, coverage-policy.json) NOT ported, because generated repos have neither file (add them back if templates/nx gains them). Otherwise: ubuntu-latest instead of ARM, the Langfuse inputs dropped from the setup-ci call, and the final error names the protected-main bypass. The push uses GITHUB_TOKEN, so a protected main needs a bypass for GitHub Actions."
     },
     {
       "template": "templates/ci/scripts/verify-workflow-yaml.mjs",
@@ -105,6 +105,11 @@
       "template": "templates/ci/workflows/tag.yml",
       "source": ".github/workflows/tag.yml",
       "notes": "generic ticket-id regex instead of MON-*; carries the same `# no-pipefail:` opt-out as upstream (grep -q SIGPIPEs its writer, so pipefail would make a BREAKING CHANGE cut a patch release). MON-695: d48d70c6's paths (package-lock.json, .npmrc, nx.json, tsconfig.base.json), kept in step with deploy.yml so a lockfile-only merge cuts a release. Upstream's Langfuse/Unleash script paths have no counterpart; `apps/**` stays broader than deploy.yml's `apps/web/**`, so a mobile-only merge cuts a release too."
+    },
+    {
+      "template": "templates/ci/workflows/secret-scan.yml",
+      "source": ".github/workflows/secret-scan.yml",
+      "notes": "Added in MON-695 (c2b75c80, ad70d66b). Upstream's file, with comments reworded: it calls the public reusable scan in monkilabs/.github, pinned to the same SHA as upstream (main as of 2026-09-19), so a fix lands once for every repo. That shared job runs on ubuntu-24.04-arm and needs the caller's .infisical-scan.toml (templates/ci/infisical-scan.toml). It is written on the rich CI path only."
     },
     {
       "template": "templates/ci/workflows/deploy.yml",
@@ -144,12 +149,17 @@
     {
       "template": "templates/ci/actions/deploy-convex/action.yml",
       "source": ".github/actions/deploy-convex/action.yml",
-      "notes": "Added in MON-695 (2fbdd2ac, 3064c2d4). Generic: both auth styles the template's old prepare-web-build took (a Convex Cloud deploy key, or the self-hosted URL + admin key), but neither is now an error rather than a skip. It installs dependencies itself, with setup-ci's node_modules key and no npm cache (f2a0c97e's point), because no earlier job does here. The admin-key plane assertion lives here rather than in the workflows, so it checks the exact value the deploy uses: the instance comes from the infra's db./db-staging. naming or from convex-instance-name; the URL's plane must be the workflow's own (an addition: upstream compares key and URL only, which two repo-level values pass together); a key not in instance|secret form is refused without being printed. Stripped: the prompt-fallbacks restore and the Langfuse prompt-label gate (b5a69f25, and the label half of 2fbdd2ac). It also replaces upstream's .github/actions/prepare-web-build, which has no template since MON-695: with Langfuse and Unleash stripped, all the template's copy held was the install and the Convex deploy, so later changes there are Langfuse/Unleash-only unless they touch the install."
+      "notes": "Added in MON-695 (2fbdd2ac, 3064c2d4). Generic: both auth styles the template's old prepare-web-build took (a Convex Cloud deploy key, or the self-hosted URL + admin key), but neither is now an error rather than a skip. It installs dependencies itself, with setup-ci's node_modules key and no npm cache (f2a0c97e's point), because no earlier job does here. The admin-key plane assertion lives here rather than in the workflows, so it checks the exact value the deploy uses: the instance comes from the infra's db./db-staging. naming or from convex-instance-name; the URL's plane must be the workflow's own (an addition: upstream compares key and URL only, which two repo-level values pass together); a key not in instance|secret form is refused without being printed. Stripped: the prompt-fallbacks restore and the Langfuse prompt-label gate (375875a7, b5a69f25, and the label half of 2fbdd2ac). It also replaces upstream's .github/actions/prepare-web-build, which has no template since MON-695: with Langfuse and Unleash stripped, all the template's copy held was the install and the Convex deploy, so later changes there are Langfuse/Unleash-only unless they touch the install."
     },
     {
       "template": "templates/ci/dependabot.yml",
       "source": ".github/dependabot.yml",
       "notes": "replaces the deleted renovate.json (Renovate app uninstalled org-wide 2026-09); tinybear's repo-specific ignores (react-router/Ionic, typescript/Nx) dropped — the blanket major ignore covers them. Group set is in parity: security, nx, react-next, convex, playwright (the last added after a split playwright bump broke every E2E spec at collection)."
+    },
+    {
+      "template": "templates/ci/infisical-scan.toml",
+      "source": ".infisical-scan.toml",
+      "notes": "Added in MON-695 with secret-scan.yml (c2b75c80). Structure only: title and `[extend] useDefault = true`. Upstream's allowlist entries are tinybear's own classified findings (b4fc1b2e added one) and must never be ported. The allowlist ships commented out: the scanner refuses to load an `[allowlist]` with no check in it, so an empty one would fail every scan. A fresh scaffold scans clean under the default rules (checked with Infisical CLI 0.43.128). Written to .infisical-scan.toml, with {{projectName}} filled in."
     },
     {
       "template": "templates/ci/Dockerfile",

@@ -228,7 +228,8 @@ async function addWorkflowYamlGuard(outDir: string): Promise<void> {
  * Rich path (Nx + Next.js + Playwright): the full pipeline —
  * `ci.yml` (read-only: nx affected lint/typecheck/test-coverage/build + e2e
  * with browser caching), `coverage-baseline.yml` (the ratchet, committed on
- * main after the merge), `tag.yml` (semver + draft release), Dependabot
+ * main after the merge), `tag.yml` (semver + draft release), `secret-scan.yml`
+ * (the org's shared scan, with its `.infisical-scan.toml` allowlist), Dependabot
  * config, and — with Dokku — the staging/production deploy split built on the
  * `build-web-image` → `deploy-convex` → `deploy-dokku` → `smoke-check`
  * composite actions (a native image pushed by digest and cosign-signed, then
@@ -267,6 +268,17 @@ export async function generateGithubActions(
   );
   await copyTemplate(join(CI_TEMPLATE_DIR, 'workflows', 'tag.yml'), join(workflowsDir, 'tag.yml'));
   await addWorkflowYamlGuard(outDir);
+  // The shared scan fails when the caller has no allowlist file, so the two
+  // ship together.
+  await copyTemplate(
+    join(CI_TEMPLATE_DIR, 'workflows', 'secret-scan.yml'),
+    join(workflowsDir, 'secret-scan.yml'),
+  );
+  await copyTemplate(
+    join(CI_TEMPLATE_DIR, 'infisical-scan.toml'),
+    join(outDir, '.infisical-scan.toml'),
+    (content) => content.replaceAll('{{projectName}}', projectName),
+  );
   await copyTemplate(
     join(CI_TEMPLATE_DIR, 'dependabot.yml'),
     join(outDir, '.github', 'dependabot.yml'),
