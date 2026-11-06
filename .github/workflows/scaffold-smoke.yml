@@ -1,6 +1,6 @@
 # Scaffolds real projects from the built CLI and verifies the generated output
 # installs, lints, and tests. This is the guard that keeps the templates from
-# rotting (tinybear alignment plan, Phase 0.5) — generator unit tests only
+# rotting (template alignment plan, Phase 0.5: docs/) — generator unit tests only
 # assert that files are written, not that the result is a working repo.
 name: Scaffold Smoke
 

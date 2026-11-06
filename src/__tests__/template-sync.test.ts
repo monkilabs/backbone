@@ -87,24 +87,15 @@ describe('templates/SYNC-MANIFEST.json', () => {
   });
 });
 
-describe('.github/workflows/template-drift.yml', () => {
-  const workflow = readFileSync(join(REPO, '.github/workflows/template-drift.yml'), 'utf8');
+// backbone is project-agnostic: it keeps no credentials for the reference
+// repo, so the drift check runs locally (docs/template-sync.md), never in CI.
+describe('.github/workflows', () => {
+  it('name neither the reference repo nor a secret for it', () => {
+    const dir = join(REPO, '.github/workflows');
+    const named = readdirSync(dir)
+      .filter((file) => /\.ya?ml$/.test(file))
+      .filter((file) => /tinybear/i.test(readFileSync(join(dir, file), 'utf8')));
 
-  it('fails, rather than skips, when the tinybear token is missing', () => {
-    // Before MON-695 a missing secret set an output the later steps were gated
-    // on, so every scheduled run skipped the check and still ended green.
-    expect(workflow).toMatch(/if \[ -z "\$TINYBEAR_REPO_TOKEN" \]; then[^]*?exit 1[^]*?fi/);
-    expect(workflow).not.toContain('::notice::');
-  });
-
-  it('gates no step, so nothing can skip the check and leave the run green', () => {
-    expect(workflow).not.toMatch(/^\s*if:/m);
-  });
-
-  it('runs the drift check against a full-history checkout', () => {
-    // The script refuses a shallow clone (lastSyncedCommit unknown), so a
-    // fetch-depth change would turn every run red for the wrong reason.
-    expect(workflow).toContain('fetch-depth: 0');
-    expect(workflow).toContain('node scripts/check-template-drift.mjs --tinybear tinybear-upstream');
+    expect(named).toEqual([]);
   });
 });

@@ -73,25 +73,20 @@ the manifest's `templateOnly` array as `{ "template": "<path>", "notes":
 "<why>" }`. The same suite fails on a mapping whose template path does not
 exist, and on a path listed twice.
 
-## CI
+## No scheduled run
 
-`.github/workflows/template-drift.yml` runs the check every Monday and on
-manual dispatch, against a fresh full-history tinybear checkout. The run
-**fails** when drift is found and when the `TINYBEAR_REPO_TOKEN` secret is
-missing. Until MON-695 a missing secret ended the run green with a notice,
-so the check never ran.
+backbone is project-agnostic, so it holds no credentials for the reference
+repo, and no workflow checks drift. Run the check locally, against a
+full-history checkout of tinybear, before porting and when you record a sync:
 
-The secret is a fine-grained personal access token:
+```sh
+npm run check:drift -- --tinybear ../tinybear          # report drift; exits 1 if there is any
+npm run check:drift -- --tinybear ../tinybear --update # record the sync at tinybear's HEAD
+```
 
-- resource owner: `monkilabs`;
-- repository access: only `monkilabs/tinybear`;
-- repository permissions: Contents read-only (GitHub adds Metadata
-  read-only on its own). Nothing else.
-
-Add it under backbone's Settings → Secrets and variables → Actions as a
-repository secret named `TINYBEAR_REPO_TOKEN`. When it expires, the run fails
-at "Checkout tinybear". The checkout does not keep the token in the cloned
-repo's git config (`persist-credentials: false`).
+The script refuses a shallow clone, because it can't find
+`lastSyncedCommit` in one. `src/__tests__/template-sync.test.ts` fails if a
+workflow names the reference repo or a secret for it.
 
 Tinybear references stay in this doc, the manifest, and the drift tooling —
 never in scaffolded output or the published README (see commit `51f86f0`).
