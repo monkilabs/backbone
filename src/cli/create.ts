@@ -37,15 +37,32 @@ import { isValidProjectName, type CliOptions } from './types.js';
 
 const NX_CLEANUP_DIRS = ['apps', 'packages', 'backend', 'convex', 'supabase', 'templates', 'docs'];
 
+/** Removes `path` if it is an Nx project.json; a missing file is fine. */
+async function removeIfNxProjectFile(path: string): Promise<void> {
+  let content: string;
+  try {
+    content = await readFile(path, 'utf8');
+  } catch (err: unknown) {
+    if (err instanceof Error && 'code' in err && (err as NodeJS.ErrnoException).code === 'ENOENT') return;
+    throw err;
+  }
+  // Only remove if it looks like an Nx project.json
+  if (content.includes('nx/schemas/project-schema.json')) {
+    await unlink(path);
+  }
+}
+
 /**
- * Remove Nx-specific `project.json` files from the output directory.
+ * Remove Nx-specific `project.json` files from the output directory: each
+ * cleanup dir's own (convex/project.json sits at the top of convex/) and those
+ * of its subdirectories (apps/web/project.json).
  *
  * Only `project.json` is removed (not nx.json or other Nx config files) because
  * the Turborepo workspace still uses some shared Nx-compatible tooling (like
  * generators that produce project.json). Removing the full Nx config would break
  * those generator templates. The root nx.json is not created in Turborepo mode.
  */
-async function removeNxProjectFiles(outDir: string): Promise<void> {
+export async function removeNxProjectFiles(outDir: string): Promise<void> {
   for (const base of NX_CLEANUP_DIRS) {
     const baseDir = join(outDir, base);
     let entries: import('node:fs').Dirent[];
@@ -57,21 +74,10 @@ async function removeNxProjectFiles(outDir: string): Promise<void> {
       }
       throw err;
     }
+    await removeIfNxProjectFile(join(baseDir, 'project.json'));
     for (const entry of entries) {
       if (!entry.isDirectory()) continue;
-      const projectJson = join(baseDir, entry.name, 'project.json');
-      try {
-        const content = await readFile(projectJson, 'utf8');
-        // Only remove if it looks like an Nx project.json
-        if (content.includes('nx/schemas/project-schema.json')) {
-          await unlink(projectJson);
-        }
-      } catch (err: unknown) {
-        if (err instanceof Error && 'code' in err && (err as NodeJS.ErrnoException).code === 'ENOENT') {
-          continue;
-        }
-        throw err;
-      }
+      await removeIfNxProjectFile(join(baseDir, entry.name, 'project.json'));
     }
   }
 }

@@ -99,13 +99,17 @@ function getClient() {
   return createClient(url, key);
 }
 
+// The same shape as the Convex backend's useAuth, which the shared auth pages
+// are written against: signIn says whether a session opened, and the sign-up
+// page confirms the address with the code from the confirmation email.
 export function useAuth() {
   async function signIn(email: string, password: string) {
     try {
-      const { error } = await getClient().auth.signInWithPassword({ email, password });
-      return { error: error?.message ?? null };
+      const { data, error } = await getClient().auth.signInWithPassword({ email, password });
+      // A password sign-in opens a session or fails; there is no code step.
+      return { error: error?.message ?? null, signingIn: !error && Boolean(data.session) };
     } catch (e) {
-      return { error: e instanceof Error ? e.message : 'Sign in failed' };
+      return { error: e instanceof Error ? e.message : 'Sign in failed', signingIn: false };
     }
   }
 
@@ -140,7 +144,19 @@ export function useAuth() {
     }
   }
 
-  return { signIn, signUp, resetPassword, signOut };
+  async function verifyEmail(email: string, code: string) {
+    try {
+      // Supabase's default "Confirm signup" email carries a link only: put
+      // {{ .Token }} in that template (Authentication > Email Templates) so it
+      // also sends the code this page asks for.
+      const { error } = await getClient().auth.verifyOtp({ email, token: code, type: 'email' });
+      return { error: error?.message ?? null };
+    } catch (e) {
+      return { error: e instanceof Error ? e.message : 'Verification failed' };
+    }
+  }
+
+  return { signIn, signUp, verifyEmail, resetPassword, signOut };
 }
 `;
 }

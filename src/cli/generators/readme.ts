@@ -94,6 +94,14 @@ function buildReadme(projectName: string, options: CliOptions): string {
       '',
       '   Get your key from [resend.com/api-keys](https://resend.com/api-keys).',
       '',
+      ...(framework === 'nextjs'
+        ? [
+            '4. Send the sign-up code: the sign-up page asks for the code from the confirmation email,',
+            '   and Supabase\'s default "Confirm signup" email carries only a link. In the dashboard,',
+            '   Authentication → Email Templates → Confirm signup, add `{{ .Token }}` to the body.',
+            '',
+          ]
+        : []),
       '## Development',
       '',
       '```bash',
@@ -464,6 +472,8 @@ function buildRichReadme(projectName: string, options: CliOptions): string {
       ? [
           'npx convex env set STRIPE_SECRET_KEY sk_test_xxx',
           'npx convex env set STRIPE_WEBHOOK_SECRET whsec_xxx',
+          'npx convex env set STRIPE_PRO_MONTHLY_PRICE_ID price_xxx   # the Pro plan\'s Prices',
+          'npx convex env set STRIPE_PRO_YEARLY_PRICE_ID price_xxx',
         ]
       : []),
     '```',

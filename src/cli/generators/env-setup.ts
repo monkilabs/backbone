@@ -47,7 +47,7 @@ function buildEnvExample(projectName: string, options: CliOptions): string {
       lines.push(
         '# STRIPE_SECRET_KEY      Stripe secret key (checkout + webhooks)',
         '# STRIPE_WEBHOOK_SECRET  Signing secret for the Stripe webhook endpoint',
-        '# STRIPE_PRICE_ID_MONTHLY / STRIPE_PRICE_ID_YEARLY',
+        '# STRIPE_PRO_MONTHLY_PRICE_ID / STRIPE_PRO_YEARLY_PRICE_ID  Price ids convex/stripe.ts checks out with',
         '# SITE_URL               Canonical site URL for checkout redirects',
       );
     }
