@@ -2,6 +2,7 @@ import { alphabet, generateRandomString } from 'oslo/crypto';
 import { internal } from './_generated/api';
 import { passwordResetEmail } from '../packages/email/src/templates';
 import { sendEmail } from '../packages/email/src/resend';
+import { codeMustBelongToEmail } from './ResendOTP';
 
 type ActionCtxLike = {
   runQuery: (ref: unknown, args: unknown) => Promise<unknown>;
@@ -26,6 +27,8 @@ export const ResendOTPPasswordReset = {
   from: 'noreply',
   maxAge: 900,
   options: {},
+  // Without it, any account's reset code would change any other's password.
+  authorize: codeMustBelongToEmail,
   async sendVerificationRequest(
     { identifier: email, token }: { identifier: string; token: string; [key: string]: unknown },
     ctx?: ActionCtxLike,

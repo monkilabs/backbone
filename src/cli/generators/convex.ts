@@ -35,6 +35,7 @@ import { api } from '../../../../convex/_generated/api';
 // carry a stack trace, internals, or whether an account exists.
 const AUTH_MESSAGES = {
   invalidCredentials: 'Invalid email or password. After several failed attempts, wait a while before trying again.',
+  invalidCode: 'That code is wrong or has expired. Check it, or start again to get a new one.',
   // Also what a half-finished sign-up hears: signing in sends a new code.
   accountExists: 'An account with this email already exists. Sign in to finish, or reset your password.',
   signInFailed: 'Sign in failed. Please try again.',
@@ -126,6 +127,8 @@ export function useAuth() {
       });
       return { error: null as string | null };
     } catch (e) {
+      // A mistyped or expired code is the user's to fix, not a failure to log.
+      if (errorCode(e) === 'InvalidCode') return { error: AUTH_MESSAGES.invalidCode };
       return { error: failure('verifyEmail', e, AUTH_MESSAGES.verifyFailed) };
     }
   }
@@ -148,6 +151,7 @@ export function useAuth() {
       await convexSignIn('password', { email, code, newPassword, flow: 'reset-verification' });
       return { error: null as string | null };
     } catch (e) {
+      if (errorCode(e) === 'InvalidCode') return { error: AUTH_MESSAGES.invalidCode };
       return { error: failure('confirmPasswordReset', e, AUTH_MESSAGES.resetConfirmFailed) };
     }
   }

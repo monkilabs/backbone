@@ -14,6 +14,14 @@ import { RESET_SEND_TIMEOUT_MS, ResendOTPPasswordReset } from './ResendOTPPasswo
 // design: it says when an address is taken.)
 const CREDENTIAL_ERRORS = new Set(['InvalidAccountId', 'InvalidSecret', 'TooManyFailedAttempts', 'Invalid credentials']);
 
+// The library's plain errors for an emailed code that doesn't verify: wrong,
+// expired or already used. Redacted to "Server Error" too, a typo would read
+// as an outage.
+const CODE_ERRORS = new Set(['Invalid code', 'Could not verify code']);
+
+/** The flows that check an emailed code. */
+const CODE_FLOWS = new Set(['email-verification', 'reset-verification']);
+
 /**
  * A password reset answers no sooner than this, whatever happened. A reset for
  * an existing account sends an email first (bounded by RESET_SEND_TIMEOUT_MS),
@@ -28,13 +36,14 @@ const RESET_EMAILS_PER_DAY = 3;
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 const messageOf = (e: unknown) => (e instanceof Error ? e.message : String(e));
-const isRateLimited = (e: unknown) =>
-  e instanceof ConvexError && (e.data as { code?: unknown } | null)?.code === 'RateLimited';
+const codeOf = (e: unknown) => (e instanceof ConvexError ? (e.data as { code?: unknown } | null)?.code : undefined);
+const isRateLimited = (e: unknown) => codeOf(e) === 'RateLimited';
 
 /** The error the client gets for one the Password provider threw. */
 export function toClientAuthError(e: unknown): unknown {
   const message = messageOf(e);
   if (CREDENTIAL_ERRORS.has(message)) return new ConvexError({ code: 'InvalidCredentials' });
+  if (CODE_ERRORS.has(message)) return new ConvexError({ code: 'InvalidCode' });
   // The library's refusal when two sign-ups for one address race each other.
   if (/^Account .* already exists$/.test(message)) return new ConvexError({ code: 'AccountExists' });
   return e;
@@ -100,11 +109,27 @@ async function resetWithoutTells(ctx: unknown, email: string | undefined, reset:
 }
 
 /**
+ * Refuses a code provider without an `authorize`: the library looks a code up
+ * by its hash alone, so such a provider would accept a code emailed to any
+ * account, and a reset would change the password of whichever address the
+ * request names. See codeMustBelongToEmail in ResendOTP.ts.
+ */
+function requireCodeCheck(name: string, codeProvider: unknown): void {
+  if (codeProvider === undefined) return;
+  const resolved: unknown = typeof codeProvider === 'function' ? (codeProvider as () => unknown)() : codeProvider;
+  if (typeof (resolved as { authorize?: unknown } | null)?.authorize !== 'function') {
+    throw new Error(`convex/auth.ts: the ${name} code provider has no authorize, so it would accept a code sent to any account`);
+  }
+}
+
+/**
  * The Password provider, hardened. The library merges `provider.options` over
  * the provider when it sets providers up, so `options.authorize` is the one
  * every sign-in, sign-up and reset calls.
  */
 export function passwordWithSafeErrors(config: PasswordConfig): ReturnType<typeof Password> {
+  requireCodeCheck('reset', config.reset);
+  requireCodeCheck('verify', config.verify);
   const provider = Password(config);
   const options = (provider as unknown as { options?: { authorize?: Authorize } }).options;
   const authorize = options?.authorize;
@@ -136,7 +161,13 @@ export function passwordWithSafeErrors(config: PasswordConfig): ReturnType<typeo
     try {
       return await authorize(params, ctx, ...rest);
     } catch (e) {
-      throw toClientAuthError(e);
+      const clientError = toClientAuthError(e);
+      // Where a code is checked, an unknown address answers like a wrong
+      // code, so the code step can't tell anyone who has an account.
+      if (typeof flow === 'string' && CODE_FLOWS.has(flow) && codeOf(clientError) === 'InvalidCredentials') {
+        throw new ConvexError({ code: 'InvalidCode' });
+      }
+      throw clientError;
     }
   };
   return provider;

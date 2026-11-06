@@ -63,6 +63,29 @@ describe.each([
     // Awaited: a deletion still pending when the action returns may never run.
     expect(rowsWhenSent).toBe(0);
   });
+
+  // The library finds a code by its hash alone and then hands this check the
+  // account the code was sent for. Without it, the reset code emailed to your
+  // own account would change the password of any address you typed.
+  describe('the code check', () => {
+    const account = { providerAccountId: 'owner@example.com' };
+    const refusal = (params: Record<string, unknown>) => provider.authorize(params, account).catch((e: unknown) => e);
+
+    it('refuses a code sent to another account, with the answer a wrong code gets', async () => {
+      const caught = await refusal({ email: 'victim@example.com', code: '24681357', flow: 'reset-verification' });
+
+      expect(caught).toBeInstanceOf(ConvexError);
+      expect((caught as ConvexError<{ code: string }>).data).toEqual({ code: 'InvalidCode' });
+    });
+
+    it('refuses a request that names no email', async () => {
+      expect(await refusal({ code: '24681357' })).toBeInstanceOf(ConvexError);
+    });
+
+    it('accepts the code for the address it was sent to', async () => {
+      await expect(provider.authorize({ email: 'owner@example.com', code: '24681357' }, account)).resolves.toBeUndefined();
+    });
+  });
 });
 
 describe('ResendOTPPasswordReset', () => {

@@ -4,6 +4,7 @@
 // exists.
 export const AUTH_ERROR_CODES = [
   'invalidCredentials',
+  'invalidCode',
   'accountExists',
   'rateLimited',
   'signInFailed',

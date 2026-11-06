@@ -18,10 +18,11 @@ jest.mock('@convex-dev/auth/providers/Password', () => ({
     options: { ...config, authorize: (...args: unknown[]) => providerAuthorize(...args) },
   })),
 }));
-// The email senders only ride along in the provider config here.
-jest.mock('../ResendOTP', () => ({ ResendOTP: { id: 'resend-otp' } }));
+// The email senders only ride along in the provider config here
+// (ResendOTP.test.ts covers their code check).
+jest.mock('../ResendOTP', () => ({ ResendOTP: { id: 'resend-otp', authorize: async () => undefined } }));
 jest.mock('../ResendOTPPasswordReset', () => ({
-  ResendOTPPasswordReset: { id: 'resend-otp-password-reset' },
+  ResendOTPPasswordReset: { id: 'resend-otp-password-reset', authorize: async () => undefined },
   RESET_SEND_TIMEOUT_MS: 1500,
 }));
 
@@ -176,6 +177,32 @@ describe('email verification', () => {
   });
 });
 
+describe('a code that does not verify', () => {
+  it.each([
+    ['email-verification', 'a wrong or expired code', throwing('Could not verify code')],
+    ['email-verification', 'an unknown address', throwing('InvalidAccountId')],
+    ['email-verification', "another account's code", async () => { throw new ConvexError({ code: 'InvalidCode' }); }],
+    ['reset-verification', 'a wrong or expired code', throwing('Invalid code')],
+    ['reset-verification', "another account's code", async () => { throw new ConvexError({ code: 'InvalidCode' }); }],
+  ])('%s answers %s with the one InvalidCode error', async (flow, _case, impl) => {
+    const authorize = authorizeWith(impl);
+
+    const caught = await authorize({ email: 'ada@example.com', code: '24681357', newPassword: 'hunter2hunter2', flow }, actionCtx()).catch((e: unknown) => e);
+
+    // A ConvexError: a production deployment would show a plain one as "Server Error".
+    expect(caught).toBeInstanceOf(ConvexError);
+    expect(codeOf(caught)).toEqual({ code: 'InvalidCode' });
+  });
+
+  it('still says InvalidCredentials outside the code flows', async () => {
+    const authorize = authorizeWith(throwing('InvalidAccountId'));
+
+    const caught = await authorize({ email: 'ada@example.com', password: 'x', flow: 'signIn' }, actionCtx()).catch((e: unknown) => e);
+
+    expect(codeOf(caught)).toEqual({ code: 'InvalidCredentials' });
+  });
+});
+
 describe('password reset', () => {
   const reset = { email: 'a@example.com', flow: 'reset' };
 
@@ -258,6 +285,15 @@ describe('the wrapper', () => {
     jest.mocked(Password).mockImplementationOnce(() => ({ id: 'password' }) as never);
 
     expect(() => passwordWithSafeErrors({})).toThrow('Password() has no options.authorize');
+  });
+
+  // A code provider without one would accept a code emailed to any account:
+  // a reset would change the password of whichever address the request names.
+  it.each(['reset', 'verify'])('refuses to build when the %s code provider has no authorize', (name) => {
+    const codeProvider = { id: 'resend-otp', type: 'email' } as never;
+
+    expect(() => passwordWithSafeErrors({ [name]: codeProvider } as never)).toThrow(`the ${name} code provider has no authorize`);
+    expect(() => passwordWithSafeErrors({ [name]: () => codeProvider } as never)).toThrow(`the ${name} code provider has no authorize`);
   });
 
   it('is the provider the app signs in with', async () => {

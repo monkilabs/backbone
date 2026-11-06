@@ -40,6 +40,7 @@ export const messages = {
     resetLinkSent: 'Reset link sent! Please check your inbox.',
     errors: {
       invalidCredentials: 'Invalid email or password. After several failed attempts, wait a while before trying again.',
+      invalidCode: 'That code is wrong or has expired. Check it, or start again to get a new one.',
       accountExists: 'An account with this email already exists. Sign in to finish, or reset your password.',
       signInFailed: 'Sign in failed. Please try again.',
       signUpFailed: 'Sign up failed. Please try again.',

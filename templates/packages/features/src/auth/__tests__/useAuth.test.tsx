@@ -164,6 +164,16 @@ describe('the other flows', () => {
     await expect(act()).resolves.toEqual({ error: message });
   });
 
+  it.each([
+    ['verifyEmail', () => auth().verifyEmail('ada@example.com', '123456')],
+    ['confirmPasswordReset', () => auth().confirmPasswordReset('ada@example.com', '123456', 'hunter2hunter2')],
+  ])('%s says the code is wrong or expired, without logging it as a failure', async (_flow, act) => {
+    convexSignIn.mockRejectedValue(new ConvexError({ code: 'InvalidCode' }));
+
+    await expect(act()).resolves.toEqual({ error: 'invalidCode' });
+    expect(console.error).not.toHaveBeenCalled();
+  });
+
   it('signOut shows a plain message instead of the client error', async () => {
     convexSignOut.mockRejectedValue(new Error('WebSocket closed with code 1006'));
 

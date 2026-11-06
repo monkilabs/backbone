@@ -91,6 +91,8 @@ export function useAuth() {
       });
       return { error: null as AuthErrorCode | null };
     } catch (e) {
+      // A mistyped or expired code is the user's to fix, not a failure to log.
+      if (errorCode(e) === 'InvalidCode') return { error: 'invalidCode' as AuthErrorCode };
       return { error: failure('verifyEmail', e, 'verifyFailed' as AuthErrorCode) };
     }
   }
@@ -113,6 +115,7 @@ export function useAuth() {
       await convexSignIn('password', { email, code, newPassword, flow: 'reset-verification' });
       return { error: null as AuthErrorCode | null };
     } catch (e) {
+      if (errorCode(e) === 'InvalidCode') return { error: 'invalidCode' as AuthErrorCode };
       return { error: failure('confirmPasswordReset', e, 'resetConfirmFailed' as AuthErrorCode) };
     }
   }

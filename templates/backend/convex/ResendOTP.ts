@@ -1,3 +1,4 @@
+import { ConvexError } from 'convex/values';
 import { alphabet, generateRandomString } from 'oslo/crypto';
 import { internal } from './_generated/api';
 import { verificationCodeEmail } from '../packages/email/src/templates';
@@ -8,6 +9,27 @@ type ActionCtxLike = {
   runMutation: (ref: unknown, args: unknown) => Promise<unknown>;
 };
 
+/**
+ * The library looks an emailed code up by its hash alone; this check is what
+ * ties the code to the address the request names. Without it, a reset code
+ * emailed to your own account changes the password of any address you type
+ * (the library's own Email() provider has the same check). Both code
+ * providers use it, and convex/auth.ts refuses to start with one that lacks
+ * an `authorize`. A project that adds a normalising `profile` to the Password
+ * config must normalise `params.email` here the same way, or every code is
+ * refused.
+ */
+export async function codeMustBelongToEmail(
+  params: Record<string, unknown>,
+  // The authAccounts row the code was sent for.
+  account: Record<string, unknown>,
+): Promise<void> {
+  if (typeof params.email !== 'string' || params.email !== account.providerAccountId) {
+    // The answer a wrong code gets, so the check reveals nothing.
+    throw new ConvexError({ code: 'InvalidCode' });
+  }
+}
+
 export const ResendOTP = {
   id: 'resend-otp',
   type: 'email' as const,
@@ -15,6 +37,7 @@ export const ResendOTP = {
   from: 'noreply',
   maxAge: 900,
   options: {},
+  authorize: codeMustBelongToEmail,
   async sendVerificationRequest(
     { identifier: email, token }: { identifier: string; token: string; [key: string]: unknown },
     ctx?: ActionCtxLike,
