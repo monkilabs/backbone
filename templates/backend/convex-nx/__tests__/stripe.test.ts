@@ -7,6 +7,8 @@
  * verified by the real library. `stripeWebhookOrder.test.ts` covers sequences
  * of deliveries.
  */
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import type Stripe from 'stripe';
 import * as plans from '../plans';
 import * as stripe from '../stripe';
@@ -291,10 +293,11 @@ describe('event claims', () => {
 
     expect(await deliver(t, evt)).toEqual(OK);
     const afterFirst = { plans: t.rows('plans'), events: t.rows('stripeEvents') };
+    const readsAfterFirst = mockRetrieve.mock.calls.length;
     jest.mocked(Date.now).mockReturnValue(NOW + DAY);
     expect(await deliver(t, evt)).toEqual(OK);
 
-    expect(mockRetrieve).toHaveBeenCalledTimes(1);
+    expect(mockRetrieve).toHaveBeenCalledTimes(readsAfterFirst);
     expect({ plans: t.rows('plans'), events: t.rows('stripeEvents') }).toEqual(afterFirst);
   });
 
@@ -331,6 +334,35 @@ describe('event claims', () => {
 
     expect(await deliver(t, evt)).toEqual(OK);
     expect(planOf()).toEqual(expect.objectContaining({ plan: 'pro', status: 'active' }));
+  });
+
+  it("lets only the claim's holder finish or release it, not a delivery whose claim was taken over", async () => {
+    const { t } = backend();
+    const first = (await t.run(stripe.claimEvent, { eventId: 'evt_slow' })) as { token: number };
+    // The first delivery runs past 10 minutes, and a redelivery takes the event over.
+    jest.mocked(Date.now).mockReturnValue(NOW + 10 * 60 * 1000);
+    const second = (await t.run(stripe.claimEvent, { eventId: 'evt_slow' })) as { token: number };
+    expect(second.token).not.toBe(first.token);
+
+    // The first delivery now fails, or finishes: neither touches the new claim.
+    await t.run(stripe.releaseEvent, { eventId: 'evt_slow', token: first.token });
+    expect(await t.run(stripe.finishEvent, { eventId: 'evt_slow', token: first.token })).toBe(false);
+    expect(await t.run(stripe.claimEvent, { eventId: 'evt_slow' })).toEqual({ status: 'busy' });
+
+    expect(await t.run(stripe.finishEvent, { eventId: 'evt_slow', token: second.token })).toBe(true);
+    expect(await t.run(stripe.claimEvent, { eventId: 'evt_slow' })).toEqual({ status: 'done' });
+  });
+
+  it("reports the handler's error, not the release's, when the claim can't be released either", async () => {
+    const { t, checkout } = backend();
+    stripeHas(SUB);
+    mockRetrieve.mockRejectedValueOnce(new Error('Stripe is unavailable'));
+    t.register('stripe/releaseEvent', () => {
+      throw new Error('database unavailable');
+    });
+
+    await expect(deliver(t, checkout())).rejects.toThrow('Stripe is unavailable');
+    expect(errorLog).toHaveBeenCalledWith('[Stripe] Could not release the claim on', expect.any(String), expect.stringContaining('database unavailable'));
   });
 
   it('forgets handled ids after 30 days, ten for each event it finishes', async () => {
@@ -378,7 +410,7 @@ describe('checkout.session.completed', () => {
     expect(planOf()).toEqual(expect.objectContaining({ interval: 'monthly' }));
   });
 
-  it.each(['canceled', 'unpaid', 'incomplete_expired', 'paused'])(
+  it.each(['canceled', 'incomplete_expired'])(
     'grants nothing for a subscription that is already %s by the time the completion arrives, and says so',
     async (status) => {
       const { t, planOf, checkout } = backend();
@@ -391,6 +423,58 @@ describe('checkout.session.completed', () => {
     },
   );
 
+  it.each(['incomplete', 'unpaid', 'paused'])(
+    'grants no plan while the subscription is %s, but keeps it on the row, so its activation grants the plan',
+    async (status) => {
+      const { t, planOf, checkout, effectivePro } = backend();
+      stripeHas(SUB, { status });
+
+      expect(await deliver(t, checkout())).toEqual(OK);
+
+      expect(planOf()).toEqual(expect.objectContaining({ plan: 'free', status: 'expired', stripeCustomerId: CUSTOMER, stripeSubscriptionId: SUB }));
+      expect(await effectivePro()).toBe(false);
+
+      jest.mocked(Date.now).mockReturnValue(NOW + 1000);
+      stripeHas(SUB);
+      await deliver(t, event('customer.subscription.updated', subscription(SUB)));
+      expect(planOf()).toEqual(expect.objectContaining({ plan: 'pro', status: 'active', stripeSubscriptionId: SUB }));
+      expect(await effectivePro()).toBe(true);
+    },
+  );
+
+  it("puts an unpaid subscription on a former subscriber's row, clearing its old cancellation", async () => {
+    const { t, plan, planOf, checkout } = backend();
+    plan({ plan: 'free', status: 'expired', stripeSubscriptionId: undefined, cancelledAt: NOW - 40 * DAY });
+    stripeHas(SUB, { status: 'incomplete' });
+
+    await deliver(t, checkout());
+
+    expect(planOf()).toEqual(expect.objectContaining({ plan: 'free', status: 'expired', stripeSubscriptionId: SUB }));
+    expect(planOf()).not.toHaveProperty('cancelledAt');
+  });
+
+  it('leaves a paid plan the account has from elsewhere when the checked-out subscription is unpaid, and says so', async () => {
+    const { t, plan, planOf, checkout } = backend();
+    plan({ stripeSubscriptionId: undefined, stripeCustomerId: undefined });
+    const before = planOf();
+    stripeHas(SUB, { status: 'incomplete' });
+
+    await deliver(t, checkout());
+
+    expect(planOf()).toEqual(before);
+    expect(errorLog).toHaveBeenCalledWith(expect.stringContaining('already has a paid plan'), expect.objectContaining({ subscriptionId: SUB, status: 'incomplete' }));
+  });
+
+  it('keeps the stored interval when neither the checkout nor the Price names one', async () => {
+    const { t, user, plan, planOf, checkout } = backend();
+    plan({ plan: 'free', status: 'expired', interval: 'yearly', stripeSubscriptionId: undefined });
+    stripeHas(SUB, { items: items(PERIOD_END, 'week') });
+
+    await deliver(t, checkout({ convexUserId: user }));
+
+    expect(planOf()).toEqual(expect.objectContaining({ plan: 'pro', interval: 'yearly' }));
+  });
+
   it('keeps a cancellation the customer made before the checkout was handled', async () => {
     const { t, planOf, checkout, effectivePro } = backend();
     stripeHas(SUB, { cancel_at_period_end: true });
@@ -401,9 +485,9 @@ describe('checkout.session.completed', () => {
     expect(await effectivePro()).toBe(true);
   });
 
-  it('keeps the newer of two live subscriptions, and names the older one, still billing, in the log', async () => {
+  it('puts the subscription it completes on the row, and names the other live one, still billing, in the log', async () => {
     const { t, plan, planOf, checkout } = backend();
-    plan({ stripeSubscriptionId: 'sub_older' });
+    plan({ stripeSubscriptionId: 'sub_other' });
     stripeHas(SUB);
 
     await deliver(t, checkout());
@@ -411,8 +495,40 @@ describe('checkout.session.completed', () => {
     expect(planOf()).toEqual(expect.objectContaining({ stripeSubscriptionId: SUB }));
     expect(errorLog).toHaveBeenCalledWith(
       expect.stringContaining('Second live subscription'),
-      expect.objectContaining({ kept: SUB, alsoBilling: 'sub_older' }),
+      expect.objectContaining({ subscriptionId: SUB, replaced: 'sub_other' }),
     );
+  });
+
+  it.each(['unpaid', 'paused'])('says so when it replaces a subscription that is %s, which Stripe can still bill', async (status) => {
+    const { t, plan, planOf, checkout } = backend();
+    plan({ plan: 'free', status: 'expired', stripeSubscriptionId: 'sub_lapsed' });
+    stripeHas('sub_lapsed', { status });
+    stripeHas(SUB);
+
+    expect(await deliver(t, checkout())).toEqual(OK);
+
+    expect(planOf()).toEqual(expect.objectContaining({ plan: 'pro', stripeSubscriptionId: SUB }));
+    expect(errorLog).toHaveBeenCalledWith(
+      expect.stringContaining('can still bill'),
+      expect.objectContaining({ subscriptionId: SUB, replaced: 'sub_lapsed', replacedStatus: status }),
+    );
+  });
+
+  it('says nothing about a replaced subscription that has ended for good, and logs one it cannot read', async () => {
+    const { t, plan, checkout } = backend();
+    plan({ plan: 'free', status: 'expired', stripeSubscriptionId: 'sub_gone' });
+    stripeHas('sub_gone', { status: 'canceled' });
+    stripeHas(SUB);
+
+    await deliver(t, checkout());
+    expect(errorLog).not.toHaveBeenCalled();
+
+    // A subscription Stripe can't find: reported, and the event still finishes.
+    const other = backend();
+    other.plan({ plan: 'free', status: 'expired', stripeSubscriptionId: 'sub_missing' });
+    expect(await deliver(other.t, other.checkout())).toEqual(OK);
+    expect(errorLog).toHaveBeenCalledWith(expect.stringContaining('Could not read the subscription'), expect.objectContaining({ replaced: 'sub_missing' }));
+    expect(other.planOf()).toEqual(expect.objectContaining({ plan: 'pro', stripeSubscriptionId: SUB }));
   });
 
   it('grants nothing for a session without the account, and still finishes the event', async () => {
@@ -558,8 +674,8 @@ describe('the plan mutations the webhook makes', () => {
     const { t, user, plan } = backend();
     plan();
 
-    expect(await t.run(plans.endSubscriptionPlan, { stripeSubscriptionId: SUB })).toBe(user);
-    expect(await t.run(plans.endSubscriptionPlan, { stripeSubscriptionId: SUB })).toBeNull();
+    expect(await t.run(plans.endSubscriptionPlan, { stripeSubscriptionId: SUB, stripeSyncedAt: NOW })).toBe(user);
+    expect(await t.run(plans.endSubscriptionPlan, { stripeSubscriptionId: SUB, stripeSyncedAt: NOW })).toBeNull();
     expect(await t.run(plans.downgradeExpiredPlan, { stripeSubscriptionId: SUB })).toBeNull();
   });
 
@@ -568,16 +684,56 @@ describe('the plan mutations the webhook makes', () => {
     plan();
 
     expect(await t.run(plans.downgradeExpiredPlan, { stripeSubscriptionId: SUB })).toBe(user);
-    expect(await t.run(plans.endSubscriptionPlan, { stripeSubscriptionId: SUB })).toBeNull();
+    expect(await t.run(plans.endSubscriptionPlan, { stripeSubscriptionId: SUB, stripeSyncedAt: NOW })).toBeNull();
   });
 
   it('find nothing, and change nothing, for a subscription no account has', async () => {
     const { t, neighbourUntouched } = backend();
 
     expect(await t.run(plans.downgradeExpiredPlan, { stripeSubscriptionId: 'sub_unknown' })).toBeNull();
-    expect(await t.run(plans.endSubscriptionPlan, { stripeSubscriptionId: 'sub_unknown' })).toBeNull();
-    await t.run(plans.syncSubscriptionPlan, { stripeSubscriptionId: 'sub_unknown', periodEndsAt: NOW, cancelAtPeriodEnd: true });
+    expect(await t.run(plans.endSubscriptionPlan, { stripeSubscriptionId: 'sub_unknown', stripeSyncedAt: NOW })).toBeNull();
+    expect(await t.run(plans.syncSubscriptionPlan, { stripeSubscriptionId: 'sub_unknown', periodEndsAt: NOW, cancelAtPeriodEnd: true, stripeSyncedAt: NOW })).toBe(false);
     neighbourUntouched();
+  });
+
+  it('skip a read of the subscription older than the one the row holds', async () => {
+    const { t, user, plan, planOf } = backend();
+    plan({ stripeSyncedAt: NOW + 5 });
+    const before = planOf();
+    const older = { stripeSubscriptionId: SUB, stripeSyncedAt: NOW };
+
+    expect(await t.run(plans.endSubscriptionPlan, older)).toBeNull();
+    expect(await t.run(plans.syncSubscriptionPlan, { ...older, periodEndsAt: NOW, cancelAtPeriodEnd: true })).toBe(false);
+    expect(await t.run(plans.upgradePlan, { ...older, userId: user, plan: 'pro', stripeCustomerId: CUSTOMER, cancelledAt: NOW })).toBe(false);
+    expect(await t.run(plans.recordUnpaidSubscription, { ...older, userId: user, stripeCustomerId: CUSTOMER })).toBe('stale');
+    expect(planOf()).toEqual(before);
+
+    // Another subscription's checkout is no older read of this one: it applies.
+    expect(await t.run(plans.upgradePlan, { userId: user, plan: 'pro', stripeCustomerId: CUSTOMER, stripeSubscriptionId: 'sub_new', stripeSyncedAt: NOW })).toBe(true);
+    expect(planOf()).toEqual(expect.objectContaining({ stripeSubscriptionId: 'sub_new', stripeSyncedAt: NOW }));
+  });
+
+  it('record a newer read on a plan that had already ended, so an older "active" read cannot bring it back', async () => {
+    const { t, plan, planOf } = backend();
+    plan({ plan: 'free', status: 'expired', stripeSyncedAt: NOW });
+
+    expect(await t.run(plans.endSubscriptionPlan, { stripeSubscriptionId: SUB, stripeSyncedAt: NOW + 10 })).toBeNull();
+    expect(await t.run(plans.syncSubscriptionPlan, { stripeSubscriptionId: SUB, periodEndsAt: PERIOD_END, cancelAtPeriodEnd: false, stripeSyncedAt: NOW + 5 })).toBe(false);
+
+    expect(planOf()).toEqual(expect.objectContaining({ plan: 'free', status: 'expired', stripeSyncedAt: NOW + 10 }));
+  });
+});
+
+describe('plan lookups', () => {
+  // The fake backend returns the same rows for a full-table scan as for an
+  // index, so a scan can only be caught in the source: every read of these
+  // tables must start with withIndex.
+  it.each(['plans.ts', 'stripe.ts'])('%s reads plans and stripeEvents through an index only', (file) => {
+    const source = readFileSync(join(__dirname, '..', file), 'utf8');
+    const reads = [...source.matchAll(/\.query\(\s*'(plans|stripeEvents)'\s*\)\s*\.(\w+)/g)].map(([, table, next]) => `${table}.${next}`);
+
+    expect(reads.length).toBeGreaterThan(0);
+    expect(reads.filter((read) => !read.endsWith('.withIndex'))).toEqual([]);
   });
 });
 
