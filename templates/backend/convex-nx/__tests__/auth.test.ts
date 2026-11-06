@@ -305,6 +305,19 @@ describe('password reset', () => {
     expect(jest.mocked(console.error).mock.calls.length > 0).toBe(logged);
   });
 
+  // A reset only sends a code. Given one, the library would redeem it and
+  // sign the account in, with no new password.
+  it('answers a reset that carries a code like any reset, without asking the library', async () => {
+    jest.useFakeTimers();
+    const authorize = authorizeWith(async () => ({ userId: 'user-1' }));
+
+    const { answer, elapsed } = await timedReset(authorize, actionCtx(), { ...reset, code: '24681357' });
+
+    expect(providerAuthorize).not.toHaveBeenCalled();
+    expect(answer).toBeNull();
+    expect(elapsed).toBe(RESET_MIN_DURATION_MS);
+  });
+
   it("refuses a 4th reset a day for an address before the library can replace the user's emailed code", async () => {
     jest.useFakeTimers();
     const authorize = authorizeWith(async () => null);
