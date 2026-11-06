@@ -45,6 +45,11 @@ concurrency:
 jobs:
   ratchet:
     name: Ratchet coverage baseline
+    # main only. `workflow_dispatch` can be started from any branch, and the
+    # push below is `HEAD:main`: from a branch that descends from main, that
+    # fast-forwards every unreviewed commit on it onto main. Branch protection
+    # cannot stop it either, because this job is the one the bypass is for.
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 20
 
@@ -89,6 +94,13 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          # The job's `if:` already keeps every other ref out. This is the
+          # second lock, on the commit itself: the push publishes HEAD, so HEAD
+          # must be exactly the main commit this run was started for.
+          if [ "$GITHUB_REF" != refs/heads/main ] || [ "$(git rev-parse HEAD)" != "$GITHUB_SHA" ]; then
+            echo "::error::Refusing to push a baseline from ${GITHUB_REF} at $(git rev-parse --short HEAD): only a run on main's own commit may write to main."
+            exit 1
+          fi
           if git diff --quiet coverage-baseline.json; then
             echo "No baseline changes."
             exit 0

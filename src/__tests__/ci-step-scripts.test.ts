@@ -423,3 +423,90 @@ describe('setup-ci: the base fetch', () => {
     expect(existsSync(join(dir, 'pwned'))).toBe(false);
   });
 });
+
+describe('coverage-baseline: the ratchet commit reaches main only from main', () => {
+  const script = stepScript('ci/workflows/coverage-baseline.yml', 'Commit ratcheted baseline');
+
+  const git = (args: string[], cwd: string) =>
+    new Promise<string>((done, fail) =>
+      execFile(
+        'git',
+        ['-c', 'user.name=t', '-c', 'user.email=t@example.com', '-c', 'init.defaultBranch=main', ...args],
+        { cwd },
+        (err, stdout) => (err ? fail(err) : done(stdout.trim())),
+      ),
+    );
+
+  /** A bare remote whose main holds a baseline, and a clone of it. */
+  async function repo() {
+    const dir = mkdtempSync(join(scratch, 'ratchet-'));
+    const seed = join(dir, 'seed');
+    mkdirSync(seed);
+    await git(['init', '-q'], seed);
+    writeFileSync(join(seed, 'coverage-baseline.json'), '{"web":{"lines":50}}\n');
+    await git(['add', '.'], seed);
+    await git(['commit', '-qm', 'baseline'], seed);
+    await git(['clone', '-q', '--bare', seed, join(dir, 'origin.git')], dir);
+    const remote = `file://${join(dir, 'origin.git')}`;
+    await git(['clone', '-q', remote, 'work'], dir);
+    const work = join(dir, 'work');
+    const remoteMain = () => git(['--git-dir', join(dir, 'origin.git'), 'rev-parse', 'main'], dir);
+    return { dir, work, remote, remoteMain };
+  }
+
+  const ratchet = (work: string, ref: string, sha: string) =>
+    runBash(`cd "${work}"\n${script}`, { GITHUB_REF: ref, GITHUB_SHA: sha, HOME: work });
+
+  it('commits and pushes a raised baseline from a run on main', async () => {
+    const { work, remoteMain } = await repo();
+    const sha = await git(['rev-parse', 'HEAD'], work);
+    writeFileSync(join(work, 'coverage-baseline.json'), '{"web":{"lines":60}}\n');
+    const r = await ratchet(work, 'refs/heads/main', sha);
+    expect(r.code, r.out).toBe(0);
+    expect(await remoteMain()).toBe(await git(['rev-parse', 'HEAD'], work));
+    expect(await git(['log', '-1', '--format=%s'], work)).toBe('chore: ratchet coverage baseline');
+  });
+
+  // A dispatch from a branch: the branch's own commits would land on main
+  // with the baseline, unreviewed.
+  it('refuses to push from any other ref, and main stays where it was', async () => {
+    const { work, remoteMain } = await repo();
+    const before = await remoteMain();
+    await git(['checkout', '-qb', 'feature'], work);
+    writeFileSync(join(work, 'unreviewed.ts'), 'export const x = 1;\n');
+    await git(['add', 'unreviewed.ts'], work);
+    await git(['commit', '-qm', 'unreviewed change'], work);
+    const sha = await git(['rev-parse', 'HEAD'], work);
+    writeFileSync(join(work, 'coverage-baseline.json'), '{"web":{"lines":60}}\n');
+    const r = await ratchet(work, 'refs/heads/feature', sha);
+    expect(r.code).toBe(1);
+    expect(r.out).toContain('Refusing to push a baseline from refs/heads/feature');
+    expect(await remoteMain()).toBe(before);
+  });
+
+  // A run whose checkout is not the commit it was started for.
+  it('refuses when HEAD is not the run commit, even on main', async () => {
+    const { work, remoteMain } = await repo();
+    const before = await remoteMain();
+    writeFileSync(join(work, 'coverage-baseline.json'), '{"web":{"lines":60}}\n');
+    const r = await ratchet(work, 'refs/heads/main', '0'.repeat(40));
+    expect(r.code).toBe(1);
+    expect(await remoteMain()).toBe(before);
+  });
+
+  it('skips, without pushing, when main moved while the suite ran', async () => {
+    const { dir, work, remote, remoteMain } = await repo();
+    const sha = await git(['rev-parse', 'HEAD'], work);
+    await git(['clone', '-q', remote, 'other'], dir);
+    writeFileSync(join(dir, 'other', 'next.ts'), 'export const y = 2;\n');
+    await git(['add', 'next.ts'], join(dir, 'other'));
+    await git(['commit', '-qm', 'a newer merge'], join(dir, 'other'));
+    await git(['push', '-q', 'origin', 'HEAD:main'], join(dir, 'other'));
+    const moved = await remoteMain();
+    writeFileSync(join(work, 'coverage-baseline.json'), '{"web":{"lines":60}}\n');
+    const r = await ratchet(work, 'refs/heads/main', sha);
+    expect(r.code, r.out).toBe(0);
+    expect(r.out).toContain('main moved past');
+    expect(await remoteMain()).toBe(moved);
+  });
+});

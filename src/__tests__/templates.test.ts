@@ -284,6 +284,11 @@ describe('templates/ci token permissions and the coverage ratchet', () => {
     const [ratchet] = [...jobs(workflow).values()];
     expect(permissionsAt(ratchet, 4)).toEqual(['contents: write']);
     expect(workflow).toContain('git push origin HEAD:main');
+    // workflow_dispatch runs on any branch, and `HEAD:main` from a branch that
+    // descends from main fast-forwards its unreviewed commits onto main.
+    expect(ratchet).toMatch(/^ {4}if: github\.ref == 'refs\/heads\/main'$/m);
+    expect(ratchet.indexOf('[ "$GITHUB_REF" != refs/heads/main ]')).toBeGreaterThan(-1);
+    expect(ratchet.indexOf('[ "$GITHUB_REF" != refs/heads/main ]')).toBeLessThan(ratchet.indexOf('git commit'));
     // A cache hit replays the task without running the ratchet check, so the
     // baseline would never be written.
     expect(workflow).toContain('npm run test:coverage -- --skip-nx-cache');
