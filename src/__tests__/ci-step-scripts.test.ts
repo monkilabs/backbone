@@ -361,3 +361,65 @@ describe('build-web-image: the layer-cache ref', () => {
     );
   });
 });
+
+describe('setup-ci: the base fetch', () => {
+  const script = stepScript('ci/actions/setup-ci/action.yml', 'Fetch base branch');
+
+  /** A remote with `main` and a `feature` branch, and a fresh shallow clone of it. */
+  async function cloneOfRemote() {
+    const dir = mkdtempSync(join(scratch, 'git-'));
+    const git = (args: string[], cwd: string) =>
+      new Promise<void>((done, fail) =>
+        execFile(
+          'git',
+          ['-c', 'user.name=t', '-c', 'user.email=t@example.com', '-c', 'init.defaultBranch=main', ...args],
+          { cwd },
+          (err) => (err ? fail(err) : done()),
+        ),
+      );
+    const origin = join(dir, 'origin');
+    mkdirSync(origin);
+    await git(['init', '-q'], origin);
+    writeFileSync(join(origin, 'f'), '1');
+    await git(['add', 'f'], origin);
+    await git(['commit', '-qm', 'one'], origin);
+    await git(['checkout', '-qb', 'feature'], origin);
+    writeFileSync(join(origin, 'f'), '2');
+    await git(['commit', '-qam', 'two'], origin);
+    await git(['clone', '-q', '--depth=1', '--branch', 'feature', `file://${origin}`, 'work'], dir);
+    // A clone starts with origin/<branch> tracking refs; drop them so the step
+    // is what creates them, as on a runner's single-ref checkout.
+    await git(['update-ref', '-d', 'refs/remotes/origin/feature'], join(dir, 'work'));
+    return { dir, work: join(dir, 'work') };
+  }
+
+  /**
+   * GitHub substitutes `${{ inputs.* }}` into the script text before bash
+   * reads it, which is what makes an inline expression injectable. Emulate
+   * that, and pass the same value through the environment as the step's
+   * `env:` would.
+   */
+  const fetch = (work: string, base: string) =>
+    runBash(`cd "${work}"\n${script.replace(/\$\{\{\s*inputs\.base-ref\s*\}\}/g, base)}`, {
+      BASE_REF: base,
+      HOME: work,
+    });
+
+  it('fetches main too when the PR is stacked on another branch', async () => {
+    const { work } = await cloneOfRemote();
+    const r = await fetch(work, 'feature');
+    expect(r.code, r.out).toBe(0);
+    for (const ref of ['refs/remotes/origin/feature', 'refs/remotes/origin/main']) {
+      const found = await runBash(`cd "${work}"\ngit rev-parse --verify --quiet ${ref}`, {});
+      expect(found.code, `${ref} was not fetched`).toBe(0);
+    }
+  });
+
+  // The ref reaches git as one argument, never as shell text.
+  it('treats a hostile base ref as a ref name, not as shell', async () => {
+    const { dir, work } = await cloneOfRemote();
+    const r = await fetch(work, `main;touch ${join(dir, 'pwned')};#`);
+    expect(r.code).not.toBe(0);
+    expect(existsSync(join(dir, 'pwned'))).toBe(false);
+  });
+});
