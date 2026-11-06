@@ -464,6 +464,8 @@ function buildRichReadme(projectName: string, options: CliOptions): string {
       ? [
           'npx convex env set STRIPE_SECRET_KEY sk_test_xxx',
           'npx convex env set STRIPE_WEBHOOK_SECRET whsec_xxx',
+          'npx convex env set STRIPE_PRO_MONTHLY_PRICE_ID price_xxx   # the Pro plan\'s Prices',
+          'npx convex env set STRIPE_PRO_YEARLY_PRICE_ID price_xxx',
         ]
       : []),
     '```',
