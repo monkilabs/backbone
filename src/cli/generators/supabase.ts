@@ -146,6 +146,11 @@ export function useAuth() {
   async function resetPassword(email: string) {
     try {
       const { error } = await getClient().auth.resetPasswordForEmail(email);
+      // Supabase refuses a second reset email to an existing account within
+      // max_frequency, but answers an unknown address with success: passed
+      // on, the refusal would tell the two apart. The earlier email's code
+      // still works, so the page's answer stays true.
+      if (error?.code === 'over_email_send_rate_limit') return { error: null };
       return { error: error?.message ?? null };
     } catch (e) {
       return { error: e instanceof Error ? e.message : 'Password reset failed' };

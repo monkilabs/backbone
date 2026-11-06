@@ -169,6 +169,30 @@ describe('signing up and in before the address is confirmed', () => {
 });
 
 describe('resetting a password', () => {
+  it('answers a repeated request for an address with an account like one for an address without', async () => {
+    // Within max_frequency Supabase refuses a second reset email for an
+    // existing account, and answers an unknown address with success
+    // (supabase/auth internal/api/recover.go and mail.go). Passed through,
+    // the refusal would say which addresses have accounts.
+    const known = load();
+    known.auth.resetPasswordForEmail.mockResolvedValue({
+      data: null,
+      error: { message: 'For security purposes, you can only request this after 42 seconds.', code: 'over_email_send_rate_limit', status: 429 },
+    });
+    const unknown = load();
+    unknown.auth.resetPasswordForEmail.mockResolvedValue({ data: {}, error: null });
+
+    await expect(known.useAuth.resetPassword!('ada@example.com')).resolves.toEqual({ error: null });
+    await expect(unknown.useAuth.resetPassword!('nobody@example.com')).resolves.toEqual({ error: null });
+  });
+
+  it('still reports a reset request that failed', async () => {
+    const { useAuth, auth } = load();
+    auth.resetPasswordForEmail.mockResolvedValue({ data: null, error: { message: 'Error sending recovery email', code: 'unexpected_failure', status: 500 } });
+
+    await expect(useAuth.resetPassword!('ada@example.com')).resolves.toEqual({ error: 'Error sending recovery email' });
+  });
+
   it('checks the code from the reset email, then sets the new password', async () => {
     const { useAuth, auth } = load();
     auth.verifyOtp.mockResolvedValue({ data: { session: { access_token: 't' } }, error: null });
