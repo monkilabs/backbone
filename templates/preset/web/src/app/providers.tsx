@@ -17,6 +17,7 @@ import {
   type PlatformLinkProps,
 } from '{{scope}}/platform';
 import { I18nProvider, type I18nAdapter, type TFunction } from '{{scope}}/i18n';
+import { useInitUserSettingsOnSignIn } from '{{scope}}/domain';
 
 // The web halves of the shared-code seam: shared screens reach navigation/
 // images through {{scope}}/platform and translations through {{scope}}/i18n;
@@ -69,10 +70,21 @@ const i18nAdapter: I18nAdapter = {
   useLocale: () => useNextIntlLocale(),
 };
 
+function InitUserSettingsOnSignIn() {
+  useInitUserSettingsOnSignIn();
+  return null;
+}
+
 export function AppProviders({ children }: { children: ReactNode }) {
   return (
     <PlatformProvider adapter={platformAdapter}>
-      <I18nProvider adapter={i18nAdapter}>{children}</I18nProvider>
+      <I18nProvider adapter={i18nAdapter}>
+        {/* Every page renders inside the Convex auth provider (layout.tsx), so
+            here a signed-in account gets its settings row, in the page's
+            language, wherever it lands. */}
+        <InitUserSettingsOnSignIn />
+        {children}
+      </I18nProvider>
     </PlatformProvider>
   );
 }

@@ -21,6 +21,11 @@ export default defineSchema({
     locale: v.string(),
     welcomeEmailSent: v.optional(v.boolean()),
     createdAt: v.number(),
+    /**
+     * The pending password-change code's SHA-256, as lower-case hex. Never
+     * the code itself: only the email carries that, so reading this row
+     * doesn't give what proves access to the inbox.
+     */
     passwordChangeCode: v.optional(v.string()),
     passwordChangeCodeExpiresAt: v.optional(v.number()),
   }).index('by_user', ['userId']),

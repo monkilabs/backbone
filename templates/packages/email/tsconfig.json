@@ -2,5 +2,5 @@
   "extends": "../../tsconfig.base.json",
   "compilerOptions": { "declaration": true, "outDir": "../../dist/packages/email" },
   "include": ["src/**/*"],
-  "exclude": ["node_modules", "jest.config.ts"]
+  "exclude": ["node_modules", "jest.config.ts", "src/**/__tests__/**"]
 }

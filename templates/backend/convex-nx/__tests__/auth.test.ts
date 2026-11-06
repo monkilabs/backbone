@@ -3,8 +3,8 @@ import { convexAuth, retrieveAccount } from '@convex-dev/auth/server';
 import * as rateLimit from '../rateLimit';
 import { fakeConvex } from './fakeConvex';
 
-// The real provider is ESM-only. This one has the shape @convex-dev/auth 0.0.80
-// gives it: a stub `authorize`, and the real one under `options`, which the
+// The real provider is ESM-only. This one has the shape @convex-dev/auth 0.0.96
+// gives it (unchanged since 0.0.80): a stub `authorize`, and the real one under `options`, which the
 // library merges over the stub. When you upgrade @convex-dev/auth, check that
 // Password() still carries options.authorize; passwordWithSafeErrors throws at
 // startup if it doesn't, so a deploy fails before sign-in silently loses the
@@ -205,12 +205,17 @@ describe('email verification', () => {
 });
 
 describe('a code that does not verify', () => {
+  // What @convex-dev/auth 0.0.96 throws. Another account's code fails the code
+  // provider's own check (codeMustBelongToEmail), which the library catches
+  // and treats as a wrong code: 'Could not verify code', the attempt counted.
   it.each([
-    ['email-verification', 'a wrong or expired code', throwing('Could not verify code')],
+    ['email-verification', "a wrong, expired or another account's code", throwing('Could not verify code')],
     ['email-verification', 'an unknown address', throwing('InvalidAccountId')],
-    ['email-verification', "another account's code", async () => { throw new ConvexError({ code: 'InvalidCode' }); }],
-    ['reset-verification', 'a wrong or expired code', throwing('Invalid code')],
-    ['reset-verification', "another account's code", async () => { throw new ConvexError({ code: 'InvalidCode' }); }],
+    ['reset-verification', "a wrong, expired or another account's code", throwing('Could not verify code')],
+    // The library's own check: the code verified for another user than the address's.
+    ['reset-verification', "a code for another address's user", throwing('Invalid code')],
+    // The library looks the address's account up before it checks the code.
+    ['reset-verification', 'an unknown address', throwing('InvalidAccountId')],
   ])('%s answers %s with the one InvalidCode error', async (flow, _case, impl) => {
     const authorize = authorizeWith(impl);
 
@@ -315,6 +320,52 @@ describe('password reset', () => {
     await timedReset(authorize, ctx);
 
     expect(providerAuthorize).not.toHaveBeenCalled();
+  });
+
+  it('counts the address a configured profile derives, as the library looks it up', async () => {
+    jest.useFakeTimers();
+    // A project that drops +tags, so every tagged form is one account.
+    const profile = (params: Record<string, unknown>) => ({ email: String(params.email).replace(/\+[^@]*/, '') });
+    const authorize = authorizeWith(async () => null, { profile });
+    const t = fakeConvex({ functions: { rateLimit } });
+    const ctx = t.actionContext();
+    for (const tag of ['a', 'b', 'c']) await timedReset(authorize, ctx, { ...reset, email: `a+${tag}@example.com` });
+    providerAuthorize.mockClear();
+
+    const { answer } = await timedReset(authorize, ctx, { ...reset, email: 'a+d@example.com' });
+
+    expect(t.rows('rateLimitAttempts')).toEqual([expect.objectContaining({ identifier: 'otp-reset:a@example.com', count: 3 })]);
+    expect(providerAuthorize).not.toHaveBeenCalled();
+    expect(answer).toBeNull();
+  });
+
+  // An address longer than any that can receive mail (RFC 5321) has no
+  // account; counting it would let a caller store any text in rateLimitAttempts.
+  it('neither counts nor asks the library about an address over 254 characters, and answers at the same time', async () => {
+    jest.useFakeTimers();
+    const authorize = authorizeWith(async () => null);
+    const t = fakeConvex({ functions: { rateLimit } });
+    const email = `${'a'.repeat(255 - '@example.com'.length)}@example.com`;
+
+    const { answer, elapsed } = await timedReset(authorize, t.actionContext(), { ...reset, email });
+
+    expect(t.rows('rateLimitAttempts')).toEqual([]);
+    expect(providerAuthorize).not.toHaveBeenCalled();
+    expect(answer).toBeNull();
+    expect(elapsed).toBe(RESET_MIN_DURATION_MS);
+    expect(console.error).not.toHaveBeenCalled();
+  });
+
+  it('still counts an address of 254 characters, the longest that can receive mail', async () => {
+    jest.useFakeTimers();
+    const authorize = authorizeWith(async () => null);
+    const t = fakeConvex({ functions: { rateLimit } });
+    const email = `${'a'.repeat(254 - '@example.com'.length)}@example.com`;
+
+    await timedReset(authorize, t.actionContext(), { ...reset, email });
+
+    expect(t.rows('rateLimitAttempts')).toHaveLength(1);
+    expect(providerAuthorize).toHaveBeenCalledTimes(1);
   });
 });
 

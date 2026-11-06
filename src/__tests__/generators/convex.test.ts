@@ -150,8 +150,14 @@ describe('generateConvex', () => {
       vol.readFileSync(join(OUT_DIR, 'package.json'), 'utf8') as string,
     );
     expect(pkg.dependencies?.convex).toBe('^1.0.0');
-    expect(pkg.dependencies?.['@convex-dev/auth']).toBe('^0.0.80');
-    expect(pkg.dependencies?.['@auth/core']).toBe('^0.37.0');
+    // A caret on 0.0.x pins one release: convex/auth.ts wraps the library's
+    // internals, so a newer one must be checked before projects get it.
+    expect(pkg.dependencies?.['@convex-dev/auth']).toBe('^0.0.96');
+    // 0.0.96's peer range.
+    expect(pkg.dependencies?.['@auth/core']).toBe('^0.41.2');
+    // The code senders import oslo/crypto, which @convex-dev/auth no longer
+    // brings along since it moved to @oslojs.
+    expect(pkg.dependencies?.oslo).toBe('^1.2.1');
   });
 
   it('throws when template directory does not exist', async () => {

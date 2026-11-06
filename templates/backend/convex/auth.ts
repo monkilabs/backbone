@@ -2,6 +2,7 @@ import { ConvexError } from 'convex/values';
 import { convexAuth, retrieveAccount } from '@convex-dev/auth/server';
 import { Password } from '@convex-dev/auth/providers/Password';
 import { internal } from './_generated/api';
+import { MAX_EMAIL_LENGTH } from './emailLocale';
 import { ResendOTP } from './ResendOTP';
 import { RESET_SEND_TIMEOUT_MS, ResendOTPPasswordReset } from './ResendOTPPasswordReset';
 
@@ -103,6 +104,9 @@ async function accountExists(ctx: unknown, provider: string, id: string): Promis
 async function resetWithoutTells(ctx: unknown, email: string | undefined, reset: () => Promise<unknown>): Promise<unknown> {
   const started = Date.now();
   try {
+    // No mailbox has a longer address, so no account does: there is nothing
+    // to count or send, and counting it would store any text a caller sends.
+    if (email !== undefined && email.length > MAX_EMAIL_LENGTH) return null;
     if (email !== undefined) {
       await (ctx as ActionCtxLike).runMutation(internal.rateLimit.guard, {
         identifier: `otp-reset:${email.trim().toLowerCase()}`,

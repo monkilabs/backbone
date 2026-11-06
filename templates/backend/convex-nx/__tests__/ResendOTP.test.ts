@@ -65,8 +65,10 @@ describe.each([
   });
 
   // The library finds a code by its hash alone and then hands this check the
-  // account the code was sent for. Without it, the reset code emailed to your
-  // own account would change the password of any address you typed.
+  // account the code was sent for. Without it (and before @convex-dev/auth
+  // 0.0.96 checked resets itself), the reset code emailed to your own account
+  // would change the password of any address you typed. 0.0.96 catches the
+  // refusal and fails the code as a wrong one, which auth.test.ts covers.
   describe('the code check', () => {
     const account = { providerAccountId: 'owner@example.com' };
     const refusal = (params: Record<string, unknown>) => provider.authorize(params, account).catch((e: unknown) => e);
