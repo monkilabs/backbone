@@ -27,6 +27,7 @@ const messages = {
     verificationCode: 'Verification code',
     verify: 'Verify',
     verifying: 'Verifying…',
+    errors: { invalidCredentials: 'Invalid email or password.' },
   },
 };
 
@@ -102,6 +103,19 @@ describe('SignInScreen', () => {
 
     expect(await screen.findByText('Invalid credentials')).toBeInTheDocument();
     expect(push).not.toHaveBeenCalled();
+  });
+
+  it("puts useAuth's error code into the app's words", async () => {
+    const user = userEvent.setup();
+    signIn.mockResolvedValue({ error: 'invalidCredentials', signingIn: false });
+    renderScreen();
+
+    await user.type(screen.getByLabelText(/Email/), 'ada@example.com');
+    await user.type(screen.getByLabelText(/Password/), 'hunter2hunter2');
+    await user.click(screen.getByRole('button', { name: 'Sign in' }));
+
+    expect(await screen.findByText('Invalid email or password.')).toBeInTheDocument();
+    expect(screen.queryByText('invalidCredentials')).not.toBeInTheDocument();
   });
 
   it('switches to the verification step when the account is unverified', async () => {

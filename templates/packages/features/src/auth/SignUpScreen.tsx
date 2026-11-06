@@ -8,6 +8,7 @@ import { AuthCard, Input, Button, FormAlert } from '@ui';
 import { Link, useRouter } from '{{scope}}/platform';
 import { useTranslations } from '{{scope}}/i18n';
 import { useAuth } from './useAuth';
+import { useAuthErrorMessage } from './useAuthErrorMessage';
 
 const signUpSchema = z
   .object({
@@ -35,6 +36,7 @@ type SignUpData = z.infer<typeof signUpSchema>;
 export function SignUpScreen() {
   const t = useTranslations('auth');
   const { signUp, verifyEmail } = useAuth();
+  const authError = useAuthErrorMessage();
   const router = useRouter();
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
@@ -81,7 +83,7 @@ export function SignUpScreen() {
     return (
       <AuthCard title={t('verifyEmail')} description={t('enterCode')}>
         <form noValidate onSubmit={onVerify}>
-          {error && <FormAlert type="error" message={error} />}
+          {error && <FormAlert type="error" message={authError(error)} />}
           <Input
             label={t('verificationCode')}
             type="text"
@@ -100,7 +102,7 @@ export function SignUpScreen() {
   return (
     <AuthCard title={t('signUp')} description={t('createAccount')}>
       <form noValidate onSubmit={handleSubmit(onSubmit)}>
-        {error && <FormAlert type="error" message={error} />}
+        {error && <FormAlert type="error" message={authError(error)} />}
         <Input
           label={t('firstName')}
           type="text"

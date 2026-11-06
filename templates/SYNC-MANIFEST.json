@@ -307,7 +307,7 @@
     {
       "template": "templates/packages/features/src/auth/useAuth.ts",
       "source": "packages/features/src/auth/useAuth.ts",
-      "notes": "{{scope}} imports; no recordSignIn analytics, invite code or reset-context fetch; upstream's resetPasswordVerify is confirmPasswordReset here. Ports the reset that answers an unknown email like a sent code (MON-587) and signUp signing out again when it matched an existing account (25159cb), recognising convex/auth.ts's ConvexError codes (InvalidCredentials, AccountExists, RateLimited) first, with message tests as the dev-deployment fallback. Returns fixed English messages where upstream returns error codes for useAuthErrorMessage to translate (MON-595); no raw server text reaches the screens."
+      "notes": "{{scope}} imports; no recordSignIn analytics, invite code or reset-context fetch; upstream's resetPasswordVerify is confirmPasswordReset here. Ports the reset that answers an unknown email like a sent code (MON-587) and signUp signing out again when it matched an existing account (25159cb), recognising convex/auth.ts's ConvexError codes (InvalidCredentials, AccountExists, RateLimited) first, with message tests as the dev-deployment fallback. Returns error codes (authErrors.ts) that the screens put into words with useAuthErrorMessage (MON-595); no raw server text reaches the screens."
     },
     {
       "template": "templates/packages/features/src/auth/SignInScreen.tsx",
@@ -338,7 +338,22 @@
       "template": "templates/packages/features/src/auth/__tests__/ForgotPasswordScreen.test.tsx",
       "source": "packages/features/src/auth/__tests__/ForgotPasswordScreen.test.tsx",
       "notes": "runs the real useAuth with Convex mocked at the boundary, for a known email, an unknown one and an outage; the request step only, as in the screen."
+    },
+    {
+      "template": "templates/packages/features/src/auth/useAuthErrorMessage.ts",
+      "source": "packages/features/src/auth/useAuthErrorMessage.ts",
+      "notes": "one auth.errors namespace in the app's catalogs, where upstream reads several (sign-in, sign-up, shared errors); a string that is not a code passes through, as upstream."
+    },
+    {
+      "template": "templates/packages/features/src/auth/__tests__/useAuthErrorMessage.test.tsx",
+      "source": "packages/features/src/auth/__tests__/useAuthErrorMessage.test.ts",
+      "notes": "the template's codes and pass-through; backbone's src/__tests__/auth-error-catalogs.test.ts checks both catalogs word every code."
     }
   ],
-  "templateOnly": []
+  "templateOnly": [
+    {
+      "template": "templates/packages/features/src/auth/authErrors.ts",
+      "notes": "the error codes, split out of useAuth.ts (upstream declares AuthErrorCode there) so a test that mocks useAuth still has them for useAuthErrorMessage."
+    }
+  ]
 }

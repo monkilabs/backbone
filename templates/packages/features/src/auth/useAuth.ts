@@ -3,26 +3,12 @@ import { useMutation } from 'convex/react';
 import { ConvexError } from 'convex/values';
 import { api } from '{{scope}}/api';
 import { useLocale } from '{{scope}}/i18n';
+import type { AuthErrorCode } from './authErrors';
 
 // Convex Auth with Password provider + Resend OTP email verification.
 // Setup: set NEXT_PUBLIC_CONVEX_URL (web) / VITE_CONVEX_URL (mobile), then
 // run npx convex dev. Set AUTH_RESEND_KEY and AUTH_EMAIL_FROM in your Convex
 // env vars. See: https://labs.convex.dev/auth
-
-// What the screens show. The server's own text never reaches them: it can
-// carry a stack trace, internals, or whether an account exists.
-const AUTH_MESSAGES = {
-  invalidCredentials: 'Invalid email or password. After several failed attempts, wait a while before trying again.',
-  // Also what a half-finished sign-up hears: signing in sends a new code.
-  accountExists: 'An account with this email already exists. Sign in to finish, or reset your password.',
-  signInFailed: 'Sign in failed. Please try again.',
-  signUpFailed: 'Sign up failed. Please try again.',
-  verifyFailed: 'Verification failed. Check the code and try again.',
-  resetFailed: 'Password reset failed. Please try again.',
-  resetConfirmFailed: 'Password reset failed. Check the code and try again.',
-  signOutFailed: 'Sign out failed. Please try again.',
-  rateLimited: 'Too many attempts. Please try again later.',
-} as const;
 
 /** The code a ConvexError from convex/auth.ts carries, if it is one. */
 function errorCode(e: unknown): unknown {
@@ -43,9 +29,9 @@ function isInvalidCredentials(e: unknown): boolean {
 }
 
 /** Logs the real error for the developer and returns what the user sees. */
-function failure(label: string, e: unknown, message: string): string {
+function failure(label: string, e: unknown, code: AuthErrorCode): AuthErrorCode {
   console.error(`[auth] ${label} failed:`, e);
-  return message;
+  return code;
 }
 
 export function useAuth() {
@@ -57,13 +43,13 @@ export function useAuth() {
     try {
       await storeLocaleForEmail({ email, locale });
       const result = await convexSignIn('password', { email, password, flow: 'signIn' });
-      return { error: null as string | null, signingIn: result.signingIn };
+      return { error: null as AuthErrorCode | null, signingIn: result.signingIn };
     } catch (e) {
       // One message for an unknown email and a wrong password, so sign-in
       // doesn't reveal who has an account.
-      if (isInvalidCredentials(e)) return { error: AUTH_MESSAGES.invalidCredentials, signingIn: false };
-      if (errorCode(e) === 'RateLimited') return { error: AUTH_MESSAGES.rateLimited, signingIn: false };
-      return { error: failure('signIn', e, AUTH_MESSAGES.signInFailed), signingIn: false };
+      if (isInvalidCredentials(e)) return { error: 'invalidCredentials' as AuthErrorCode, signingIn: false };
+      if (errorCode(e) === 'RateLimited') return { error: 'rateLimited' as AuthErrorCode, signingIn: false };
+      return { error: failure('signIn', e, 'signInFailed' as AuthErrorCode), signingIn: false };
     }
   }
 
@@ -84,14 +70,14 @@ export function useAuth() {
         // verified; drop `verify` from convex/auth.ts and remove this too, or
         // every new account is signed straight out.
         await convexSignOut();
-        return { error: AUTH_MESSAGES.accountExists };
+        return { error: 'accountExists' as AuthErrorCode };
       }
-      return { error: null as string | null };
+      return { error: null as AuthErrorCode | null };
     } catch (e) {
       const message = e instanceof Error ? e.message : String(e);
-      if (errorCode(e) === 'AccountExists' || /already exists/i.test(message)) return { error: AUTH_MESSAGES.accountExists };
-      if (errorCode(e) === 'RateLimited') return { error: AUTH_MESSAGES.rateLimited };
-      return { error: failure('signUp', e, AUTH_MESSAGES.signUpFailed) };
+      if (errorCode(e) === 'AccountExists' || /already exists/i.test(message)) return { error: 'accountExists' as AuthErrorCode };
+      if (errorCode(e) === 'RateLimited') return { error: 'rateLimited' as AuthErrorCode };
+      return { error: failure('signUp', e, 'signUpFailed' as AuthErrorCode) };
     }
   }
 
@@ -103,9 +89,9 @@ export function useAuth() {
         code,
         flow: 'email-verification',
       });
-      return { error: null as string | null };
+      return { error: null as AuthErrorCode | null };
     } catch (e) {
-      return { error: failure('verifyEmail', e, AUTH_MESSAGES.verifyFailed) };
+      return { error: failure('verifyEmail', e, 'verifyFailed' as AuthErrorCode) };
     }
   }
 
@@ -113,30 +99,30 @@ export function useAuth() {
     try {
       await storeLocaleForEmail({ email, locale });
       await convexSignIn('password', { email, flow: 'reset' });
-      return { error: null as string | null };
+      return { error: null as AuthErrorCode | null };
     } catch (e) {
       // No account for this address answers exactly like a sent code, so the
       // form can't be used to find out who has an account.
-      if (isInvalidCredentials(e)) return { error: null as string | null };
-      return { error: failure('resetPassword', e, AUTH_MESSAGES.resetFailed) };
+      if (isInvalidCredentials(e)) return { error: null as AuthErrorCode | null };
+      return { error: failure('resetPassword', e, 'resetFailed' as AuthErrorCode) };
     }
   }
 
   async function confirmPasswordReset(email: string, code: string, newPassword: string) {
     try {
       await convexSignIn('password', { email, code, newPassword, flow: 'reset-verification' });
-      return { error: null as string | null };
+      return { error: null as AuthErrorCode | null };
     } catch (e) {
-      return { error: failure('confirmPasswordReset', e, AUTH_MESSAGES.resetConfirmFailed) };
+      return { error: failure('confirmPasswordReset', e, 'resetConfirmFailed' as AuthErrorCode) };
     }
   }
 
   async function signOut() {
     try {
       await convexSignOut();
-      return { error: null as string | null };
+      return { error: null as AuthErrorCode | null };
     } catch (e) {
-      return { error: failure('signOut', e, AUTH_MESSAGES.signOutFailed) };
+      return { error: failure('signOut', e, 'signOutFailed' as AuthErrorCode) };
     }
   }
 
