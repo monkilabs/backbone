@@ -8,6 +8,31 @@ import { useLocale } from '{{scope}}/i18n';
 // run npx convex dev. Set AUTH_RESEND_KEY and AUTH_EMAIL_FROM in your Convex
 // env vars. See: https://labs.convex.dev/auth
 
+// What the screens show. The server's own text never reaches them: it can
+// carry a stack trace, internals, or whether an account exists.
+const AUTH_MESSAGES = {
+  invalidCredentials: 'Invalid email or password',
+  accountExists: 'An account with this email already exists',
+  signInFailed: 'Sign in failed. Please try again.',
+  signUpFailed: 'Sign up failed. Please try again.',
+  verifyFailed: 'Verification failed. Check the code and try again.',
+  resetFailed: 'Password reset failed. Please try again.',
+  resetConfirmFailed: 'Password reset failed. Check the code and try again.',
+  signOutFailed: 'Sign out failed. Please try again.',
+} as const;
+
+/** Convex Auth's rejection for an unknown account or a wrong password. */
+function isInvalidCredentials(e: unknown): boolean {
+  const message = e instanceof Error ? e.message : String(e);
+  return /InvalidAccountId|InvalidSecret/.test(message);
+}
+
+/** Logs the real error for the developer and returns what the user sees. */
+function failure(label: string, e: unknown, message: string): string {
+  console.error(`[auth] ${label} failed:`, e);
+  return message;
+}
+
 export function useAuth() {
   const { signIn: convexSignIn, signOut: convexSignOut } = useAuthActions();
   const storeLocaleForEmail = useMutation(api.emailLocale.storeLocale);
@@ -19,7 +44,10 @@ export function useAuth() {
       const result = await convexSignIn('password', { email, password, flow: 'signIn' });
       return { error: null as string | null, signingIn: result.signingIn };
     } catch (e) {
-      return { error: e instanceof Error ? e.message : 'Sign in failed', signingIn: false };
+      // One message for an unknown email and a wrong password, so sign-in
+      // doesn't reveal who has an account.
+      if (isInvalidCredentials(e)) return { error: AUTH_MESSAGES.invalidCredentials, signingIn: false };
+      return { error: failure('signIn', e, AUTH_MESSAGES.signInFailed), signingIn: false };
     }
   }
 
@@ -34,7 +62,9 @@ export function useAuth() {
       });
       return { error: null as string | null };
     } catch (e) {
-      return { error: e instanceof Error ? e.message : 'Sign up failed' };
+      const message = e instanceof Error ? e.message : String(e);
+      if (/already exists/i.test(message)) return { error: AUTH_MESSAGES.accountExists };
+      return { error: failure('signUp', e, AUTH_MESSAGES.signUpFailed) };
     }
   }
 
@@ -48,7 +78,7 @@ export function useAuth() {
       });
       return { error: null as string | null };
     } catch (e) {
-      return { error: e instanceof Error ? e.message : 'Verification failed' };
+      return { error: failure('verifyEmail', e, AUTH_MESSAGES.verifyFailed) };
     }
   }
 
@@ -58,7 +88,10 @@ export function useAuth() {
       await convexSignIn('password', { email, flow: 'reset' });
       return { error: null as string | null };
     } catch (e) {
-      return { error: e instanceof Error ? e.message : 'Password reset failed' };
+      // No account for this address answers exactly like a sent code, so the
+      // form can't be used to find out who has an account.
+      if (isInvalidCredentials(e)) return { error: null as string | null };
+      return { error: failure('resetPassword', e, AUTH_MESSAGES.resetFailed) };
     }
   }
 
@@ -67,7 +100,7 @@ export function useAuth() {
       await convexSignIn('password', { email, code, newPassword, flow: 'reset-verification' });
       return { error: null as string | null };
     } catch (e) {
-      return { error: e instanceof Error ? e.message : 'Password reset confirmation failed' };
+      return { error: failure('confirmPasswordReset', e, AUTH_MESSAGES.resetConfirmFailed) };
     }
   }
 
@@ -76,7 +109,7 @@ export function useAuth() {
       await convexSignOut();
       return { error: null as string | null };
     } catch (e) {
-      return { error: e instanceof Error ? e.message : 'Sign out failed' };
+      return { error: failure('signOut', e, AUTH_MESSAGES.signOutFailed) };
     }
   }
 

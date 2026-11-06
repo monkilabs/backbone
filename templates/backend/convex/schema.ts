@@ -10,7 +10,10 @@ export default defineSchema({
     email: v.string(),
     locale: v.string(),
     createdAt: v.number(),
-  }).index('by_email', ['email']),
+  })
+    .index('by_email', ['email'])
+    // crons.ts sweeps rows abandoned sign-ins leave behind.
+    .index('by_createdAt', ['createdAt']),
 
   /** Per-user application settings and preferences. */
   userSettings: defineTable({
