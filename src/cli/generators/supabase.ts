@@ -156,7 +156,23 @@ export function useAuth() {
     }
   }
 
-  return { signIn, signUp, verifyEmail, resetPassword, signOut };
+  async function confirmPasswordReset(email: string, code: string, newPassword: string) {
+    try {
+      // One client for both calls: the code opens the session that is
+      // allowed to set the new password. Like "Confirm signup", the default
+      // "Reset Password" email has a link only: put {{ .Token }} in it.
+      const client = getClient();
+      const { data, error } = await client.auth.verifyOtp({ email, token: code, type: 'recovery' });
+      if (error) return { error: error.message, signingIn: false };
+      const { error: updateError } = await client.auth.updateUser({ password: newPassword });
+      if (updateError) return { error: updateError.message, signingIn: false };
+      return { error: null, signingIn: Boolean(data.session) };
+    } catch (e) {
+      return { error: e instanceof Error ? e.message : 'Password reset failed', signingIn: false };
+    }
+  }
+
+  return { signIn, signUp, verifyEmail, resetPassword, confirmPasswordReset, signOut };
 }
 `;
 }

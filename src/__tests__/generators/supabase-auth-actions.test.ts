@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { access, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import ts from 'typescript';
@@ -53,6 +53,8 @@ function load() {
     signUp: vi.fn(),
     verifyOtp: vi.fn(),
     resetPasswordForEmail: vi.fn(),
+    updateUser: vi.fn(),
+    resend: vi.fn(),
     signOut: vi.fn(),
   };
   const modules: Record<string, unknown> = { '@supabase/supabase-js': { createClient: () => ({ auth }) } };
@@ -70,7 +72,7 @@ describe('the Supabase useAuth', () => {
   it('offers everything the shared auth pages call', () => {
     const { useAuth } = load();
 
-    expect(Object.keys(useAuth).sort()).toEqual(['resetPassword', 'signIn', 'signOut', 'signUp', 'verifyEmail']);
+    expect(Object.keys(useAuth).sort()).toEqual(['confirmPasswordReset', 'resetPassword', 'signIn', 'signOut', 'signUp', 'verifyEmail']);
   });
 
   it('reports a sign-in that opened a session, so the page goes home', async () => {
@@ -100,5 +102,81 @@ describe('the Supabase useAuth', () => {
     auth.verifyOtp.mockResolvedValue({ data: {}, error: { message: 'Token has expired or is invalid' } });
 
     await expect(useAuth.verifyEmail!('ada@example.com', '000000')).resolves.toEqual({ error: 'Token has expired or is invalid' });
+  });
+});
+
+describe('resetting a password', () => {
+  it('checks the code from the reset email, then sets the new password', async () => {
+    const { useAuth, auth } = load();
+    auth.verifyOtp.mockResolvedValue({ data: { session: { access_token: 't' } }, error: null });
+    auth.updateUser.mockResolvedValue({ data: { user: {} }, error: null });
+
+    await expect(useAuth.confirmPasswordReset!('ada@example.com', '123456', 'new-password-1')).resolves.toEqual({
+      error: null,
+      signingIn: true,
+    });
+    expect(auth.verifyOtp).toHaveBeenCalledWith({ email: 'ada@example.com', token: '123456', type: 'recovery' });
+    expect(auth.updateUser).toHaveBeenCalledWith({ password: 'new-password-1' });
+  });
+
+  it('changes nothing for a wrong or expired code', async () => {
+    const { useAuth, auth } = load();
+    auth.verifyOtp.mockResolvedValue({ data: { session: null }, error: { message: 'Token has expired or is invalid' } });
+
+    await expect(useAuth.confirmPasswordReset!('ada@example.com', '000000', 'new-password-1')).resolves.toEqual({
+      error: 'Token has expired or is invalid',
+      signingIn: false,
+    });
+    expect(auth.updateUser).not.toHaveBeenCalled();
+  });
+
+  it("reports a new password Supabase refuses", async () => {
+    const { useAuth, auth } = load();
+    auth.verifyOtp.mockResolvedValue({ data: { session: { access_token: 't' } }, error: null });
+    auth.updateUser.mockResolvedValue({ data: { user: null }, error: { message: 'Password should be at least 6 characters.' } });
+
+    await expect(useAuth.confirmPasswordReset!('ada@example.com', '123456', 'short')).resolves.toEqual({
+      error: 'Password should be at least 6 characters.',
+      signingIn: false,
+    });
+  });
+});
+
+/** `[section]` → key → raw value, for the flat parts of config.toml these tests read. */
+function readToml(text: string): Record<string, Record<string, string>> {
+  const sections: Record<string, Record<string, string>> = {};
+  let current = '';
+  for (const raw of text.split('\n')) {
+    const line = raw.trim();
+    if (!line || line.startsWith('#')) continue;
+    const header = line.match(/^\[([^\]]+)\]$/);
+    if (header) {
+      current = header[1]!;
+      sections[current] ??= {};
+      continue;
+    }
+    const pair = line.match(/^([\w-]+)\s*=\s*(.+)$/);
+    if (pair) (sections[current] ??= {})[pair[1]!] = pair[2]!;
+  }
+  return sections;
+}
+
+/*
+ * The local stack (supabase start) mails what config.toml says. The CLI's
+ * default templates carry only a link, so the code steps had nothing to take.
+ */
+describe('the local Supabase config', () => {
+  async function template(name: string) {
+    const config = readToml(await readFile(join(outDir, 'supabase', 'config.toml'), 'utf8'));
+    const section = config[`auth.email.template.${name}`];
+    expect(section, `[auth.email.template.${name}]`).toBeDefined();
+    // content_path is relative to the project folder, the one holding supabase/.
+    const path = JSON.parse(section!['content_path']!) as string;
+    await expect(access(join(outDir, path))).resolves.toBeUndefined();
+    return readFile(join(outDir, path), 'utf8');
+  }
+
+  it('mails the reset code the forgot-password page asks for', async () => {
+    expect(await template('recovery')).toContain('{{ .Token }}');
   });
 });

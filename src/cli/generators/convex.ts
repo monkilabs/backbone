@@ -148,11 +148,13 @@ export function useAuth() {
 
   async function confirmPasswordReset(email: string, code: string, newPassword: string) {
     try {
-      await convexSignIn('password', { email, code, newPassword, flow: 'reset-verification' });
-      return { error: null as string | null };
+      // The library signs the account in with its new password; the page
+      // goes into the app then, or to sign-in on a backend that doesn't.
+      const result = await convexSignIn('password', { email, code, newPassword, flow: 'reset-verification' });
+      return { error: null as string | null, signingIn: result.signingIn };
     } catch (e) {
-      if (errorCode(e) === 'InvalidCode') return { error: AUTH_MESSAGES.invalidCode };
-      return { error: failure('confirmPasswordReset', e, AUTH_MESSAGES.resetConfirmFailed) };
+      if (errorCode(e) === 'InvalidCode') return { error: AUTH_MESSAGES.invalidCode, signingIn: false };
+      return { error: failure('confirmPasswordReset', e, AUTH_MESSAGES.resetConfirmFailed), signingIn: false };
     }
   }
 

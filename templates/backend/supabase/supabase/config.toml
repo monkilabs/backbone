@@ -14,3 +14,13 @@ port = 54323
 [auth]
 enabled = true
 site_url = "http://localhost:3000"
+
+# The local stack mails these templates instead of the CLI's defaults, which
+# carry only a link: the web app's code steps ask for the code ({{ .Token }}).
+# Restart the stack after changing one (supabase stop && supabase start). A
+# hosted project takes its templates from the dashboard, under
+# Authentication > Email Templates; put {{ .Token }} in those too.
+# https://supabase.com/docs/guides/local-development/customizing-email-templates
+[auth.email.template.recovery]
+subject = "Your password reset code"
+content_path = "./supabase/templates/recovery.html"

@@ -45,12 +45,18 @@
     "sendResetCode": "Send reset code",
     "sending": "Sending…",
     "resetCodeSent": "If an account uses {email}, a reset code is on its way.",
+    "resetCodeResent": "If an account uses {email}, a new reset code is on its way.",
+    "resetCodeDescription": "Enter the code from the email and choose a new password.",
+    "confirmNewPassword": "Confirm new password",
+    "setNewPassword": "Set new password",
+    "settingPassword": "Setting password…",
     "rememberPassword": "Remember your password?",
     "validation": {
       "firstNameRequired": "First name is required",
       "lastNameRequired": "Last name is required",
       "emailRequired": "Email is required",
       "emailInvalid": "Invalid email address",
+      "codeRequired": "Enter the code from the email",
       "passwordMin": "Password must be at least 8 characters",
       "passwordsDontMatch": "Passwords don't match"
     },
