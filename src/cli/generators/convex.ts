@@ -168,7 +168,14 @@ export function useAuth() {
     }
   }
 
-  return { signIn, signUp, verifyEmail, resetPassword, confirmPasswordReset, signOut };
+  // The sign-up step's "Send a new code": signing in again is how an account
+  // whose email isn't verified yet gets one. (Sign-up already says when an
+  // address is taken, so this tells nothing more.)
+  function resendSignUpCode(email: string, password: string) {
+    return signIn(email, password);
+  }
+
+  return { signIn, signUp, resendSignUpCode, verifyEmail, resetPassword, confirmPasswordReset, signOut };
 }
 `;
 

@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
+import { describe, it, expect, beforeAll, afterAll, beforeEach, afterEach, vi } from 'vitest';
 import { access, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -47,6 +47,27 @@ afterAll(async () => {
   await rm(outDir, { recursive: true, force: true });
 });
 
+const MESSAGES = {
+  invalidCredentials: 'Invalid email or password. After several failed attempts, wait a while before trying again.',
+  invalidCode: 'That code is wrong or has expired. Check it, or start again to get a new one.',
+  rateLimited: 'Too many attempts. Please try again later.',
+  resetFailed: 'Password reset failed. Please try again.',
+  signInFailed: 'Sign in failed. Please try again.',
+  signUpFailed: 'Sign up failed. Please try again.',
+};
+
+beforeEach(() => {
+  vi.spyOn(console, 'error').mockImplementation(() => undefined);
+});
+afterEach(() => {
+  vi.restoreAllMocks();
+});
+
+/** A refusal as supabase-js reports one Supabase's API sent. */
+const apiError = (message: string, code?: string, status = 400) => ({ name: 'AuthApiError', message, status, ...(code ? { code } : {}) });
+/** What supabase-js reports for a request that never reached Supabase. */
+const unreachable = () => ({ name: 'AuthRetryableFetchError', message: 'Failed to fetch', status: 0 });
+
 function load() {
   const auth = {
     signInWithPassword: vi.fn(),
@@ -72,7 +93,7 @@ describe('the Supabase useAuth', () => {
   it('offers everything the shared auth pages call', () => {
     const { useAuth } = load();
 
-    expect(Object.keys(useAuth).sort()).toEqual(['confirmPasswordReset', 'resetPassword', 'signIn', 'signOut', 'signUp', 'verifyEmail']);
+    expect(Object.keys(useAuth).sort()).toEqual(['confirmPasswordReset', 'resendSignUpCode', 'resetPassword', 'signIn', 'signOut', 'signUp', 'verifyEmail']);
   });
 
   it('reports a sign-in that opened a session, so the page goes home', async () => {
@@ -82,11 +103,29 @@ describe('the Supabase useAuth', () => {
     await expect(useAuth.signIn!('ada@example.com', 'hunter2hunter2')).resolves.toEqual({ error: null, signingIn: true });
   });
 
-  it("reports Supabase's refusal, and no session", async () => {
+  it.each([
+    ['its error code', apiError('Invalid login credentials', 'invalid_credentials')],
+    ['the message, from a server that sends no code', apiError('Invalid login credentials')],
+  ])("puts Supabase's refusal of the password into the page's words, recognised by %s", async (_case, refusal) => {
     const { useAuth, auth } = load();
-    auth.signInWithPassword.mockResolvedValue({ data: { session: null }, error: { message: 'Invalid login credentials' } });
+    auth.signInWithPassword.mockResolvedValue({ data: { session: null }, error: refusal });
 
-    await expect(useAuth.signIn!('ada@example.com', 'wrong')).resolves.toEqual({ error: 'Invalid login credentials', signingIn: false });
+    await expect(useAuth.signIn!('ada@example.com', 'wrong')).resolves.toEqual({ error: MESSAGES.invalidCredentials, signingIn: false });
+    expect(console.error).not.toHaveBeenCalled();
+  });
+
+  // Supabase's text can say whether an account exists, and is English
+  // whatever the page's language: none of it reaches the page.
+  it.each([
+    ['signIn', (a: Record<string, (...args: string[]) => Promise<Record<string, unknown>>>) => a.signIn!('ada@example.com', 'x'), 'signInWithPassword', MESSAGES.signInFailed],
+    ['signUp', (a: Record<string, (...args: string[]) => Promise<Record<string, unknown>>>) => a.signUp!('ada@example.com', 'x', 'A', 'L'), 'signUp', MESSAGES.signUpFailed],
+  ])('%s shows a plain message for an unexpected refusal, and logs the real one', async (_flow, act, method, message) => {
+    const { useAuth, auth } = load();
+    const refusal = apiError('Database error saving new user', 'unexpected_failure', 500);
+    auth[method as keyof typeof auth].mockResolvedValue({ data: { session: null, user: null }, error: refusal });
+
+    expect((await act(useAuth)).error).toBe(message);
+    expect(console.error).toHaveBeenCalledWith(expect.stringContaining(_flow), refusal);
   });
 
   it("confirms the sign-up code with Supabase's email OTP", async () => {
@@ -99,9 +138,9 @@ describe('the Supabase useAuth', () => {
 
   it('reports a wrong or expired code', async () => {
     const { useAuth, auth } = load();
-    auth.verifyOtp.mockResolvedValue({ data: {}, error: { message: 'Token has expired or is invalid' } });
+    auth.verifyOtp.mockResolvedValue({ data: {}, error: apiError('Token has expired or is invalid', 'otp_expired', 403) });
 
-    await expect(useAuth.verifyEmail!('ada@example.com', '000000')).resolves.toEqual({ error: 'Token has expired or is invalid' });
+    await expect(useAuth.verifyEmail!('ada@example.com', '000000')).resolves.toEqual({ error: MESSAGES.invalidCode });
   });
 });
 
@@ -148,23 +187,53 @@ describe('signing up and in before the address is confirmed', () => {
   it('says why no fresh code went out', async () => {
     const { useAuth, auth } = load();
     auth.signInWithPassword.mockResolvedValue({ data: { session: null, user: null }, error: { message: 'Email not confirmed', code: 'email_not_confirmed' } });
-    auth.resend.mockResolvedValue({ data: {}, error: { message: 'For security purposes, you can only request this after 42 seconds.' } });
+    auth.resend.mockResolvedValue({ data: {}, error: apiError('For security purposes, you can only request this after 42 seconds.', 'over_email_send_rate_limit', 429) });
 
-    await expect(useAuth.signIn!('ada@example.com', 'hunter2hunter2')).resolves.toEqual({
-      error: 'For security purposes, you can only request this after 42 seconds.',
-      signingIn: false,
-    });
+    // The password was just proven, so the owner may hear why: in the page's words.
+    await expect(useAuth.signIn!('ada@example.com', 'hunter2hunter2')).resolves.toEqual({ error: MESSAGES.rateLimited, signingIn: false });
   });
 
   it('answers an unknown address or a wrong password as before, without sending anything', async () => {
     const { useAuth, auth } = load();
-    auth.signInWithPassword.mockResolvedValue({ data: { session: null, user: null }, error: { message: 'Invalid login credentials', code: 'invalid_credentials' } });
+    auth.signInWithPassword.mockResolvedValue({ data: { session: null, user: null }, error: apiError('Invalid login credentials', 'invalid_credentials') });
 
     await expect(useAuth.signIn!('nobody@example.com', 'hunter2hunter2')).resolves.toEqual({
-      error: 'Invalid login credentials',
+      error: MESSAGES.invalidCredentials,
       signingIn: false,
     });
     expect(auth.resend).not.toHaveBeenCalled();
+  });
+});
+
+/*
+ * For an address that already has a confirmed account, Supabase's sign-up
+ * answers as for a new one: a user, no session, no email (supabase/auth
+ * internal/api/signup.go). The code step's "Send a new code" must keep that
+ * disguise, so it asks resend, which answers both alike, and never signs in.
+ */
+describe("the sign-up step's new code", () => {
+  it('asks Supabase to resend the sign-up code, without signing in', async () => {
+    const { useAuth, auth } = load();
+    auth.resend.mockResolvedValue({ data: {}, error: null });
+
+    await expect(useAuth.resendSignUpCode!('ada@example.com', 'hunter2hunter2')).resolves.toEqual({ error: null, signingIn: false });
+    expect(auth.resend).toHaveBeenCalledWith({ type: 'signup', email: 'ada@example.com' });
+    expect(auth.signInWithPassword).not.toHaveBeenCalled();
+  });
+
+  it("answers a refusal, which only an address that gets email can earn, like a sent code", async () => {
+    const { useAuth, auth } = load();
+    auth.resend.mockResolvedValue({ data: {}, error: apiError('For security purposes, you can only request this after 42 seconds.', 'over_email_send_rate_limit', 429) });
+
+    await expect(useAuth.resendSignUpCode!('ada@example.com', 'hunter2hunter2')).resolves.toEqual({ error: null, signingIn: false });
+    expect(console.error).toHaveBeenCalled();
+  });
+
+  it('reports a request that never reached Supabase', async () => {
+    const { useAuth, auth } = load();
+    auth.resend.mockResolvedValue({ data: {}, error: unreachable() });
+
+    await expect(useAuth.resendSignUpCode!('ada@example.com', 'hunter2hunter2')).resolves.toEqual({ error: MESSAGES.signUpFailed, signingIn: false });
   });
 });
 
@@ -186,11 +255,28 @@ describe('resetting a password', () => {
     await expect(unknown.useAuth.resetPassword!('nobody@example.com')).resolves.toEqual({ error: null });
   });
 
-  it('still reports a reset request that failed', async () => {
-    const { useAuth, auth } = load();
-    auth.resetPasswordForEmail.mockResolvedValue({ data: null, error: { message: 'Error sending recovery email', code: 'unexpected_failure', status: 500 } });
+  // Supabase answers an unknown address 200 and refuses these only for an
+  // existing account (recover.go, mail.go): a failed send, an address the
+  // project's default SMTP won't mail. Passed on, they would show who has one.
+  it.each([
+    ['a failed send', apiError('Error sending recovery email', 'unexpected_failure', 500)],
+    ["an address the project's SMTP won't mail", apiError('Email address not authorized', 'email_address_not_authorized', 400)],
+  ])('answers %s for an account like a sent email, and logs it', async (_case, refusal) => {
+    const known = load();
+    known.auth.resetPasswordForEmail.mockResolvedValue({ data: null, error: refusal });
+    const unknown = load();
+    unknown.auth.resetPasswordForEmail.mockResolvedValue({ data: {}, error: null });
 
-    await expect(useAuth.resetPassword!('ada@example.com')).resolves.toEqual({ error: 'Error sending recovery email' });
+    await expect(known.useAuth.resetPassword!('ada@example.com')).resolves.toEqual({ error: null });
+    await expect(unknown.useAuth.resetPassword!('nobody@example.com')).resolves.toEqual({ error: null });
+    expect(console.error).toHaveBeenCalledWith(expect.stringContaining('resetPassword'), refusal);
+  });
+
+  it('reports a reset request that never reached Supabase, the same for every address', async () => {
+    const { useAuth, auth } = load();
+    auth.resetPasswordForEmail.mockResolvedValue({ data: null, error: unreachable() });
+
+    await expect(useAuth.resetPassword!('ada@example.com')).resolves.toEqual({ error: MESSAGES.resetFailed });
   });
 
   it('checks the code from the reset email, then sets the new password', async () => {
@@ -208,24 +294,31 @@ describe('resetting a password', () => {
 
   it('changes nothing for a wrong or expired code', async () => {
     const { useAuth, auth } = load();
-    auth.verifyOtp.mockResolvedValue({ data: { session: null }, error: { message: 'Token has expired or is invalid' } });
+    auth.verifyOtp.mockResolvedValue({ data: { session: null }, error: apiError('Token has expired or is invalid', 'otp_expired', 403) });
 
     await expect(useAuth.confirmPasswordReset!('ada@example.com', '000000', 'new-password-1')).resolves.toEqual({
-      error: 'Token has expired or is invalid',
+      error: MESSAGES.invalidCode,
       signingIn: false,
     });
     expect(auth.updateUser).not.toHaveBeenCalled();
   });
 
-  it("reports a new password Supabase refuses", async () => {
+  // The code is spent by then, and opened a session that could still set a
+  // password: it is closed, and the page says a new code is needed.
+  it.each([
+    ['too weak', apiError('Password should be at least 6 characters.', 'weak_password', 422), 'Choose a stronger password.'],
+    ['the current one', apiError('New password should be different from the old password.', 'same_password', 422), 'Choose a password different from your current one.'],
+  ])('signs out of a reset whose new password Supabase refuses as %s', async (_case, refusal, reason) => {
     const { useAuth, auth } = load();
     auth.verifyOtp.mockResolvedValue({ data: { session: { access_token: 't' } }, error: null });
-    auth.updateUser.mockResolvedValue({ data: { user: null }, error: { message: 'Password should be at least 6 characters.' } });
+    auth.updateUser.mockResolvedValue({ data: { user: null }, error: refusal });
+    auth.signOut.mockResolvedValue({ error: null });
 
     await expect(useAuth.confirmPasswordReset!('ada@example.com', '123456', 'short')).resolves.toEqual({
-      error: 'Password should be at least 6 characters.',
+      error: `${reason} Your code has been used: start again to get a new one.`,
       signingIn: false,
     });
+    expect(auth.signOut).toHaveBeenCalledTimes(1);
   });
 });
 

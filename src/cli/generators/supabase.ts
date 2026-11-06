@@ -104,6 +104,69 @@ function isEmailNotConfirmed(error: { message: string; code?: string }): boolean
   return error.code === 'email_not_confirmed' || /email not confirmed/i.test(error.message);
 }
 
+// What the pages show. Supabase's own text never reaches them: it can say
+// whether an account exists, and it is in English whatever the page's language.
+const AUTH_MESSAGES = {
+  invalidCredentials: 'Invalid email or password. After several failed attempts, wait a while before trying again.',
+  invalidCode: 'That code is wrong or has expired. Check it, or start again to get a new one.',
+  accountExists: 'An account with this email already exists. Sign in to finish, or reset your password.',
+  weakPassword: 'Choose a stronger password.',
+  samePassword: 'Choose a password different from your current one.',
+  codeUsed: 'Your code has been used: start again to get a new one.',
+  signInFailed: 'Sign in failed. Please try again.',
+  signUpFailed: 'Sign up failed. Please try again.',
+  verifyFailed: 'Verification failed. Check the code and try again.',
+  resetFailed: 'Password reset failed. Please try again.',
+  resetConfirmFailed: 'Password reset failed. Check the code and try again.',
+  signOutFailed: 'Sign out failed. Please try again.',
+  rateLimited: 'Too many attempts. Please try again later.',
+} as const;
+
+type AuthError = { message: string; code?: string; name?: string };
+
+/** Logs the real error for the developer and returns what the page shows. */
+function failure(label: string, e: unknown, message: string): string {
+  console.error(\`[auth] \${label} failed:\`, e);
+  return message;
+}
+
+/**
+ * The page's words for a refusal Supabase gave, by its error code (or, from a
+ * server that sends none, its message). Anything unexpected is logged and
+ * gets the flow's own message.
+ */
+function messageFor(label: string, error: AuthError, fallback: string): string {
+  switch (error.code) {
+    case 'invalid_credentials':
+      return AUTH_MESSAGES.invalidCredentials;
+    case 'otp_expired':
+      return AUTH_MESSAGES.invalidCode;
+    case 'over_email_send_rate_limit':
+    case 'over_request_rate_limit':
+      return AUTH_MESSAGES.rateLimited;
+    case 'weak_password':
+      return AUTH_MESSAGES.weakPassword;
+    case 'same_password':
+      return AUTH_MESSAGES.samePassword;
+    case 'user_already_exists':
+      return AUTH_MESSAGES.accountExists;
+  }
+  if (/invalid login credentials/i.test(error.message)) return AUTH_MESSAGES.invalidCredentials;
+  if (/token has expired or is invalid/i.test(error.message)) return AUTH_MESSAGES.invalidCode;
+  return failure(label, error, fallback);
+}
+
+/**
+ * An answer from Supabase's API, as opposed to a request that never reached
+ * it. A request that sends email answers an unknown address with success,
+ * and refuses (a rate limit, a failed send, an address the project's SMTP
+ * won't mail) only for an address with an account: passed on, the refusal
+ * would tell the two apart.
+ */
+function isApiAnswer(error: AuthError): boolean {
+  return error.name !== 'AuthRetryableFetchError';
+}
+
 // The same shape as the Convex backend's useAuth, which the shared auth pages
 // are written against: signIn and signUp say whether a session opened, and
 // the pages confirm the address with the code from the confirmation email
@@ -119,11 +182,12 @@ export function useAuth() {
         // So, as on the Convex backend, send the owner a fresh code and let
         // the page ask for it, instead of a dead end.
         const { error: resendError } = await client.auth.resend({ type: 'signup', email });
-        return { error: resendError?.message ?? null, signingIn: false };
+        return { error: resendError ? messageFor('signIn', resendError, AUTH_MESSAGES.signInFailed) : null, signingIn: false };
       }
-      return { error: error?.message ?? null, signingIn: !error && Boolean(data.session) };
+      if (error) return { error: messageFor('signIn', error, AUTH_MESSAGES.signInFailed), signingIn: false };
+      return { error: null, signingIn: Boolean(data.session) };
     } catch (e) {
-      return { error: e instanceof Error ? e.message : 'Sign in failed', signingIn: false };
+      return { error: failure('signIn', e, AUTH_MESSAGES.signInFailed), signingIn: false };
     }
   }
 
@@ -137,32 +201,57 @@ export function useAuth() {
       // With "Confirm email" off (a hosted project's setting, or
       // enable_confirmations = false in supabase/config.toml) sign-up opens a
       // session and sends no code, so the page must go straight in.
-      return { error: error?.message ?? null, signingIn: !error && Boolean(data.session) };
+      if (error) return { error: messageFor('signUp', error, AUTH_MESSAGES.signUpFailed), signingIn: false };
+      return { error: null, signingIn: Boolean(data.session) };
     } catch (e) {
-      return { error: e instanceof Error ? e.message : 'Sign up failed', signingIn: false };
+      return { error: failure('signUp', e, AUTH_MESSAGES.signUpFailed), signingIn: false };
+    }
+  }
+
+  // The sign-up step's "Send a new code". For an address that already has a
+  // confirmed account, Supabase's sign-up answers as for a new one (a user, no
+  // session, no email), and resend does the same. Signing in again would undo
+  // that: a wrong password for the existing account says so. The password is
+  // the Convex backend's way in; it isn't needed here.
+  async function resendSignUpCode(email: string, _password: string) {
+    try {
+      const { error } = await getClient().auth.resend({ type: 'signup', email });
+      if (error && isApiAnswer(error)) {
+        // Any refusal here comes only for an address that would get an
+        // email; the code already sent still works.
+        console.error('[auth] resendSignUpCode refused:', error);
+        return { error: null as string | null, signingIn: false };
+      }
+      return { error: error ? failure('resendSignUpCode', error, AUTH_MESSAGES.signUpFailed) : null, signingIn: false };
+    } catch (e) {
+      return { error: failure('resendSignUpCode', e, AUTH_MESSAGES.signUpFailed), signingIn: false };
     }
   }
 
   async function resetPassword(email: string) {
     try {
       const { error } = await getClient().auth.resetPasswordForEmail(email);
-      // Supabase refuses a second reset email to an existing account within
-      // max_frequency, but answers an unknown address with success: passed
-      // on, the refusal would tell the two apart. The earlier email's code
-      // still works, so the page's answer stays true.
-      if (error?.code === 'over_email_send_rate_limit') return { error: null };
-      return { error: error?.message ?? null };
+      // Supabase answers an unknown address with success, and refuses only
+      // for an existing account (within max_frequency, a failed send, an
+      // address the project's SMTP won't mail): every API answer is success
+      // here, and only a request that never reached Supabase is reported.
+      // Within max_frequency the earlier email's code still works.
+      if (error && isApiAnswer(error)) {
+        console.error('[auth] resetPassword refused:', error);
+        return { error: null as string | null };
+      }
+      return { error: error ? failure('resetPassword', error, AUTH_MESSAGES.resetFailed) : null };
     } catch (e) {
-      return { error: e instanceof Error ? e.message : 'Password reset failed' };
+      return { error: failure('resetPassword', e, AUTH_MESSAGES.resetFailed) };
     }
   }
 
   async function signOut() {
     try {
       const { error } = await getClient().auth.signOut();
-      return { error: error?.message ?? null };
+      return { error: error ? failure('signOut', error, AUTH_MESSAGES.signOutFailed) : null };
     } catch (e) {
-      return { error: e instanceof Error ? e.message : 'Sign out failed' };
+      return { error: failure('signOut', e, AUTH_MESSAGES.signOutFailed) };
     }
   }
 
@@ -172,9 +261,9 @@ export function useAuth() {
       // {{ .Token }} in that template (Authentication > Email Templates) so it
       // also sends the code this page asks for.
       const { error } = await getClient().auth.verifyOtp({ email, token: code, type: 'email' });
-      return { error: error?.message ?? null };
+      return { error: error ? messageFor('verifyEmail', error, AUTH_MESSAGES.verifyFailed) : null };
     } catch (e) {
-      return { error: e instanceof Error ? e.message : 'Verification failed' };
+      return { error: failure('verifyEmail', e, AUTH_MESSAGES.verifyFailed) };
     }
   }
 
@@ -185,16 +274,23 @@ export function useAuth() {
       // "Reset Password" email has a link only: put {{ .Token }} in it.
       const client = getClient();
       const { data, error } = await client.auth.verifyOtp({ email, token: code, type: 'recovery' });
-      if (error) return { error: error.message, signingIn: false };
+      if (error) return { error: messageFor('confirmPasswordReset', error, AUTH_MESSAGES.resetConfirmFailed), signingIn: false };
       const { error: updateError } = await client.auth.updateUser({ password: newPassword });
-      if (updateError) return { error: updateError.message, signingIn: false };
+      if (updateError) {
+        // The code is spent and opened a session that could still set a
+        // password: close it, so a refused password leaves no half-done reset
+        // signed in, and say a new code is needed.
+        await client.auth.signOut();
+        const reason = messageFor('confirmPasswordReset', updateError, AUTH_MESSAGES.resetConfirmFailed);
+        return { error: reason + ' ' + AUTH_MESSAGES.codeUsed, signingIn: false };
+      }
       return { error: null, signingIn: Boolean(data.session) };
     } catch (e) {
-      return { error: e instanceof Error ? e.message : 'Password reset failed', signingIn: false };
+      return { error: failure('confirmPasswordReset', e, AUTH_MESSAGES.resetConfirmFailed), signingIn: false };
     }
   }
 
-  return { signIn, signUp, verifyEmail, resetPassword, confirmPasswordReset, signOut };
+  return { signIn, signUp, resendSignUpCode, verifyEmail, resetPassword, confirmPasswordReset, signOut };
 }
 `;
 }

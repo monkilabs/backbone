@@ -32,7 +32,7 @@ const signUpSchema = z
 type SignUpData = z.infer<typeof signUpSchema>;
 
 export default function SignUpPage() {
-  const { signUp, signIn, verifyEmail } = useAuth();
+  const { signUp, resendSignUpCode, verifyEmail } = useAuth();
   const router = useRouter();
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
@@ -90,13 +90,13 @@ export default function SignUpPage() {
     }
   }
 
-  // A new code comes from signing in again with the password just typed:
-  // that is how an account whose email isn't verified yet gets one.
+  // A new code for the address just signed up, the way the backend sends one
+  // (Convex: signing in again with the password just typed; Supabase: resend).
   async function onResend() {
     setLoading(true);
     setError('');
     setNotice('');
-    const result = await signIn(email, password.current);
+    const result = await resendSignUpCode(email, password.current);
     if (result.error) {
       setError(result.error);
       setLoading(false);

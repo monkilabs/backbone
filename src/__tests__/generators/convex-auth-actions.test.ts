@@ -33,7 +33,7 @@ class FakeConvexError<T> extends Error {
 }
 
 type AuthResult = { error: string | null; signingIn?: boolean };
-type Auth = Record<'signIn' | 'signUp' | 'verifyEmail' | 'resetPassword' | 'confirmPasswordReset' | 'signOut', (...args: string[]) => Promise<AuthResult>>;
+type Auth = Record<'signIn' | 'signUp' | 'resendSignUpCode' | 'verifyEmail' | 'resetPassword' | 'confirmPasswordReset' | 'signOut', (...args: string[]) => Promise<AuthResult>>;
 
 let outDir: string;
 let compiled: string;
@@ -196,6 +196,16 @@ describe('the standalone useAuth', () => {
       newPassword: 'new-password-1',
       flow: 'reset-verification',
     });
+  });
+
+  // Convex's sign-up already says when an address is taken, so the sign-up
+  // step's new code may come from signing in again, as it always has.
+  it("sends the sign-up step's new code by signing in again with the password", async () => {
+    const { auth, signIn } = load();
+    signIn.mockResolvedValue({ signingIn: false });
+
+    await expect(auth.resendSignUpCode('ada@example.com', 'hunter2hunter2')).resolves.toEqual({ error: null, signingIn: false });
+    expect(signIn).toHaveBeenCalledWith('password', { email: 'ada@example.com', password: 'hunter2hunter2', flow: 'signIn' });
   });
 
   it('stores the locale before each email flow and passes a sign-in through', async () => {

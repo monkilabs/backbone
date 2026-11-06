@@ -96,9 +96,10 @@ function buildReadme(projectName: string, options: CliOptions): string {
       '',
       ...(framework === 'nextjs'
         ? [
-            '4. Send the sign-up code: the sign-up page asks for the code from the confirmation email,',
-            '   and Supabase\'s default "Confirm signup" email carries only a link. In the dashboard,',
-            '   Authentication → Email Templates → Confirm signup, add `{{ .Token }}` to the body.',
+            '4. Send the codes the pages ask for: the sign-up page asks for the code from the confirmation',
+            '   email and the forgot-password page for the one from the reset email, and Supabase\'s default',
+            '   emails carry only a link. In the dashboard, Authentication → Email Templates, add',
+            '   `{{ .Token }}` to the body of both "Confirm signup" and "Reset Password".',
             '',
           ]
         : []),
