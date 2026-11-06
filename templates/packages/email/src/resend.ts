@@ -1,12 +1,19 @@
 /**
+ * How long a send may take when the caller names no deadline. An unbounded
+ * fetch in a Convex action holds the action, and its quota, for as long as
+ * the API hangs; upstream bounds every send at 10 s for that reason.
+ */
+export const DEFAULT_SEND_TIMEOUT_MS = 10_000;
+
+/**
  * Unified email sender via Resend HTTP API.
  * Used by both @convex-dev/auth OTP providers and transactional emails.
  *
- * `timeoutMs` bounds the whole send, so a caller that has to answer within a
- * known time (the password reset) isn't held up by a slow API. The request is
- * aborted at the deadline, and the send fails then even if `fetch` ignores
- * the abort: Convex's runtime does forward the signal, but the bound must not
- * rest on every runtime doing so.
+ * `timeoutMs` (DEFAULT_SEND_TIMEOUT_MS when not given) bounds the whole send,
+ * so a caller that has to answer within a known time (the password reset)
+ * isn't held up by a slow API. The request is aborted at the deadline, and the
+ * send fails then even if `fetch` ignores the abort: Convex's runtime does
+ * forward the signal, but the bound must not rest on every runtime doing so.
  */
 export async function sendEmail({
   to,
@@ -14,7 +21,7 @@ export async function sendEmail({
   html,
   apiKey,
   from,
-  timeoutMs,
+  timeoutMs = DEFAULT_SEND_TIMEOUT_MS,
 }: {
   to: string;
   subject: string;
@@ -23,7 +30,7 @@ export async function sendEmail({
   from: string;
   timeoutMs?: number;
 }): Promise<void> {
-  const controller = timeoutMs === undefined ? undefined : new AbortController();
+  const controller = new AbortController();
   const request = (async () => {
     const res = await fetch('https://api.resend.com/emails', {
       method: 'POST',
@@ -32,13 +39,12 @@ export async function sendEmail({
         'Content-Type': 'application/json',
       },
       body: JSON.stringify({ from, to: [to], subject, html }),
-      signal: controller?.signal,
+      signal: controller.signal,
     });
     if (!res.ok) {
       throw new Error(`Resend error: ${res.status} ${await res.text()}`);
     }
   })();
-  if (controller === undefined) return request;
 
   let timer: ReturnType<typeof setTimeout> | undefined;
   let timedOut = false;

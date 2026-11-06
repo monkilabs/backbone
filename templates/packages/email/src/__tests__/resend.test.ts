@@ -1,5 +1,5 @@
 /** @jest-environment node */
-import { sendEmail } from '../resend';
+import { DEFAULT_SEND_TIMEOUT_MS, sendEmail } from '../resend';
 
 const message = { to: 'ada@example.com', subject: 'Reset', html: '<p>24681357</p>', apiKey: 'test-key', from: 'noreply@example.com' };
 
@@ -111,17 +111,20 @@ describe('sendEmail', () => {
     expect(logged).toHaveBeenCalledWith(expect.stringContaining('after its deadline'), outage);
   });
 
-  it('sends without a deadline when none is given', async () => {
+  // An unbounded send would hold its Convex action, and its quota, for as
+  // long as the API hangs: every send gets a deadline.
+  it('gives up after 10 s when no deadline is given', async () => {
     jest.useFakeTimers();
-    const { settle, signal } = pendingFetch();
+    const { signal } = pendingFetch();
 
     const { state, done } = start(sendEmail(message));
-    await jest.advanceTimersByTimeAsync(60_000);
+    await jest.advanceTimersByTimeAsync(DEFAULT_SEND_TIMEOUT_MS - 1);
     expect(state.settled).toBe(false);
-    settle().resolve(new Response('{}', { status: 200 }));
+    await jest.advanceTimersByTimeAsync(1);
     await done;
 
-    expect(state.error).toBeUndefined();
-    expect(signal()).toBeUndefined();
+    expect(DEFAULT_SEND_TIMEOUT_MS).toBe(10_000);
+    expect(state.error).toEqual(new Error('Resend request timed out after 10000 ms'));
+    expect(signal()?.aborted).toBe(true);
   });
 });
