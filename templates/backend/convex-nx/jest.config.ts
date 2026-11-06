@@ -1,3 +1,5 @@
+import { coverageFrom } from '../jest.coverage.cjs';
+
 // Convex functions run on the shared in-memory backend in __tests__/fakeConvex.ts.
 // The mapped modules stand in for code Jest cannot load: `_generated/*` needs
 // `convex dev` codegen, and @convex-dev/auth is ESM-only.
@@ -11,7 +13,10 @@ export default {
   coverageDirectory: '../coverage/convex',
   // Every function file counts, so an untested one lowers the number instead
   // of vanishing from it.
-  collectCoverageFrom: ['**/*.ts', '!_generated/**', '!__tests__/**', '!jest.config.ts', '!convex.config.ts'],
+  collectCoverageFrom: coverageFrom(['**/*.ts'], {
+    '_generated/**': 'written by `convex dev` codegen',
+    'convex.config.ts': 'the app definition: component wiring, no functions',
+  }),
   clearMocks: true,
   moduleNameMapper: {
     '/_generated/server$': '<rootDir>/__tests__/mocks/generated_server.ts',

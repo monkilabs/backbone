@@ -19,7 +19,7 @@
       "!{projectRoot}/tsconfig.spec.json",
       "!{projectRoot}/**/README.md"
     ],
-    "jestRuntime": ["{workspaceRoot}/jest.preset.cjs"]
+    "jestRuntime": ["{workspaceRoot}/jest.preset.cjs", "{workspaceRoot}/jest.coverage.cjs"]
   },
   "targetDefaults": {
     "build": {

@@ -34,6 +34,8 @@ on:
       - 'package.json'
       - 'package-lock.json'
       - 'jest.preset.cjs'
+      # Which files count: a change to the scope moves every number.
+      - 'jest.coverage.cjs'
   workflow_dispatch:
 
 # Serialised, never cancelled: each run pushes a commit, so a cancelled run

@@ -1,3 +1,5 @@
+import { coverageFrom } from '../../jest.coverage.cjs';
+
 export default {
   displayName: 'domain',
   preset: '../../jest.preset.cjs',
@@ -9,4 +11,5 @@ export default {
     '^{{scope}}/api$': '<rootDir>/../api/src/__mocks__/api.ts',
   },
   coverageDirectory: '../../coverage/packages/domain',
+  collectCoverageFrom: coverageFrom(['src/**/*.{ts,tsx}']),
 };
