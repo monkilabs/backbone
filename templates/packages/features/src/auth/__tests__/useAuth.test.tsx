@@ -74,7 +74,7 @@ describe('signIn', () => {
     convexSignIn.mockRejectedValue(invalidCredentials());
 
     await expect(auth().signIn('ada@example.com', 'wrong-password')).resolves.toEqual({
-      error: 'Invalid email or password',
+      error: 'Invalid email or password. After several failed attempts, wait a while before trying again.',
       signingIn: false,
     });
   });
@@ -87,7 +87,7 @@ describe('signIn', () => {
     convexSignIn.mockRejectedValue(devError(reason));
 
     await expect(auth().signIn('ada@example.com', 'wrong-password')).resolves.toEqual({
-      error: 'Invalid email or password',
+      error: 'Invalid email or password. After several failed attempts, wait a while before trying again.',
       signingIn: false,
     });
   });

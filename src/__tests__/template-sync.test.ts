@@ -37,7 +37,7 @@ const templateOnly = manifest.templateOnly ?? [];
  * only convex/_generated was mapped, so tinybear's October security fixes to
  * these files could never show up in the drift report.
  */
-const FULLY_ACCOUNTED = ['templates/backend/convex', 'templates/packages/features/src/auth'];
+const FULLY_ACCOUNTED = ['templates/backend/convex', 'templates/backend/convex-nx', 'templates/packages/features/src/auth'];
 
 function filesUnder(rel: string): string[] {
   const out: string[] = [];

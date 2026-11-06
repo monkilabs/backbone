@@ -34,7 +34,7 @@ import { api } from '../../../../convex/_generated/api';
 // What the pages show. The server's own text never reaches them: it can
 // carry a stack trace, internals, or whether an account exists.
 const AUTH_MESSAGES = {
-  invalidCredentials: 'Invalid email or password',
+  invalidCredentials: 'Invalid email or password. After several failed attempts, wait a while before trying again.',
   accountExists: 'An account with this email already exists',
   signInFailed: 'Sign in failed. Please try again.',
   signUpFailed: 'Sign up failed. Please try again.',
@@ -57,7 +57,7 @@ function isInvalidCredentials(e: unknown): boolean {
     }
   }
   const message = e instanceof Error ? e.message : String(e);
-  return /InvalidAccountId|InvalidSecret|TooManyFailedAttempts/.test(message);
+  return /\\b(?:InvalidAccountId|InvalidSecret|TooManyFailedAttempts)\\b/.test(message);
 }
 
 /** Logs the real error for the developer and returns what the user sees. */

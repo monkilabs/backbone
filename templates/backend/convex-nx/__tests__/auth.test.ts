@@ -2,7 +2,11 @@ import { ConvexError } from 'convex/values';
 import { convexAuth } from '@convex-dev/auth/server';
 
 // The real provider is ESM-only. This one has the shape @convex-dev/auth 0.0.80
-// gives it: a stub `authorize`, and the real one under `options`.
+// gives it: a stub `authorize`, and the real one under `options`, which the
+// library merges over the stub. When you upgrade @convex-dev/auth, check that
+// Password() still carries options.authorize; passwordWithSafeErrors throws at
+// startup if it doesn't, so a deploy fails before sign-in silently loses the
+// translation.
 const providerAuthorize = jest.fn();
 jest.mock('@convex-dev/auth/providers/Password', () => ({
   Password: jest.fn((config: object) => ({
