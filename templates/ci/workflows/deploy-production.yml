@@ -20,10 +20,18 @@ env:
   REGISTRY: ghcr.io
   IMAGE_NAME: ${{ github.repository }}
 
-# prepare -> build+sign -> deploy Convex -> deploy.
+# prepare -> build+sign -> deploy.
+# >>> convex-deploy
+# Between build and deploy, deploy-convex pushes the Convex functions: the
+# first irreversible step, so it waits for the image.
+# <<< convex-deploy
 # The ref resolution + main-ancestry gate runs ONCE in `prepare`, which exports
-# the verified SHA; every later job checks out that SHA, so what gets built and
-# what reaches the backend is exactly what passed the gate.
+# the verified SHA. `build` checks out that SHA, so what gets built is exactly
+# what passed the gate (the deploy job's comment says which ref each job's
+# actions come from).
+# >>> convex-deploy
+# deploy-convex checks it out too, so what reaches the backend passed it as well.
+# <<< convex-deploy
 jobs:
   prepare:
     name: Prepare (once)

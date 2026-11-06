@@ -51,6 +51,15 @@ describe('Dokku deploys', () => {
     expect(build).toMatch(/next-public-convex-url:\n {4}description: [^\n]+\n {4}required: false/);
   });
 
+  // A non-Convex scaffold should not describe a Convex step it does not have.
+  it('never mention Convex in a non-Convex app\'s deploy workflows', async () => {
+    await generateGithubActions('app', out, options('supabase'));
+
+    for (const workflow of ['deploy.yml', 'deploy-production.yml']) {
+      expect(await read(`.github/workflows/${workflow}`), workflow).not.toMatch(/convex/i);
+    }
+  });
+
   it('still demand the Convex URL on a Convex backend', async () => {
     await generateGithubActions('app', out, options('convex'));
 

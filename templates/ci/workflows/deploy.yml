@@ -37,11 +37,14 @@ env:
   REGISTRY: ghcr.io
   IMAGE_NAME: ${{ github.repository }}
 
-# prepare -> build+sign -> deploy Convex -> deploy.
+# prepare -> build+sign -> deploy.
 # `prepare` refuses a half-configured plane before anything is built; `build`
-# pushes by digest and signs it; the Convex deploy, the first irreversible
-# step, waits for the image; `deploy` verifies the signature, ships the DIGEST
-# (never a tag, which is mutable) and checks that the plane serves.
+# pushes by digest and signs it; `deploy` verifies the signature, ships the
+# DIGEST (never a tag, which is mutable) and checks that the plane serves.
+# >>> convex-deploy
+# Between them, deploy-convex pushes the Convex functions: the first
+# irreversible step, so it waits for the image.
+# <<< convex-deploy
 jobs:
   prepare:
     name: Prepare (once)
