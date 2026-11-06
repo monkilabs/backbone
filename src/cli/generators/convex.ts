@@ -108,7 +108,8 @@ export function useAuth() {
         await convexSignOut();
         return { error: AUTH_MESSAGES.accountExists };
       }
-      return { error: null as string | null };
+      // A new account waits for its emailed code: the page asks for it.
+      return { error: null as string | null, signingIn: false };
     } catch (e) {
       const message = e instanceof Error ? e.message : String(e);
       if (errorCode(e) === 'AccountExists' || /already exists/i.test(message)) return { error: AUTH_MESSAGES.accountExists };

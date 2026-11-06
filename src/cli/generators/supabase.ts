@@ -99,14 +99,28 @@ function getClient() {
   return createClient(url, key);
 }
 
+/** Supabase's refusal of a password sign-in to an address not yet confirmed. */
+function isEmailNotConfirmed(error: { message: string; code?: string }): boolean {
+  return error.code === 'email_not_confirmed' || /email not confirmed/i.test(error.message);
+}
+
 // The same shape as the Convex backend's useAuth, which the shared auth pages
-// are written against: signIn says whether a session opened, and the sign-up
-// page confirms the address with the code from the confirmation email.
+// are written against: signIn and signUp say whether a session opened, and
+// the pages confirm the address with the code from the confirmation email
+// when none did.
 export function useAuth() {
   async function signIn(email: string, password: string) {
     try {
-      const { data, error } = await getClient().auth.signInWithPassword({ email, password });
-      // A password sign-in opens a session or fails; there is no code step.
+      const client = getClient();
+      const { data, error } = await client.auth.signInWithPassword({ email, password });
+      if (error && isEmailNotConfirmed(error)) {
+        // Supabase says this only once the password matched: an unknown
+        // address and a wrong password both get "Invalid login credentials".
+        // So, as on the Convex backend, send the owner a fresh code and let
+        // the page ask for it, instead of a dead end.
+        const { error: resendError } = await client.auth.resend({ type: 'signup', email });
+        return { error: resendError?.message ?? null, signingIn: false };
+      }
       return { error: error?.message ?? null, signingIn: !error && Boolean(data.session) };
     } catch (e) {
       return { error: e instanceof Error ? e.message : 'Sign in failed', signingIn: false };
@@ -115,14 +129,17 @@ export function useAuth() {
 
   async function signUp(email: string, password: string, firstName: string, lastName: string) {
     try {
-      const { error } = await getClient().auth.signUp({
+      const { data, error } = await getClient().auth.signUp({
         email,
         password,
         options: { data: { first_name: firstName, last_name: lastName } },
       });
-      return { error: error?.message ?? null };
+      // With "Confirm email" off (a hosted project's setting, or
+      // enable_confirmations = false in supabase/config.toml) sign-up opens a
+      // session and sends no code, so the page must go straight in.
+      return { error: error?.message ?? null, signingIn: !error && Boolean(data.session) };
     } catch (e) {
-      return { error: e instanceof Error ? e.message : 'Sign up failed' };
+      return { error: e instanceof Error ? e.message : 'Sign up failed', signingIn: false };
     }
   }
 

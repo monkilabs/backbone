@@ -105,6 +105,69 @@ describe('the Supabase useAuth', () => {
   });
 });
 
+/*
+ * Supabase only says "Email not confirmed" once the password matched: an
+ * unknown address and a wrong password both get "Invalid login credentials"
+ * (supabase/auth, internal/api/token.go, ResourceOwnerPasswordGrant). So
+ * sending a fresh code then tells nobody but the account's owner anything.
+ */
+describe('signing up and in before the address is confirmed', () => {
+  it('reports a sign-up that opened a session, so the page goes into the app', async () => {
+    // What Supabase does with "Confirm email" off, as on the CLI's default local stack.
+    const { useAuth, auth } = load();
+    auth.signUp.mockResolvedValue({ data: { user: { id: 'u1' }, session: { access_token: 't' } }, error: null });
+
+    await expect(useAuth.signUp!('ada@example.com', 'hunter2hunter2', 'Ada', 'Lovelace')).resolves.toEqual({
+      error: null,
+      signingIn: true,
+    });
+  });
+
+  it('reports a sign-up that waits for its emailed code', async () => {
+    const { useAuth, auth } = load();
+    auth.signUp.mockResolvedValue({ data: { user: { id: 'u1' }, session: null }, error: null });
+
+    await expect(useAuth.signUp!('ada@example.com', 'hunter2hunter2', 'Ada', 'Lovelace')).resolves.toEqual({
+      error: null,
+      signingIn: false,
+    });
+  });
+
+  it.each([
+    ['its error code', { message: 'Email not confirmed', code: 'email_not_confirmed' }],
+    ['the message, from a server that sends no code', { message: 'Email not confirmed' }],
+  ])('sends an unconfirmed address a fresh code on sign-in and asks for it, recognised by %s', async (_case, refusal) => {
+    const { useAuth, auth } = load();
+    auth.signInWithPassword.mockResolvedValue({ data: { session: null, user: null }, error: refusal });
+    auth.resend.mockResolvedValue({ data: {}, error: null });
+
+    await expect(useAuth.signIn!('ada@example.com', 'hunter2hunter2')).resolves.toEqual({ error: null, signingIn: false });
+    expect(auth.resend).toHaveBeenCalledWith({ type: 'signup', email: 'ada@example.com' });
+  });
+
+  it('says why no fresh code went out', async () => {
+    const { useAuth, auth } = load();
+    auth.signInWithPassword.mockResolvedValue({ data: { session: null, user: null }, error: { message: 'Email not confirmed', code: 'email_not_confirmed' } });
+    auth.resend.mockResolvedValue({ data: {}, error: { message: 'For security purposes, you can only request this after 42 seconds.' } });
+
+    await expect(useAuth.signIn!('ada@example.com', 'hunter2hunter2')).resolves.toEqual({
+      error: 'For security purposes, you can only request this after 42 seconds.',
+      signingIn: false,
+    });
+  });
+
+  it('answers an unknown address or a wrong password as before, without sending anything', async () => {
+    const { useAuth, auth } = load();
+    auth.signInWithPassword.mockResolvedValue({ data: { session: null, user: null }, error: { message: 'Invalid login credentials', code: 'invalid_credentials' } });
+
+    await expect(useAuth.signIn!('nobody@example.com', 'hunter2hunter2')).resolves.toEqual({
+      error: 'Invalid login credentials',
+      signingIn: false,
+    });
+    expect(auth.resend).not.toHaveBeenCalled();
+  });
+});
+
 describe('resetting a password', () => {
   it('checks the code from the reset email, then sets the new password', async () => {
     const { useAuth, auth } = load();
@@ -175,6 +238,13 @@ describe('the local Supabase config', () => {
     await expect(access(join(outDir, path))).resolves.toBeUndefined();
     return readFile(join(outDir, path), 'utf8');
   }
+
+  it('asks a new account to confirm its address with an emailed code', async () => {
+    const config = readToml(await readFile(join(outDir, 'supabase', 'config.toml'), 'utf8'));
+
+    expect(config['auth.email']?.['enable_confirmations']).toBe('true');
+    expect(await template('confirmation')).toContain('{{ .Token }}');
+  });
 
   it('mails the reset code the forgot-password page asks for', async () => {
     expect(await template('recovery')).toContain('{{ .Token }}');

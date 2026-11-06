@@ -77,12 +77,17 @@ export default function SignUpPage() {
     );
     if (result.error) {
       setError(result.error);
+      setLoading(false);
+    } else if (result.signingIn) {
+      // The backend opened a session without asking for a code (Supabase
+      // with "Confirm email" off): there is no code to wait for.
+      router.push('/');
     } else {
       setEmail(data.email);
       password.current = data.password;
       setStep('verify');
+      setLoading(false);
     }
-    setLoading(false);
   }
 
   // A new code comes from signing in again with the password just typed:
