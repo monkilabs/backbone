@@ -197,6 +197,7 @@ the scaffold — a fresh repo is inert until they exist.
 | | `DOKKU_SSH_KNOWN_HOSTS` | Pinned host key line(s). The deploy **refuses to run** if empty — an unauthenticated channel to production is MITM-able |
 | | `DOKKU_ACCESS_CLIENT_ID` | Cloudflare Access service token ID |
 | | `NEXT_PUBLIC_CONVEX_URL`, `NEXT_PUBLIC_SITE_URL`, `CONVEX_SELF_HOSTED_URL` | Per-environment URLs. Self-hosted, `NEXT_PUBLIC_CONVEX_URL` and `CONVEX_SELF_HOSTED_URL` must be the same backend, named `db.<zone>` on production and `db-staging.<zone>` on staging unless `CONVEX_INSTANCE_NAME` is set. On Convex Cloud, `NEXT_PUBLIC_CONVEX_URL` is the deployment's `https://<deployment>.convex.cloud`. The smoke check needs the site to answer `/` publicly, without redirecting to another host |
+| | `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Supabase backend only: the plane's project URL and anon key (Dashboard → Settings → API). Both are inlined into the image at build time, and the deploy refuses a plane missing one. The anon key ships to every browser, so it is a variable, not a secret; RLS guards the data |
 | | `CONVEX_INSTANCE_NAME` | Optional: the instance (self-hosted) or deployment (Convex Cloud behind a custom domain) the key must belong to, when the URL does not name it. It replaces the name derived from the URL, so outside the `db.` / `db-staging.` naming nothing tells staging from production any more: set it per environment, never at repo level |
 | | `VITE_CONVEX_URL` | Optional, repo level: the backend `mobile-v*` builds use |
 

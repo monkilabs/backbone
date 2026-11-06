@@ -243,6 +243,16 @@ function buildReadme(projectName: string, options: CliOptions): string {
       'Repository **variables** (not secrets): `DOKKU_APP`, `DOKKU_HOST`,',
       '`DOKKU_SSH_KNOWN_HOSTS`, `DOKKU_ACCESS_CLIENT_ID`.',
     );
+    if (backend === 'supabase' && monorepo === 'nx' && framework === 'nextjs') {
+      lines.push(
+        '',
+        'On each of the `staging` and `production` environments, set the variables',
+        '`NEXT_PUBLIC_SITE_URL`, `NEXT_PUBLIC_SUPABASE_URL` and',
+        '`NEXT_PUBLIC_SUPABASE_ANON_KEY` for that plane. They are inlined into',
+        'the image at build time, and the deploy refuses a plane missing one.',
+        'The anon key ships to every browser, so it is a variable, not a secret.',
+      );
+    }
   }
 
   lines.push(
