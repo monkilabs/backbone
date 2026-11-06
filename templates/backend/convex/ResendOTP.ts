@@ -50,6 +50,11 @@ export const ResendOTP = {
     if (ctx) {
       // At most 5 codes an hour per address, so no one can pump verification mail
       // at someone's inbox or through the email provider's quota.
+      // Counted here, although the library has already replaced the address's
+      // last code, so the refused 6th request voids the 5th: a sign-in sends
+      // only once the library has checked the password, and counting before
+      // it would count wrong passwords too, answering RateLimited only for
+      // addresses with an unverified account.
       await ctx.runMutation(internal.rateLimit.guard, {
         identifier: `otp-signup:${email.trim().toLowerCase()}`,
         maxAttempts: 5,
