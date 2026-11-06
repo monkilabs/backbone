@@ -85,7 +85,8 @@ async function requestReset(email: string): Promise<string> {
 const ATTACKER = 'attacker@example.com';
 const VICTIM = 'victim@example.com';
 
-describe('the generated Convex auth on the real @convex-dev/auth', () => {
+// Password hashing (scrypt) is real here, and slow on a loaded CI runner.
+describe('the generated Convex auth on the real @convex-dev/auth', { timeout: 30_000 }, () => {
   it("refuses the attacker's own reset code for the victim's address, and leaves the victim's password alone", async () => {
     await verifiedAccount(ATTACKER, 'attacker-pass-1');
     await verifiedAccount(VICTIM, 'victim-pass-1');
@@ -161,6 +162,41 @@ describe('the generated Convex auth on the real @convex-dev/auth', () => {
 
     expect(wrongCode).toEqual(INVALID_CODE);
     expect(unknownAddress).toEqual(wrongCode);
+  });
+
+  it('answers a reset that carries a code like any reset, redeeming nothing and signing no one in', async () => {
+    await verifiedAccount(VICTIM, 'victim-pass-1');
+    const code = await requestReset(VICTIM);
+    const mailed = backend.mailbox.length;
+    const sessions = backend.rows('authSessions').length;
+
+    expect(await password('reset', { email: VICTIM, code })).toEqual(NOT_SIGNED_IN);
+
+    expect(backend.rows('authSessions')).toHaveLength(sessions);
+    expect(backend.mailbox).toHaveLength(mailed);
+    // The code is still the owner's to use.
+    expect(await password('reset-verification', { email: VICTIM, code, newPassword: 'victim-pass-2' })).toEqual(SIGNED_IN);
+  });
+
+  it("refuses an unverified account's sign-in that carries another account's verification code", async () => {
+    expect(await password('signUp', { email: VICTIM, password: 'victim-pass-1' })).toEqual(NOT_SIGNED_IN);
+    expect(await password('signUp', { email: ATTACKER, password: 'attacker-pass-1' })).toEqual(NOT_SIGNED_IN);
+    const victimId = backend.rows('users').find((user) => user.email === VICTIM)?._id;
+
+    const attack = await password('signIn', { email: ATTACKER, password: 'attacker-pass-1', code: lastCode(VICTIM) });
+
+    expect(attack).not.toEqual(SIGNED_IN);
+    expect(isVerified(VICTIM)).toBe(false);
+    expect(backend.rows('authSessions').filter((session) => session.userId === victimId)).toEqual([]);
+  });
+
+  it('refuses a sign-up that carries a code, creating no account', async () => {
+    await verifiedAccount(VICTIM, 'victim-pass-1');
+    const code = await requestReset(VICTIM);
+
+    expect(await password('signUp', { email: 'new@example.com', password: 'new-pass-1', code })).toEqual(INVALID_CODE);
+
+    expect(backend.rows('users').map((user) => user.email)).toEqual([VICTIM]);
   });
 });
 

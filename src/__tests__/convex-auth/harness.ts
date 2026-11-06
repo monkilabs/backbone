@@ -13,6 +13,11 @@
  * files can't break the harness. What it does rely on is convex/server's
  * `_handler` on registered functions (convex-test reads it too);
  * `handlerOf` fails loudly if that goes away.
+ *
+ * Calling `_handler` skips Convex's argument and schema validators, so a call
+ * real Convex would refuse for its shape (an array email, say) reaches the
+ * handlers here. That only makes the harness more permissive: every attack in
+ * library.test.ts is one a well-formed call can make.
  */
 import { generateKeyPairSync } from 'node:crypto';
 import { getFunctionName } from 'convex/server';

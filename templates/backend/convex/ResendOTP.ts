@@ -18,8 +18,9 @@ type ActionCtxLike = {
  * as defence in depth, and for whichever version a project moves to. Both
  * code providers use it, and convex/auth.ts refuses to start with one that
  * lacks an `authorize`. A project that adds a normalising `profile` to the
- * Password config must normalise `params.email` here the same way, or every
- * code is refused.
+ * Password config must have its clients send the address already normalised:
+ * convex/auth.ts refuses a code flow whose profile changes the address, so
+ * every code would be refused otherwise.
  */
 export async function codeMustBelongToEmail(
   params: Record<string, unknown>,

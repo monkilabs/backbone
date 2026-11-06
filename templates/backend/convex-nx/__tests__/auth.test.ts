@@ -95,6 +95,16 @@ describe('sign-in', () => {
 describe('sign-up', () => {
   const signUp = { email: 'ada@example.com', password: 'hunter2hunter2', flow: 'signUp' };
 
+  it('refuses a sign-up that carries a code, before it creates anything', async () => {
+    const authorize = authorizeWith(async () => ({ userId: 'user-1' }));
+
+    const caught = await authorize({ email: 'new@example.com', password: 'hunter2hunter2', code: '24681357', flow: 'signUp' }, actionCtx()).catch((e: unknown) => e);
+
+    expect(codeOf(caught)).toEqual({ code: 'InvalidCode' });
+    expect(providerAuthorize).not.toHaveBeenCalled();
+    expect(retrieveAccount).not.toHaveBeenCalled();
+  });
+
   it('refuses an address that has an account before the library compares any password', async () => {
     jest.mocked(retrieveAccount).mockResolvedValue({ account: {}, user: {} } as never);
     const authorize = authorizeWith(async () => ({ userId: 'existing-user' }));

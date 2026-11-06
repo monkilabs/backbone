@@ -161,7 +161,11 @@ export function passwordWithSafeErrors(config: PasswordConfig): ReturnType<typeo
     const flow = params?.flow;
     if (flow === 'reset') {
       const { id } = await accountOf(config, params, ctx);
-      return resetWithoutTells(ctx, id, () => authorize(params, ctx, ...rest));
+      // A reset only sends a code. Given one, the library would redeem it and
+      // sign the account in, with no new password and none of the code
+      // flows' checks: it gets every reset's null, and the library never runs.
+      const reset = params.code === undefined ? () => authorize(params, ctx, ...rest) : async () => null;
+      return resetWithoutTells(ctx, id, reset);
     }
     if (typeof flow === 'string' && CODE_FLOWS.has(flow)) {
       // A code flow takes a code and the address it was sent to. Without a
@@ -186,6 +190,10 @@ export function passwordWithSafeErrors(config: PasswordConfig): ReturnType<typeo
     // the password matches, and doesn't count a wrong one toward the lockout:
     // a password-guessing endpoint with no limit. Refuse before it compares.
     if (flow === 'signUp') {
+      // A sign-up takes no code. Given one, the library creates the account,
+      // sends no code and fails to verify the one given, leaving the account
+      // waiting for an email that never comes.
+      if (params.code !== undefined) throw new ConvexError({ code: 'InvalidCode' });
       const { provider: providerId, id } = await accountOf(config, params, ctx);
       if (id !== undefined && (await accountExists(ctx, providerId, id))) {
         throw new ConvexError({ code: 'AccountExists' });
