@@ -1,5 +1,5 @@
 {
-  "$comment": "Maps template files to their tinybear sources. scripts/check-template-drift.mjs reports upstream commits touching mapped sources since lastSyncedCommit; after porting (or consciously skipping) the changes, re-run with --update. Notes record deliberate divergences so reviewers don't re-sync them away.",
+  "$comment": "Maps template files to their tinybear sources. scripts/check-template-drift.mjs reports upstream commits touching mapped sources since lastSyncedCommit; after porting (or consciously skipping) the changes, re-run with --update. Notes record deliberate divergences so reviewers don't re-sync them away. templateOnly lists files, in the folders src/__tests__/template-sync.test.ts requires to be fully accounted for, that have no tinybear source ({ template, notes }).",
   "upstream": {
     "repo": "MonkiLabs/tinybear",
     "lastSyncedCommit": "728956ea4e7c39701b31d8a0c30ca0abfe7375b8",
@@ -145,6 +145,95 @@
       "template": "templates/backend/convex/_generated",
       "source": "convex/_generated",
       "notes": "module list reduced to the template's convex modules"
+    },
+    {
+      "template": "templates/backend/convex/schema.ts",
+      "source": "convex/schema.ts",
+      "notes": "authTables plus the template's three tables only (emailLocales, userSettings, plans); upstream's product tables (stories, themes, gifts, referrals, rateLimitAttempts, stripeEvents, …) are out of scope, so port only commits that touch these three. plans.plan is free|pro (upstream free|premium|family|admin) with no source, cost-cap, quota-reset or country fields; userSettings names the code expiry passwordChangeCodeExpiresAt (upstream passwordChangeExpiresAt) and has no notification flags. MON-695 ports the emailLocales by_createdAt index."
+    },
+    {
+      "template": "templates/backend/convex/auth.ts",
+      "source": "convex/auth.ts",
+      "notes": "bare convexAuth with the Password provider (verify + reset): no profile normaliser, no afterUserCreatedOrUpdated callback (block-until-verified, invite codes, referrals, Telegram, analytics) and no recordSignIn. NOT ported, and older than the anchor so the drift check never lists it: upstream wraps Password so a wrong password and an unknown email throw the same opaque ConvexError, with no stack trace sent to the client (b4ff670, MON-201)."
+    },
+    {
+      "template": "templates/backend/convex/ResendOTP.ts",
+      "source": "convex/ResendOTP.ts",
+      "notes": "code-only email: no magic-link token, no waitlist bypass; imports the email package by relative path (see the eslint.config.mjs note). NOT ported, and older than the anchor so the drift check never lists it: the per-email send limit of 5 an hour (8b392e8, MON-304), which needs upstream's rateLimit module and table."
+    },
+    {
+      "template": "templates/backend/convex/ResendOTPPasswordReset.ts",
+      "source": "convex/ResendOTPPasswordReset.ts",
+      "notes": "as ResendOTP.ts: code-only email, relative email-package imports, no reset-link token and no passwordResetContext (the 'requested from City' line). NOT ported, and older than the anchor so the drift check never lists it: the per-email reset limit (8b392e8, MON-304)."
+    },
+    {
+      "template": "templates/backend/convex/email.ts",
+      "source": "convex/email.ts",
+      "notes": "sendTransactionalEmail knows only the `welcome` type; upstream's plan, reminder and gallery emails and its scheduled-email and unsubscribe plumbing are product features. Relative email-package imports; sender falls back to noreply@example.com, not DEFAULT_EMAIL_FROM."
+    },
+    {
+      "template": "templates/backend/convex/emailLocale.ts",
+      "source": "convex/emailLocale.ts",
+      "notes": "SUPPORTED_LOCALES is ['en'], a placeholder for the project's own list; otherwise identical to upstream at the anchor. MON-695 ports the 254-character email cap and sweepStaleLocales (run hourly from crons.ts)."
+    },
+    {
+      "template": "templates/backend/convex/http.ts",
+      "source": "convex/http.ts"
+    },
+    {
+      "template": "templates/backend/convex/convex.config.ts",
+      "source": "convex/convex.config.ts"
+    },
+    {
+      "template": "templates/backend/convex/passwordChange.ts",
+      "source": "convex/passwordChange.ts",
+      "notes": "stale, not deliberate: sets the new password by hashing it here with Scrypt and patching authAccounts (userSettings.updatePasswordHash), where upstream calls @convex-dev/auth's modifyAccountCredentials and leaves the hash format to the library. No cancelPasswordChange; the email carries no settings or support link; relative email-package imports."
+    },
+    {
+      "template": "templates/backend/convex/userSettings.ts",
+      "source": "convex/userSettings.ts",
+      "notes": "settings row with locale, welcome flag and password-change code only: no setLocale, name or notification mutations, no scheduled-email hooks. updatePasswordHash exists only for passwordChange.ts's hand-rolled hash (see that note)."
+    },
+    {
+      "template": "templates/backend/convex/plans.ts",
+      "source": "convex/plans.ts",
+      "notes": "one paid tier: plan is free|pro, so isEffectivePro/isEffectivePaid stand in for upstream's tier helpers; no isUserOnFreeTier, no updateSubscriptionTier (in-place tier change), no daily-quota reset, no analytics. MON-695 ports the cancelPlan guard that refuses while stripeSubscriptionId is set (Stripe would keep charging; the billing portal cancels)."
+    },
+    {
+      "template": "templates/backend/convex/stripe.ts",
+      "source": "convex/stripe.ts",
+      "notes": "checkout by price-ID env vars (STRIPE_PRO_MONTHLY_PRICE_ID / STRIPE_PRO_YEARLY_PRICE_ID), not upstream's lookup_key catalogue; one tier, so subscription.updated only tracks cancel and reactivate; no billing-details action, gifts, store billing, Telegram or emails (TODOs mark where). NOT ported, and older than the anchor so the drift check never lists it: webhook idempotency on event.id through a stripeEvents table (bbc6bd9, MON-243 H1), so the template processes a redelivered event again."
+    },
+    {
+      "template": "templates/backend/convex/project.json",
+      "source": "convex/project.json",
+      "notes": "upstream's dev, deploy and test-coverage targets dropped; the `//` comment says why Nx carries the project at all (Convex deploys with `npx convex deploy`)."
+    },
+    {
+      "template": "templates/packages/features/src/auth/useAuth.ts",
+      "source": "packages/features/src/auth/useAuth.ts",
+      "notes": "{{scope}} imports; no recordSignIn analytics, invite code or reset-context fetch; upstream's resetPasswordVerify is confirmPasswordReset here. MON-695 ports the reset that no longer reveals unknown emails and the generic error messages (no raw server text reaches the screens). NOT ported, and older than the anchor so the drift check never lists it: signUp signing out again when the sign-up matched an existing account, so the form cannot act as a sign-in (25159cb, MON-185)."
+    },
+    {
+      "template": "templates/packages/features/src/auth/SignInScreen.tsx",
+      "source": "packages/features/src/auth/SignInScreen.tsx",
+      "notes": "golden-path screen, simplified: sign-in with an inline email-verification step and router.push on success; no AppTrustSidePanel, no magic-link token from useSearchParams. {{scope}} platform/i18n imports."
+    },
+    {
+      "template": "templates/packages/features/src/auth/SignUpScreen.tsx",
+      "source": "packages/features/src/auth/SignUpScreen.tsx",
+      "notes": "as SignInScreen.tsx: names, email, password + confirmation and an inline verification step; no closed-beta invite code (isClosedBeta), AppTrustSidePanel or localized links."
+    },
+    {
+      "template": "templates/packages/features/src/auth/ForgotPasswordScreen.tsx",
+      "source": "packages/features/src/auth/ForgotPasswordScreen.tsx",
+      "notes": "the request step only: no code-and-new-password step and no reset-link token from useSearchParams (useAuth.confirmPasswordReset exists for a project that adds one)."
+    },
+    {
+      "template": "templates/packages/features/src/auth/__tests__/SignInScreen.test.tsx",
+      "source": "packages/features/src/auth/__tests__/SignInScreen.test.tsx",
+      "notes": "rewritten, not ported: renders through the real I18nProvider and PlatformProvider and mocks only useAuth, where upstream also mocks i18n, platform and @ui. Upstream changes here mostly follow SignInScreen behaviour: port the behaviour into this test, not the file."
     }
-  ]
+  ],
+  "templateOnly": []
 }
