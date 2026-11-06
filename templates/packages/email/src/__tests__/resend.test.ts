@@ -1,0 +1,127 @@
+/** @jest-environment node */
+import { sendEmail } from '../resend';
+
+const message = { to: 'ada@example.com', subject: 'Reset', html: '<p>24681357</p>', apiKey: 'test-key', from: 'noreply@example.com' };
+
+/** A fetch that settles only when the test says so, and ignores its signal. */
+function pendingFetch() {
+  let settle: { resolve: (r: Response) => void; reject: (e: unknown) => void } | undefined;
+  const fetchMock = jest.spyOn(globalThis, 'fetch').mockImplementation(
+    () =>
+      new Promise<Response>((resolve, reject) => {
+        settle = { resolve, reject };
+      }),
+  );
+  const signal = () => (fetchMock.mock.calls[0]?.[1] as RequestInit | undefined)?.signal;
+  return { fetchMock, signal, settle: () => settle! };
+}
+
+/** Starts a send and reports whether it has settled, without letting a rejection go unhandled. */
+function start(promise: Promise<void>) {
+  const state: { settled: boolean; error?: unknown } = { settled: false };
+  const done = promise.then(
+    () => {
+      state.settled = true;
+    },
+    (error: unknown) => {
+      state.settled = true;
+      state.error = error;
+    },
+  );
+  return { state, done };
+}
+
+afterEach(() => {
+  jest.useRealTimers();
+  jest.restoreAllMocks();
+});
+
+describe('sendEmail', () => {
+  it('posts the message to Resend', async () => {
+    const fetchMock = jest.spyOn(globalThis, 'fetch').mockResolvedValue(new Response('{}', { status: 200 }));
+
+    await sendEmail(message);
+
+    expect(fetchMock).toHaveBeenCalledWith(
+      'https://api.resend.com/emails',
+      expect.objectContaining({
+        method: 'POST',
+        headers: expect.objectContaining({ Authorization: 'Bearer test-key' }),
+        body: JSON.stringify({ from: 'noreply@example.com', to: ['ada@example.com'], subject: 'Reset', html: '<p>24681357</p>' }),
+      }),
+    );
+  });
+
+  it("fails with Resend's answer when it refuses the message", async () => {
+    jest.spyOn(globalThis, 'fetch').mockResolvedValue(new Response('invalid from', { status: 422 }));
+
+    await expect(sendEmail(message)).rejects.toThrow('Resend error: 422 invalid from');
+  });
+
+  it('gives up at the deadline even when fetch ignores the abort', async () => {
+    jest.useFakeTimers();
+    const { signal } = pendingFetch();
+
+    const { state, done } = start(sendEmail({ ...message, timeoutMs: 1500 }));
+    await jest.advanceTimersByTimeAsync(1499);
+    expect(state.settled).toBe(false);
+    await jest.advanceTimersByTimeAsync(1);
+    await done;
+
+    // The password reset answers after a fixed floor above this bound; a send
+    // that outlived it would show which addresses have an account.
+    expect(state.error).toEqual(new Error('Resend request timed out after 1500 ms'));
+    // The signal still goes along, so a fetch that honours it stops the request.
+    expect(signal()?.aborted).toBe(true);
+  });
+
+  it('times out a response whose body never arrives', async () => {
+    jest.useFakeTimers();
+    const stalled = new Response('', { status: 500 });
+    jest.spyOn(stalled, 'text').mockReturnValue(new Promise<string>(() => undefined));
+    jest.spyOn(globalThis, 'fetch').mockResolvedValue(stalled);
+
+    const { state, done } = start(sendEmail({ ...message, timeoutMs: 1500 }));
+    await jest.advanceTimersByTimeAsync(1500);
+    await done;
+
+    expect(state.error).toEqual(new Error('Resend request timed out after 1500 ms'));
+  });
+
+  it('reports a request that fails after the deadline, except the abort it caused', async () => {
+    jest.useFakeTimers();
+    const logged = jest.spyOn(console, 'error').mockImplementation(() => undefined);
+    const late = pendingFetch();
+    const first = start(sendEmail({ ...message, timeoutMs: 1500 }));
+    await jest.advanceTimersByTimeAsync(1500);
+    await first.done;
+
+    late.settle().reject(new DOMException('This operation was aborted', 'AbortError'));
+    await jest.advanceTimersByTimeAsync(0);
+    expect(logged).not.toHaveBeenCalled();
+
+    const failing = pendingFetch();
+    const second = start(sendEmail({ ...message, timeoutMs: 1500 }));
+    await jest.advanceTimersByTimeAsync(1500);
+    await second.done;
+    const outage = new TypeError('fetch failed');
+    failing.settle().reject(outage);
+    await jest.advanceTimersByTimeAsync(0);
+
+    expect(logged).toHaveBeenCalledWith(expect.stringContaining('after its deadline'), outage);
+  });
+
+  it('sends without a deadline when none is given', async () => {
+    jest.useFakeTimers();
+    const { settle, signal } = pendingFetch();
+
+    const { state, done } = start(sendEmail(message));
+    await jest.advanceTimersByTimeAsync(60_000);
+    expect(state.settled).toBe(false);
+    settle().resolve(new Response('{}', { status: 200 }));
+    await done;
+
+    expect(state.error).toBeUndefined();
+    expect(signal()).toBeUndefined();
+  });
+});
