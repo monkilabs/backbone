@@ -45,6 +45,12 @@
           "packages/email/**/*.{ts,tsx}"
         ]
       }
+    },
+    "typecheck": {
+      "executor": "nx:run-commands",
+      "options": {
+        "command": "tsc -p packages/email/tsconfig.json --noEmit"
+      }
     }
   }
 }

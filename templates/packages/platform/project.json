@@ -38,6 +38,12 @@
           "packages/platform/**/*.{ts,tsx}"
         ]
       }
+    },
+    "typecheck": {
+      "executor": "nx:run-commands",
+      "options": {
+        "command": "tsc -p packages/platform/tsconfig.json --noEmit"
+      }
     }
   }
 }

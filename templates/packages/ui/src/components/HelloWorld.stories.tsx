@@ -1,4 +1,4 @@
-import type { Meta, StoryObj } from '@storybook/react';
+import type { Meta, StoryObj } from '@storybook/react-vite';
 import { HelloWorld } from './HelloWorld';
 
 const meta: Meta<typeof HelloWorld> = {

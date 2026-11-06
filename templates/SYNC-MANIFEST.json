@@ -9,11 +9,12 @@
     {
       "template": "templates/nx/eslint.config.mjs",
       "source": "eslint.config.mjs",
-      "notes": "genericized scope aliases; convex→email relative-import allow entry kept (tinybear migrated convex to @email aliases)"
+      "notes": "genericized scope aliases; convex→email relative-import allow entry kept (tinybear migrated convex to @email aliases). Ported: 59ee5a02 (typescript-eslint flat/recommended as errors, no-unused-vars honouring the `_` prefix and rest siblings, react-hooks rules-of-hooks and exhaustive-deps on .tsx/.jsx, storybook flat/recommended, no-explicit-any and no-require-imports off in test files; jest.env.ts left out of the test globs, the template has none); 5691e0bf and 6e72cde0 (the ban on zero-parameter `.catch` handlers, test and spec files excluded; its message asks for the error to be accepted rather than naming upstream's swallow() helper, which the template's util package does not have); 5d310aca only reworded a comment. NOT ported: a05e8797 and b17b0504 (module-boundary allow entries for jest.aliases.ts and jest.coverage.ts, files the template does not have); 84a513e0 (bans on the legacy Langfuse client's trace calls, observeOpenAI and @langfuse/*: upstream's privacy rule for its redacting tracer; the template's llm package wraps OpenAI with observeOpenAI by design, so the rule would need that tracer first); 3308c7fd (bans next-intl's useLocale/getLocale because upstream's locale ids differ from language tags; the template's are the same). With storybook/no-renderer-packages on, the template's ui stories import Meta/StoryObj from @storybook/react-vite."
     },
     {
       "template": "templates/nx/jest.preset.cjs",
-      "source": "jest.preset.cjs"
+      "source": "jest.preset.cjs",
+      "notes": "NOT ported: ff314e5f (setupFiles: a root jest.env.ts that clears the app's env vars before any test module loads). Upstream calls it preventive, not a bug fix, and no template test or module reads an env var at import time; a template copy would need its own list of every generator's env vars, kept in step with them."
     },
     {
       "template": "templates/nx/tsconfig.base.json",
@@ -22,16 +23,23 @@
     },
     {
       "template": "templates/nx/nx.json",
-      "source": "nx.json"
+      "source": "nx.json",
+      "notes": "ported: the typecheck targetDefault (d462b3af) and namedInputs (d48d70c6): sharedGlobals, default, production, jestRuntime, with inputs on build, test, lint and typecheck, so a jest.preset.cjs or eslint.config.mjs change is no longer answered from cache. Not ported, because the template has none of these files: types/** in sharedGlobals; jest.env.ts, jest.aliases.ts, jest.coverage.ts (b17b0504) and a root tsconfig.json in jestRuntime and the typecheck inputs. typeSource/typeSurface not ported: upstream they equal default/production except for the i18n package's translation catalogs, which the template's i18n package does not carry, so lint and typecheck name default/^production directly. The coverage/test-coverage split (d48d70c6, a cached Jest half and an uncached ratchet) not ported: it saves CI time but fixes nothing, and it changes the targets the generated CI and pre-push call."
     },
     {
       "template": "templates/nx/.githooks/pre-push",
-      "source": ".githooks/pre-push"
+      "source": ".githooks/pre-push",
+      "notes": "ported: `unset NX_WORKSPACE_ROOT_PATH` before anything (d48d70c6), so a path leaked from a sibling checkout cannot make `nx affected` select nothing and pass; the typecheck step (d462b3af); `verify:workflow-shells`, which the generated CI also runs; test-coverage in place of a separate `test` step (it runs the same suites), and build last, in CI's order. NOT ported: verify:workflow-yaml, lint:orphans and the architecture-docs check, which upstream has scripts for and the template does not; --parallel=2 for test-coverage, kept at 1 (see the coverage-ratchet.ts note)."
     },
     {
       "template": "templates/nx/scripts/check-coverage.ts",
       "source": "scripts/check-coverage.ts",
-      "notes": "convention-based path resolution instead of the hardcoded COVERAGE_PATHS map"
+      "notes": "thin CLI over coverage-ratchet.ts, as upstream since 8537c97b. Since the anchor: ba3a839f (atomic baseline write) and 8537c97b (delete-tests guard, logic split out) ported into coverage-ratchet.ts; a05e8797 (a `scripts` entry in COVERAGE_PATHS) not ported: the template resolves summaries by convention and has no scripts project."
+    },
+    {
+      "template": "templates/nx/scripts/coverage-ratchet.ts",
+      "source": "scripts/coverage-ratchet.ts",
+      "notes": "ported from 8537c97b: the delete-tests guard (with --project, a project whose baseline records coverage fails when its run writes no summary, or one with no numeric metrics, which is what passWithNoTests writes once every test is gone), the atomic baseline write, convention-based summary paths. Comments name no upstream repo or issue. NOT ported: b17b0504's optional coverage-policy.json (a coverage target with per-metric exemptions), a new feature rather than a ratchet fix; copy readPolicy from upstream to adopt it. Upstream's scripts/__tests__/coverage-ratchet.test.ts is not shipped, because generated repos have no Nx project for scripts/; backbone runs the same cases against this file in src/__tests__/coverage-ratchet.test.ts. The template keeps test-coverage at --parallel=1 (package.json, .githooks/pre-push): the rename makes a concurrent read safe, but two concurrent writers still lose one project's update."
     },
     {
       "template": "templates/nx/scripts/sync-env-local.sh",
@@ -45,32 +53,37 @@
     {
       "template": "templates/nx/.env.d/README.md",
       "source": ".env.d/README.md",
-      "notes": "genericized file table"
+      "notes": "genericized file table. NOT ported, all product-specific: 2664a345 (drops a Coolify row the template never had; names upstream's Infisical/infra setup for rotation, where the template says the deploy platform), 30d8863a (upstream's runtime key list), 63b11d89 (upstream's Linear MCP row)."
     },
     {
       "template": "templates/packages/platform/src/types.ts",
-      "source": "packages/platform/src/types.ts"
+      "source": "packages/platform/src/types.ts",
+      "notes": "NOT ported, product capabilities the template's shared screens do not use: the parental gate (6e1755ba), media session (c38afeea), reminder notifications (2ea4f812), billing, gallery publishing and public URLs (d2a22daa), apiFetch and file downloads for the native app (46b5556f), openExternal (49082278), shallow push and searchParams.toString (8899de5d), and the shallow replace that replaced replaceUrl (9a4e6173, a fix for upstream's hash-routed app; the template's mobile app uses IonReactRouter and nothing calls useReplaceUrl)."
     },
     {
       "template": "templates/packages/platform/src/react.tsx",
-      "source": "packages/platform/src/react.tsx"
+      "source": "packages/platform/src/react.tsx",
+      "notes": "NOT ported: the default adapters and hooks for the capabilities listed in the types.ts note (6e1755ba, c38afeea, 2ea4f812, d2a22daa, 46b5556f, 49082278, 8899de5d, 9a4e6173)."
     },
     {
       "template": "templates/packages/platform/src/index.ts",
-      "source": "packages/platform/src/index.ts"
+      "source": "packages/platform/src/index.ts",
+      "notes": "NOT ported: the exports for the capabilities listed in the types.ts note (6e1755ba, c38afeea, 2ea4f812, d2a22daa, 46b5556f, 49082278, 9a4e6173)."
     },
     {
       "template": "templates/packages/i18n/src/types.ts",
-      "source": "packages/i18n/src/types.ts"
+      "source": "packages/i18n/src/types.ts",
+      "notes": "NOT ported: bdafb3b1 (an optional `t.rich` on TFunction and RichTagRenderer, for upstream's tagged messages; no template message uses tags)."
     },
     {
       "template": "templates/packages/i18n/src/react.tsx",
       "source": "packages/i18n/src/react.tsx",
-      "notes": "adds createCatalogAdapter (mobile catalog resolver lives in the package here)"
+      "notes": "adds createCatalogAdapter (mobile catalog resolver lives in the package here). NOT ported: 9a298d7e and e86f9eca (useUiLabelMessages, built from upstream's own message keys for its UiLabels)."
     },
     {
       "template": "templates/packages/i18n/src/index.ts",
-      "source": "packages/i18n/src/index.ts"
+      "source": "packages/i18n/src/index.ts",
+      "notes": "NOT ported, product i18n: the message catalogs moved into the package (c00f9819), device-locale resolution for the app (deed6905), toHtmlLang, fromLanguageTag and toLanguageTag for upstream's locale ids that differ from language tags (3a407db3, 3308c7fd), useUiLabelMessages (9a298d7e) and RichTagRenderer (bdafb3b1)."
     },
     {
       "template": "templates/packages/api/src/index.ts",
@@ -84,7 +97,22 @@
     {
       "template": "templates/apps/web-e2e/playwright.config.ts",
       "source": "apps/web-e2e/playwright.config.ts",
-      "notes": "analytics env plumbing stripped; navigationTimeout raised for dev-server first-compile"
+      "notes": "analytics env plumbing stripped; navigationTimeout raised for dev-server first-compile. Ported: a7cf89de (the HTML report and test results under dist/.playwright/apps/web-e2e, the e2e target's output and the folder CI uploads on failure; before, they landed at the workspace root and the upload was empty). NOT ported: 01665468 (a telemetry salt for upstream's gallery journey), 61124c74 (E2E_BROWSER=webkit through a plain-HTTP shim for upstream's nightly WebKit run; the template runs Chromium only) and 61921aa7 (reducedMotion for upstream's smooth-scrolling CSS under WebKit)."
+    },
+    {
+      "template": "templates/apps/web-e2e/tsconfig.json",
+      "source": "apps/web-e2e/tsconfig.json",
+      "notes": "added for the typecheck target (b69c1933 upstream). Includes src/ and playwright.config.ts only; upstream's i18n-screenshot config does not exist here."
+    },
+    {
+      "template": "templates/apps/mobile-e2e/tsconfig.json",
+      "source": "apps/mobile-e2e/tsconfig.json",
+      "notes": "added for the typecheck target (4107c012 upstream). Includes src/ and playwright.config.ts only; upstream's store-screenshot scripts do not exist here."
+    },
+    {
+      "template": "templates/packages/api/tsconfig.json",
+      "source": "packages/api/tsconfig.json",
+      "notes": "added for the typecheck target (d462b3af upstream). No declaration or outDir: the package has no build target."
     },
     {
       "template": "templates/ci/workflows/ci.yml",
@@ -233,7 +261,7 @@
     {
       "template": "templates/backend/convex/project.json",
       "source": "convex/project.json",
-      "notes": "test, test-coverage and lint only: upstream's dev, deploy, coverage and typecheck targets dropped. The `//` comment says why Nx carries the project at all (Convex deploys with `npx convex deploy`)."
+      "notes": "test, test-coverage, lint and typecheck: upstream's dev, deploy and coverage targets dropped (d48d70c6 split test-coverage into a cached `coverage` and the ratchet; not ported, see the nx.json note). typecheck (d462b3af) runs `tsc -p convex/tsconfig.spec.json --noEmit`, where upstream runs convex/tsconfig.json: upstream's convex/tsconfig.json has the same options and file set as the template's tsconfig.spec.json (jest and node types, every .ts but jest.config.ts). The template ships no convex/tsconfig.json because Convex's codegen writes its own there on the first `npx convex dev` (and keeps an existing one), and its CLI type-checks functions with that file before each push; shipping one would change that check, in Turborepo scaffolds too. tsconfig.spec.json is laid over convex/ in Nx scaffolds only, and Turborepo scaffolds drop this project.json. The `//` comment says why Nx carries the project at all (Convex deploys with `npx convex deploy`)."
     },
     {
       "template": "templates/backend/convex/crons.ts",
