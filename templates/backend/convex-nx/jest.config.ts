@@ -9,6 +9,9 @@ export default {
   testMatch: ['<rootDir>/__tests__/**/*.test.ts'],
   moduleFileExtensions: ['ts', 'js', 'json'],
   coverageDirectory: '../coverage/convex',
+  // Every function file counts, so an untested one lowers the number instead
+  // of vanishing from it.
+  collectCoverageFrom: ['**/*.ts', '!_generated/**', '!__tests__/**', '!jest.config.ts', '!convex.config.ts'],
   clearMocks: true,
   moduleNameMapper: {
     '/_generated/server$': '<rootDir>/__tests__/mocks/generated_server.ts',

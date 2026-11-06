@@ -2,6 +2,7 @@
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import '@testing-library/jest-dom';
+import { ConvexError } from 'convex/values';
 
 // The real useAuth runs; only Convex is mocked, at the boundary, so the test
 // covers what reaches the screen for an address with and without an account.
@@ -30,10 +31,10 @@ const messages = {
   },
 };
 
-// What Convex's client throws when the auth library finds no account.
-const NO_ACCOUNT = new Error(
-  '[CONVEX A(auth:signIn)] [Request ID: 5f3a] Server Error\nUncaught Error: InvalidAccountId\n    at retrieveAccount (../node_modules/@convex-dev/auth/dist/server/implementation/index.js:12:11)',
-);
+// What convex/auth.ts sends when the auth library finds no account.
+const NO_ACCOUNT = new ConvexError({ code: 'InvalidCredentials' });
+// Any other error a function throws, as a production deployment delivers it.
+const OUTAGE = new Error('[CONVEX A(auth:signIn)] [Request ID: 5f3a] Server Error\n  Called by client');
 
 function renderScreen() {
   const platform: PlatformAdapter = {
@@ -87,16 +88,16 @@ describe('ForgotPasswordScreen', () => {
     await requestReset('nobody@example.com');
 
     expect(await screen.findByText('Reset link sent! Please check your inbox.')).toBeInTheDocument();
-    expect(screen.queryByText(/InvalidAccountId|Server Error/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/InvalidCredentials/)).not.toBeInTheDocument();
   });
 
   it('shows a plain message, not the server text, when the request itself fails', async () => {
-    convexSignIn.mockRejectedValue(new Error('[CONVEX A(auth:signIn)] Server Error\nUncaught Error: Resend API returned 500'));
+    convexSignIn.mockRejectedValue(OUTAGE);
 
     await requestReset('ada@example.com');
 
     expect(await screen.findByText('Password reset failed. Please try again.')).toBeInTheDocument();
-    expect(screen.queryByText(/Resend|Server Error/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Server Error|Request ID/)).not.toBeInTheDocument();
     expect(screen.queryByText('Reset link sent! Please check your inbox.')).not.toBeInTheDocument();
   });
 });

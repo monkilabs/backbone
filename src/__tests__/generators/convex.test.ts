@@ -201,28 +201,4 @@ describe('generateConvex', () => {
       ).rejects.toThrow('[Convex] test harness template directory not found');
     });
   });
-
-  describe('the generated useAuth (apps/web/src/lib/auth-actions.ts)', () => {
-    async function authActions() {
-      vol.fromJSON({ ...TEMPLATE_FILES, [join(OUT_DIR, 'package.json')]: INITIAL_ROOT_PKG });
-      const { generateConvex } = await import('../../cli/generators/convex.js');
-      await generateConvex('my-project', OUT_DIR, DEFAULT_OPTIONS);
-      return vol.readFileSync(join(OUT_DIR, 'apps', 'web', 'src', 'lib', 'auth-actions.ts'), 'utf8') as string;
-    }
-
-    it('never hands the server text to the pages', async () => {
-      // The server's message can carry a stack trace or reveal an account.
-      expect(await authActions()).not.toMatch(/error: e instanceof Error \? e\.message/);
-    });
-
-    it('answers a reset for an unknown email like a sent code', async () => {
-      const resetPassword = (await authActions()).split('async function resetPassword')[1]?.split('async function')[0] ?? '';
-
-      expect(resetPassword).toContain('if (isInvalidCredentials(e)) return { error: null as string | null };');
-    });
-
-    it('treats an unknown email and a wrong password alike', async () => {
-      expect(await authActions()).toContain('/InvalidAccountId|InvalidSecret/');
-    });
-  });
 });

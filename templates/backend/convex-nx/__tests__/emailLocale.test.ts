@@ -72,13 +72,25 @@ describe('sweepStaleLocales', () => {
     expect(t.rows('emailLocales').map((row) => row.email).sort()).toEqual(['edge@example.com', 'new@example.com']);
   });
 
-  it('deletes at most 500 rows a run, leaving the rest for the next hour', async () => {
+  it('deletes 500 rows a run, and runs again straight away after a full batch', async () => {
     const t = backend();
     for (let i = 0; i < 501; i++) {
       t.insert('emailLocales', { email: `old${i}@example.com`, locale: 'en', createdAt: NOW - 2 * HOUR - i });
     }
 
     await expect(t.run(emailLocale.sweepStaleLocales, {})).resolves.toEqual({ deleted: 500 });
+
     expect(t.rows('emailLocales')).toHaveLength(1);
+    expect(t.scheduled).toEqual([expect.objectContaining({ name: 'emailLocale/sweepStaleLocales', delayMs: 0 })]);
+  });
+
+  it('waits for the next hourly run once a batch comes back short', async () => {
+    const t = backend();
+    for (let i = 0; i < 499; i++) {
+      t.insert('emailLocales', { email: `old${i}@example.com`, locale: 'en', createdAt: NOW - 2 * HOUR - i });
+    }
+
+    await expect(t.run(emailLocale.sweepStaleLocales, {})).resolves.toEqual({ deleted: 499 });
+    expect(t.scheduled).toEqual([]);
   });
 });

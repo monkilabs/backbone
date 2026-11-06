@@ -35,7 +35,7 @@ export const cancelPlan = mutation({
     if (plan.cancelledAt) throw new ConvexError('Plan is already cancelled');
     // Cancelling here would only mark our row; Stripe would keep charging.
     // Send Stripe subscribers to the billing portal (stripe.createPortalSession)
-    // instead, which ends the subscription at Stripe (tinybear MON-588).
+    // instead, which ends the subscription at Stripe.
     if (plan.stripeSubscriptionId) throw new ConvexError('Cancel this subscription in the billing portal');
 
     // Set cancellation date; pro features remain until periodEndsAt

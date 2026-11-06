@@ -23,6 +23,7 @@ export { ConvexProvider, useConvex, useQuery, useMutation } from 'convex/react';
 
 const CONVEX_AUTH_ACTIONS = `import { useAuthActions } from '@convex-dev/auth/react';
 import { useMutation } from 'convex/react';
+import { ConvexError } from 'convex/values';
 import { api } from '../../../../convex/_generated/api';
 
 // Convex Auth with Password provider + Resend OTP email verification.
@@ -43,10 +44,20 @@ const AUTH_MESSAGES = {
   signOutFailed: 'Sign out failed. Please try again.',
 } as const;
 
-/** Convex Auth's rejection for an unknown account or a wrong password. */
+/**
+ * An unknown email, a wrong password or a locked account. convex/auth.ts sends
+ * them all as one ConvexError, the only kind a production deployment doesn't
+ * redact; the message test covers a dev deployment without that translation.
+ */
 function isInvalidCredentials(e: unknown): boolean {
+  if (e instanceof ConvexError) {
+    const data: unknown = e.data;
+    if (typeof data === 'object' && data !== null && (data as { code?: unknown }).code === 'InvalidCredentials') {
+      return true;
+    }
+  }
   const message = e instanceof Error ? e.message : String(e);
-  return /InvalidAccountId|InvalidSecret/.test(message);
+  return /InvalidAccountId|InvalidSecret|TooManyFailedAttempts/.test(message);
 }
 
 /** Logs the real error for the developer and returns what the user sees. */

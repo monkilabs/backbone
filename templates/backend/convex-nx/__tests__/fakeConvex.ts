@@ -1,5 +1,5 @@
 /**
- * A shared in-memory Convex backend for tests, ported from tinybear (MON-600).
+ * A shared in-memory Convex backend for tests.
  *
  * The hand-rolled ctx mocks most suites use (`testUtils.ts`) accept any table,
  * any index name and any range, and the suites call `handler` directly, so the
@@ -38,10 +38,9 @@
  *
  * Why not `convex-test`: it is ESM-only, finds functions with Vite's
  * `import.meta.glob`, and needs the real `_generated/server`. This repo's Jest
- * runs CommonJS and maps `_generated/server` to a mock for all 71 suites, so
- * adopting it means a second Jest project in ESM mode (or Vitest). That is a
- * bigger move than the money, quota and auth tests needed; this file plugs
- * into the existing setup instead.
+ * runs CommonJS and maps `_generated/server` to a mock, so adopting it means a
+ * second Jest project in ESM mode (or Vitest); this file plugs into the
+ * existing setup instead.
  */
 import { asObjectValidator, compareValues } from 'convex/values';
 import { getAuthUserId } from '@convex-dev/auth/server';
