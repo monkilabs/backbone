@@ -63,7 +63,7 @@ export function createCatalogAdapter(
   const fill = (message: string, values?: Record<string, string | number | Date>): string =>
     values
       ? message.replace(/\{(\w+)\}/g, (placeholder, name: string) =>
-          name in values ? String(values[name]) : placeholder,
+          Object.hasOwn(values, name) ? String(values[name]) : placeholder,
         )
       : message;
   return {

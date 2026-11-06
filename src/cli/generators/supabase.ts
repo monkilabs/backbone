@@ -2,6 +2,7 @@ import { mkdir, readdir, readFile, stat, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { CliOptions, FrameworkChoice } from '../types.js';
+import { TEMPLATE_VERSIONS } from '../versions.js';
 
 const TEMPLATE_DIR = join(
   dirname(fileURLToPath(import.meta.url)),
@@ -13,6 +14,77 @@ const TEMPLATE_DIR = join(
 
 const SUPABASE_SHIM = `// Auto-generated — do not edit
 export { createClient } from '@supabase/supabase-js';
+`;
+
+/** Error handling both Supabase useAuth copies share: fixed messages, and answers that tell no accounts apart. */
+const SUPABASE_ERROR_HELPERS = `// What the pages show. Supabase's own text never reaches them: it can say
+// whether an account exists, and it is in English whatever the page's language.
+const AUTH_MESSAGES = {
+  invalidCredentials: 'Invalid email or password. After several failed attempts, wait a while before trying again.',
+  invalidCode: 'That code is wrong or has expired. Check it, or start again to get a new one.',
+  accountExists: 'An account with this email already exists. Sign in to finish, or reset your password.',
+  weakPassword: 'Choose a stronger password.',
+  samePassword: 'Choose a password different from your current one.',
+  codeUsed: 'Your code has been used: wait a minute, then start again to get a new one.',
+  signInFailed: 'Sign in failed. Please try again.',
+  signUpFailed: 'Sign up failed. Please try again.',
+  verifyFailed: 'Verification failed. Check the code and try again.',
+  resetFailed: 'Password reset failed. Please try again.',
+  resetConfirmFailed: 'Password reset failed. Check the code and try again.',
+  signOutFailed: 'Sign out failed. Please try again.',
+  rateLimited: 'Too many attempts. Please try again later.',
+} as const;
+
+type AuthError = { message: string; code?: string; name?: string; status?: number };
+
+/** Logs the real error for the developer and returns what the page shows. */
+function failure(label: string, e: unknown, message: string): string {
+  console.error(\`[auth] \${label} failed:\`, e);
+  return message;
+}
+
+/**
+ * The page's words for a refusal Supabase gave, by its error code (or, from a
+ * server that sends none, its message). Anything unexpected is logged and
+ * gets the flow's own message. Supabase refuses a banned account before it
+ * checks the password or the code, so that answers as a wrong one does:
+ * \`wrong\`, the invalid-credentials message unless the flow checks a code.
+ */
+function messageFor(label: string, error: AuthError, fallback: string, wrong: string = AUTH_MESSAGES.invalidCredentials): string {
+  switch (error.code) {
+    case 'invalid_credentials':
+      return AUTH_MESSAGES.invalidCredentials;
+    case 'otp_expired':
+      return AUTH_MESSAGES.invalidCode;
+    case 'user_banned':
+      return wrong;
+    case 'over_email_send_rate_limit':
+    case 'over_request_rate_limit':
+      return AUTH_MESSAGES.rateLimited;
+    case 'weak_password':
+      return AUTH_MESSAGES.weakPassword;
+    case 'same_password':
+      return AUTH_MESSAGES.samePassword;
+    case 'user_already_exists':
+      return AUTH_MESSAGES.accountExists;
+  }
+  if (/invalid login credentials/i.test(error.message)) return AUTH_MESSAGES.invalidCredentials;
+  if (/token has expired or is invalid/i.test(error.message)) return AUTH_MESSAGES.invalidCode;
+  return failure(label, error, fallback);
+}
+
+/**
+ * Whether Supabase answered at all. supabase-js reports a request that got no
+ * response with status 0; any HTTP status is Supabase's answer, a 5xx too
+ * (auth-js 2.110 and later report a 5xx as AuthRetryableFetchError, with its
+ * status). A request that sends email answers an unknown address with
+ * success, and refuses (a rate limit, a failed send, a gateway timeout while
+ * the email goes out) only for an address with an account: passed on, the
+ * refusal would tell the two apart.
+ */
+function reachedSupabase(error: AuthError): boolean {
+  return error.status !== 0;
+}
 `;
 
 function buildAuthActions(framework: FrameworkChoice): string {
@@ -39,12 +111,13 @@ function getClient() {
   return _client;
 }
 
+${SUPABASE_ERROR_HELPERS}
 export async function signIn(email: string, password: string) {
   try {
     const { error } = await getClient().auth.signInWithPassword({ email, password });
-    return { error: error?.message ?? null };
+    return { error: error ? messageFor('signIn', error, AUTH_MESSAGES.signInFailed) : null };
   } catch (e) {
-    return { error: e instanceof Error ? e.message : 'Sign in failed' };
+    return { error: failure('signIn', e, AUTH_MESSAGES.signInFailed) };
   }
 }
 
@@ -60,27 +133,32 @@ export async function signUp(
       password,
       options: { data: { first_name: firstName, last_name: lastName } },
     });
-    return { error: error?.message ?? null };
+    return { error: error ? messageFor('signUp', error, AUTH_MESSAGES.signUpFailed) : null };
   } catch (e) {
-    return { error: e instanceof Error ? e.message : 'Sign up failed' };
+    return { error: failure('signUp', e, AUTH_MESSAGES.signUpFailed) };
   }
 }
 
 export async function resetPassword(email: string) {
   try {
     const { error } = await getClient().auth.resetPasswordForEmail(email);
-    return { error: error?.message ?? null };
+    // As the Next.js copy: every answer from Supabase reads as a sent email.
+    if (error && reachedSupabase(error)) {
+      console.error('[auth] resetPassword refused:', error);
+      return { error: null as string | null };
+    }
+    return { error: error ? failure('resetPassword', error, AUTH_MESSAGES.resetFailed) : null };
   } catch (e) {
-    return { error: e instanceof Error ? e.message : 'Password reset failed' };
+    return { error: failure('resetPassword', e, AUTH_MESSAGES.resetFailed) };
   }
 }
 
 export async function signOut() {
   try {
     const { error } = await getClient().auth.signOut();
-    return { error: error?.message ?? null };
+    return { error: error ? failure('signOut', error, AUTH_MESSAGES.signOutFailed) : null };
   } catch (e) {
-    return { error: e instanceof Error ? e.message : 'Sign out failed' };
+    return { error: failure('signOut', e, AUTH_MESSAGES.signOutFailed) };
   }
 }
 `;
@@ -104,69 +182,7 @@ function isEmailNotConfirmed(error: { message: string; code?: string }): boolean
   return error.code === 'email_not_confirmed' || /email not confirmed/i.test(error.message);
 }
 
-// What the pages show. Supabase's own text never reaches them: it can say
-// whether an account exists, and it is in English whatever the page's language.
-const AUTH_MESSAGES = {
-  invalidCredentials: 'Invalid email or password. After several failed attempts, wait a while before trying again.',
-  invalidCode: 'That code is wrong or has expired. Check it, or start again to get a new one.',
-  accountExists: 'An account with this email already exists. Sign in to finish, or reset your password.',
-  weakPassword: 'Choose a stronger password.',
-  samePassword: 'Choose a password different from your current one.',
-  codeUsed: 'Your code has been used: start again to get a new one.',
-  signInFailed: 'Sign in failed. Please try again.',
-  signUpFailed: 'Sign up failed. Please try again.',
-  verifyFailed: 'Verification failed. Check the code and try again.',
-  resetFailed: 'Password reset failed. Please try again.',
-  resetConfirmFailed: 'Password reset failed. Check the code and try again.',
-  signOutFailed: 'Sign out failed. Please try again.',
-  rateLimited: 'Too many attempts. Please try again later.',
-} as const;
-
-type AuthError = { message: string; code?: string; name?: string };
-
-/** Logs the real error for the developer and returns what the page shows. */
-function failure(label: string, e: unknown, message: string): string {
-  console.error(\`[auth] \${label} failed:\`, e);
-  return message;
-}
-
-/**
- * The page's words for a refusal Supabase gave, by its error code (or, from a
- * server that sends none, its message). Anything unexpected is logged and
- * gets the flow's own message.
- */
-function messageFor(label: string, error: AuthError, fallback: string): string {
-  switch (error.code) {
-    case 'invalid_credentials':
-      return AUTH_MESSAGES.invalidCredentials;
-    case 'otp_expired':
-      return AUTH_MESSAGES.invalidCode;
-    case 'over_email_send_rate_limit':
-    case 'over_request_rate_limit':
-      return AUTH_MESSAGES.rateLimited;
-    case 'weak_password':
-      return AUTH_MESSAGES.weakPassword;
-    case 'same_password':
-      return AUTH_MESSAGES.samePassword;
-    case 'user_already_exists':
-      return AUTH_MESSAGES.accountExists;
-  }
-  if (/invalid login credentials/i.test(error.message)) return AUTH_MESSAGES.invalidCredentials;
-  if (/token has expired or is invalid/i.test(error.message)) return AUTH_MESSAGES.invalidCode;
-  return failure(label, error, fallback);
-}
-
-/**
- * An answer from Supabase's API, as opposed to a request that never reached
- * it. A request that sends email answers an unknown address with success,
- * and refuses (a rate limit, a failed send, an address the project's SMTP
- * won't mail) only for an address with an account: passed on, the refusal
- * would tell the two apart.
- */
-function isApiAnswer(error: AuthError): boolean {
-  return error.name !== 'AuthRetryableFetchError';
-}
-
+${SUPABASE_ERROR_HELPERS}
 // The same shape as the Convex backend's useAuth, which the shared auth pages
 // are written against: signIn and signUp say whether a session opened, and
 // the pages confirm the address with the code from the confirmation email
@@ -201,6 +217,13 @@ export function useAuth() {
       // With "Confirm email" off (a hosted project's setting, or
       // enable_confirmations = false in supabase/config.toml) sign-up opens a
       // session and sends no code, so the page must go straight in.
+      if (error?.code === 'over_email_send_rate_limit') {
+        // An address that signed up but isn't confirmed yet, asking again
+        // within max_frequency: a new address would have had its email. The
+        // code already sent still works, so the page asks for it.
+        console.error('[auth] signUp refused:', error);
+        return { error: null as string | null, signingIn: false };
+      }
       if (error) return { error: messageFor('signUp', error, AUTH_MESSAGES.signUpFailed), signingIn: false };
       return { error: null, signingIn: Boolean(data.session) };
     } catch (e) {
@@ -216,7 +239,7 @@ export function useAuth() {
   async function resendSignUpCode(email: string, _password: string) {
     try {
       const { error } = await getClient().auth.resend({ type: 'signup', email });
-      if (error && isApiAnswer(error)) {
+      if (error && reachedSupabase(error)) {
         // Any refusal here comes only for an address that would get an
         // email; the code already sent still works.
         console.error('[auth] resendSignUpCode refused:', error);
@@ -236,7 +259,7 @@ export function useAuth() {
       // address the project's SMTP won't mail): every API answer is success
       // here, and only a request that never reached Supabase is reported.
       // Within max_frequency the earlier email's code still works.
-      if (error && isApiAnswer(error)) {
+      if (error && reachedSupabase(error)) {
         console.error('[auth] resetPassword refused:', error);
         return { error: null as string | null };
       }
@@ -261,7 +284,7 @@ export function useAuth() {
       // {{ .Token }} in that template (Authentication > Email Templates) so it
       // also sends the code this page asks for.
       const { error } = await getClient().auth.verifyOtp({ email, token: code, type: 'email' });
-      return { error: error ? messageFor('verifyEmail', error, AUTH_MESSAGES.verifyFailed) : null };
+      return { error: error ? messageFor('verifyEmail', error, AUTH_MESSAGES.verifyFailed, AUTH_MESSAGES.invalidCode) : null };
     } catch (e) {
       return { error: failure('verifyEmail', e, AUTH_MESSAGES.verifyFailed) };
     }
@@ -274,13 +297,15 @@ export function useAuth() {
       // "Reset Password" email has a link only: put {{ .Token }} in it.
       const client = getClient();
       const { data, error } = await client.auth.verifyOtp({ email, token: code, type: 'recovery' });
-      if (error) return { error: messageFor('confirmPasswordReset', error, AUTH_MESSAGES.resetConfirmFailed), signingIn: false };
+      if (error) return { error: messageFor('confirmPasswordReset', error, AUTH_MESSAGES.resetConfirmFailed, AUTH_MESSAGES.invalidCode), signingIn: false };
       const { error: updateError } = await client.auth.updateUser({ password: newPassword });
       if (updateError) {
         // The code is spent and opened a session that could still set a
         // password: close it, so a refused password leaves no half-done reset
-        // signed in, and say a new code is needed.
-        await client.auth.signOut();
+        // signed in, and say a new code is needed. This session only: the
+        // user's other devices stay signed in.
+        const { error: signOutError } = await client.auth.signOut({ scope: 'local' });
+        if (signOutError) console.error('[auth] confirmPasswordReset could not end the reset session:', signOutError);
         const reason = messageFor('confirmPasswordReset', updateError, AUTH_MESSAGES.resetConfirmFailed);
         return { error: reason + ' ' + AUTH_MESSAGES.codeUsed, signingIn: false };
       }
@@ -480,7 +505,7 @@ export async function generateSupabase(
   };
   pkg.dependencies = {
     ...pkg.dependencies,
-    '@supabase/supabase-js': 'latest',
+    '@supabase/supabase-js': TEMPLATE_VERSIONS.supabaseJs,
   };
   await writeFile(pkgPath, JSON.stringify(pkg, null, 2) + '\n', 'utf8');
 }

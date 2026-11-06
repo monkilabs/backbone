@@ -47,6 +47,13 @@ describe('i18n', () => {
     expect(t('codeSentTo', { email: 'ada@example.com' })).toBe('We sent a code to ada@example.com. Code ada@example.com.');
   });
 
+  // `in` would also match what every object inherits, such as {constructor}.
+  it('catalog adapter leaves a placeholder that names an inherited property alone', () => {
+    const t = createCatalogAdapter({ auth: { odd: 'Shown as {constructor}.' } }).useTranslations('auth');
+
+    expect(t('odd', { email: 'ada@example.com' })).toBe('Shown as {constructor}.');
+  });
+
   it('catalog adapter leaves a placeholder it has no value for', () => {
     const t = createCatalogAdapter({ auth: { codeSentTo: 'We sent a code to {email}.' } }).useTranslations('auth');
 

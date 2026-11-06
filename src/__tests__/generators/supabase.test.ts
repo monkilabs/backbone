@@ -3,6 +3,7 @@ import { vol } from 'memfs';
 import { join, dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { CliOptions } from '../../cli/types.js';
+import { TEMPLATE_VERSIONS } from '../../cli/versions.js';
 
 vi.mock('node:fs', async () => {
   const { fs } = await import('memfs');
@@ -99,7 +100,8 @@ describe('generateSupabase', () => {
     const pkg = JSON.parse(
       vol.readFileSync(join(OUT_DIR, 'package.json'), 'utf8') as string,
     );
-    expect(pkg.dependencies?.['@supabase/supabase-js']).toBe('latest');
+    // Pinned: the generated useAuth depends on how supabase-js reports errors.
+    expect(pkg.dependencies?.['@supabase/supabase-js']).toBe(TEMPLATE_VERSIONS.supabaseJs);
   });
 
   it('does NOT write convex config files', async () => {

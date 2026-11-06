@@ -19,6 +19,13 @@ describe('the Content-Security-Policy', () => {
     expect(directive(contentSecurityPolicy(env), 'img-src')).toContain(`https://${host}`);
   });
 
+  it.each([
+    ['a trailing-dot name', 'https://convex.example.com./', 'https://convex.example.com.'],
+    ['an underscore in a label', 'https://my_host.example.com', 'https://my_host.example.com'],
+  ])('accepts a self-hosted backend at %s', (_case, url, origin) => {
+    expect(directive(contentSecurityPolicy({ NEXT_PUBLIC_CONVEX_URL: url }), 'connect-src')).toContain(origin);
+  });
+
   it('accepts a self-hosted backend on an IPv6 address and port', () => {
     expect(directive(contentSecurityPolicy({ NEXT_PUBLIC_CONVEX_URL: 'https://[::1]:3210' }), 'connect-src')).toBe(
       "connect-src 'self' https://[::1]:3210 wss://[::1]:3210",

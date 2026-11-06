@@ -20,6 +20,11 @@ export const TEMPLATE_VERSIONS = {
   // The code senders import oslo/crypto. @convex-dev/auth brought it along
   // until 0.0.96 moved to @oslojs, so the generated app now declares it.
   oslo: '^1.2.1',
+  // The generated useAuth tells "Supabase answered" from "no answer" by the
+  // status supabase-js reports, whose error classes changed within 2.x
+  // (2.110 reports a 5xx as AuthRetryableFetchError). backbone's devDependency
+  // matches, so its tests run the version generated apps install.
+  supabaseJs: '^2.119.0',
   astro: '^5.0.0',
   astrojsNode: '^9.0.0',
   astrojsCheck: '^0.9.0',

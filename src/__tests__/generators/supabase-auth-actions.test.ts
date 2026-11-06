@@ -1,9 +1,12 @@
 import { describe, it, expect, beforeAll, afterAll, beforeEach, afterEach, vi } from 'vitest';
+import { readFileSync } from 'node:fs';
 import { access, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import ts from 'typescript';
+import * as realSupabase from '@supabase/supabase-js';
 import { generateSupabase } from '../../cli/generators/supabase.js';
+import { TEMPLATE_VERSIONS } from '../../cli/versions.js';
 
 /*
  * The Next.js auth pages in templates/apps/web are written against the Convex
@@ -61,6 +64,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
 });
 
 /** A refusal as supabase-js reports one Supabase's API sent. */
@@ -68,7 +72,7 @@ const apiError = (message: string, code?: string, status = 400) => ({ name: 'Aut
 /** What supabase-js reports for a request that never reached Supabase. */
 const unreachable = () => ({ name: 'AuthRetryableFetchError', message: 'Failed to fetch', status: 0 });
 
-function load() {
+function load(supabase: unknown = undefined) {
   const auth = {
     signInWithPassword: vi.fn(),
     signUp: vi.fn(),
@@ -78,7 +82,7 @@ function load() {
     resend: vi.fn(),
     signOut: vi.fn(),
   };
-  const modules: Record<string, unknown> = { '@supabase/supabase-js': { createClient: () => ({ auth }) } };
+  const modules: Record<string, unknown> = { '@supabase/supabase-js': supabase ?? { createClient: () => ({ auth }) } };
   const requireModule = (id: string) => {
     if (!(id in modules)) throw new Error(`auth-actions.ts imports ${id}, which this test does not provide`);
     return modules[id];
@@ -315,10 +319,11 @@ describe('resetting a password', () => {
     auth.signOut.mockResolvedValue({ error: null });
 
     await expect(useAuth.confirmPasswordReset!('ada@example.com', '123456', 'short')).resolves.toEqual({
-      error: `${reason} Your code has been used: start again to get a new one.`,
+      error: `${reason} Your code has been used: wait a minute, then start again to get a new one.`,
       signingIn: false,
     });
-    expect(auth.signOut).toHaveBeenCalledTimes(1);
+    // This session only: the user's other devices stay signed in.
+    expect(auth.signOut).toHaveBeenCalledWith({ scope: 'local' });
   });
 });
 
@@ -365,5 +370,148 @@ describe('the local Supabase config', () => {
 
   it('mails the reset code the forgot-password page asks for', async () => {
     expect(await template('recovery')).toContain('{{ .Token }}');
+  });
+});
+
+/*
+ * The real supabase-js, against a stand-in for Supabase Auth at the fetch
+ * boundary. How the library reports an error decides whether the page tells
+ * accounts apart: since auth-js 2.110 a 5xx comes as AuthRetryableFetchError
+ * with its status, which a stand-in for the library's errors would not show.
+ */
+describe('on the real supabase-js', () => {
+  type Route = (init: RequestInit) => Response | Promise<Response>;
+
+  /** A JSON answer as Supabase Auth gives one, with the API version header that makes supabase-js read `code`. */
+  const answer = (status: number, body: unknown) =>
+    new Response(status === 204 ? null : JSON.stringify(body), {
+      status,
+      headers: { 'content-type': 'application/json', 'x-supabase-api-version': '2024-01-01' },
+    });
+  const refusal = (status: number, code: string, message: string) => answer(status, { code, message });
+  /** A gateway timing out while Supabase sends the email: no JSON body. */
+  const gatewayTimeout = () => new Response('upstream request timeout', { status: 504, statusText: 'Gateway Timeout' });
+  const noNetwork = (): Response => {
+    throw new TypeError('fetch failed');
+  };
+  const session = (email: string) =>
+    answer(200, {
+      access_token: 'access-token',
+      token_type: 'bearer',
+      expires_in: 3600,
+      expires_at: Math.floor(Date.now() / 1000) + 3600,
+      refresh_token: 'refresh-token',
+      user: { id: 'user-1', aud: 'authenticated', email, app_metadata: {}, user_metadata: {}, created_at: '2026-01-01T00:00:00Z' },
+    });
+
+  /** Routes `METHOD /path?query` (under /auth/v1) to an answer, and records every request. */
+  function supabaseAuth(routes: Record<string, Route>) {
+    const requests: string[] = [];
+    vi.stubGlobal('fetch', async (input: RequestInfo | URL, init: RequestInit = {}) => {
+      const url = new URL(typeof input === 'string' ? input : input instanceof URL ? input.href : input.url);
+      const request = `${init.method ?? 'GET'} ${url.pathname.replace(/^\/auth\/v1/, '')}${url.search}`;
+      requests.push(request);
+      const route = routes[request];
+      return route ? route(init) : answer(404, { code: 'not_found', message: `no route for ${request}` });
+    });
+    return { requests, ...load(realSupabase).useAuth };
+  }
+
+  it.each([
+    ['a failed send (500)', () => refusal(500, 'unexpected_failure', 'Error sending recovery email')],
+    ['a gateway timeout during the send (504)', gatewayTimeout],
+    ['the rate limit (429)', () => refusal(429, 'over_email_send_rate_limit', 'For security purposes, you can only request this after 42 seconds.')],
+    ["an address the project's SMTP won't mail (400)", () => refusal(400, 'email_address_not_authorized', 'Email address not authorized')],
+  ])('answers a reset that Supabase refuses for an account with %s like one for an unknown address', async (_case, refuse) => {
+    const known = supabaseAuth({ 'POST /recover': refuse });
+    const forKnown = await known.resetPassword!('ada@example.com');
+    const unknown = supabaseAuth({ 'POST /recover': () => answer(200, {}) });
+    const forUnknown = await unknown.resetPassword!('nobody@example.com');
+
+    expect(forKnown).toEqual({ error: null });
+    expect(forKnown).toEqual(forUnknown);
+  });
+
+  it('reports a reset that never reached Supabase', async () => {
+    const auth = supabaseAuth({ 'POST /recover': noNetwork });
+
+    await expect(auth.resetPassword!('ada@example.com')).resolves.toEqual({ error: MESSAGES.resetFailed });
+  });
+
+  it.each([
+    ['a failed send (500)', () => refusal(500, 'unexpected_failure', 'Error sending confirmation email')],
+    ['the rate limit (429)', () => refusal(429, 'over_email_send_rate_limit', 'For security purposes, you can only request this after 42 seconds.')],
+  ])("answers the sign-up step's new code the same for %s as for a sent one", async (_case, refuse) => {
+    const refused = supabaseAuth({ 'POST /resend': refuse });
+    const forRefused = await refused.resendSignUpCode!('ada@example.com', 'hunter2hunter2');
+    const sent = supabaseAuth({ 'POST /resend': () => answer(200, {}) });
+
+    expect(forRefused).toEqual({ error: null, signingIn: false });
+    expect(forRefused).toEqual(await sent.resendSignUpCode!('ada@example.com', 'hunter2hunter2'));
+    expect(refused.requests).toEqual(['POST /resend']);
+  });
+
+  it("reports a sign-up step's new code that never reached Supabase", async () => {
+    const auth = supabaseAuth({ 'POST /resend': noNetwork });
+
+    await expect(auth.resendSignUpCode!('ada@example.com', 'hunter2hunter2')).resolves.toEqual({ error: MESSAGES.signUpFailed, signingIn: false });
+  });
+
+  // Supabase refuses a banned account before it checks the password or the
+  // code (token.go, verify.go): it must answer as a wrong one does.
+  it.each([
+    ['a wrong password', () => refusal(400, 'invalid_credentials', 'Invalid login credentials')],
+    ['a banned account, whatever the password', () => refusal(400, 'user_banned', 'User is banned')],
+  ])('signs in to %s with the one invalid-credentials message', async (_case, refuse) => {
+    const auth = supabaseAuth({ 'POST /token?grant_type=password': refuse });
+
+    await expect(auth.signIn!('ada@example.com', 'hunter2hunter2')).resolves.toEqual({ error: MESSAGES.invalidCredentials, signingIn: false });
+  });
+
+  it.each([
+    ['a wrong or expired code', () => refusal(403, 'otp_expired', 'Token has expired or is invalid')],
+    ['a banned account, whatever the code', () => refusal(403, 'user_banned', 'User is banned')],
+  ])('answers %s at both code steps with the one invalid-code message', async (_case, refuse) => {
+    const auth = supabaseAuth({ 'POST /verify': refuse });
+
+    await expect(auth.verifyEmail!('ada@example.com', '123456')).resolves.toEqual({ error: MESSAGES.invalidCode });
+    await expect(auth.confirmPasswordReset!('ada@example.com', '123456', 'new-password-1')).resolves.toEqual({
+      error: MESSAGES.invalidCode,
+      signingIn: false,
+    });
+  });
+
+  it('ends only this reset session when Supabase refuses the new password, and says a new code is needed', async () => {
+    const auth = supabaseAuth({
+      'POST /verify': () => session('ada@example.com'),
+      'PUT /user': () => answer(422, { code: 'weak_password', message: 'Password should be at least 6 characters.', weak_password: { reasons: ['length'] } }),
+      'POST /logout?scope=local': () => answer(204, null),
+    });
+
+    await expect(auth.confirmPasswordReset!('ada@example.com', '123456', 'short')).resolves.toEqual({
+      error: 'Choose a stronger password. Your code has been used: wait a minute, then start again to get a new one.',
+      signingIn: false,
+    });
+    expect(auth.requests).toEqual(['POST /verify', 'PUT /user', 'POST /logout?scope=local']);
+  });
+
+  it('logs a reset session it could not end', async () => {
+    const auth = supabaseAuth({
+      'POST /verify': () => session('ada@example.com'),
+      'PUT /user': () => refusal(422, 'same_password', 'New password should be different from the old password.'),
+      'POST /logout?scope=local': () => refusal(500, 'unexpected_failure', 'Database error'),
+    });
+
+    await auth.confirmPasswordReset!('ada@example.com', '123456', 'same-password-1');
+
+    expect(console.error).toHaveBeenCalledWith(expect.stringContaining('could not end the reset session'), expect.anything());
+  });
+
+  it('is the version generated apps install', () => {
+    const backbone = JSON.parse(readFileSync(join(__dirname, '../../../package.json'), 'utf8')) as { devDependencies: Record<string, string> };
+    const installed = JSON.parse(readFileSync(join(__dirname, '../../../node_modules/@supabase/supabase-js/package.json'), 'utf8')) as { version: string };
+
+    expect(backbone.devDependencies['@supabase/supabase-js']).toBe(TEMPLATE_VERSIONS.supabaseJs);
+    expect(installed.version).toBe(TEMPLATE_VERSIONS.supabaseJs.slice(1));
   });
 });
