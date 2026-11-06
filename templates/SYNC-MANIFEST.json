@@ -13,7 +13,8 @@
     },
     {
       "template": "templates/nx/jest.preset.cjs",
-      "source": "jest.preset.cjs"
+      "source": "jest.preset.cjs",
+      "notes": "NOT ported: ff314e5f (setupFiles: a root jest.env.ts that clears the app's env vars before any test module loads). Upstream calls it preventive, not a bug fix, and no template test or module reads an env var at import time; a template copy would need its own list of every generator's env vars, kept in step with them."
     },
     {
       "template": "templates/nx/tsconfig.base.json",
@@ -52,32 +53,37 @@
     {
       "template": "templates/nx/.env.d/README.md",
       "source": ".env.d/README.md",
-      "notes": "genericized file table"
+      "notes": "genericized file table. NOT ported, all product-specific: 2664a345 (drops a Coolify row the template never had; names upstream's Infisical/infra setup for rotation, where the template says the deploy platform), 30d8863a (upstream's runtime key list), 63b11d89 (upstream's Linear MCP row)."
     },
     {
       "template": "templates/packages/platform/src/types.ts",
-      "source": "packages/platform/src/types.ts"
+      "source": "packages/platform/src/types.ts",
+      "notes": "NOT ported, product capabilities the template's shared screens do not use: the parental gate (6e1755ba), media session (c38afeea), reminder notifications (2ea4f812), billing, gallery publishing and public URLs (d2a22daa), apiFetch and file downloads for the native app (46b5556f), openExternal (49082278), shallow push and searchParams.toString (8899de5d), and the shallow replace that replaced replaceUrl (9a4e6173, a fix for upstream's hash-routed app; the template's mobile app uses IonReactRouter and nothing calls useReplaceUrl)."
     },
     {
       "template": "templates/packages/platform/src/react.tsx",
-      "source": "packages/platform/src/react.tsx"
+      "source": "packages/platform/src/react.tsx",
+      "notes": "NOT ported: the default adapters and hooks for the capabilities listed in the types.ts note (6e1755ba, c38afeea, 2ea4f812, d2a22daa, 46b5556f, 49082278, 8899de5d, 9a4e6173)."
     },
     {
       "template": "templates/packages/platform/src/index.ts",
-      "source": "packages/platform/src/index.ts"
+      "source": "packages/platform/src/index.ts",
+      "notes": "NOT ported: the exports for the capabilities listed in the types.ts note (6e1755ba, c38afeea, 2ea4f812, d2a22daa, 46b5556f, 49082278, 9a4e6173)."
     },
     {
       "template": "templates/packages/i18n/src/types.ts",
-      "source": "packages/i18n/src/types.ts"
+      "source": "packages/i18n/src/types.ts",
+      "notes": "NOT ported: bdafb3b1 (an optional `t.rich` on TFunction and RichTagRenderer, for upstream's tagged messages; no template message uses tags)."
     },
     {
       "template": "templates/packages/i18n/src/react.tsx",
       "source": "packages/i18n/src/react.tsx",
-      "notes": "adds createCatalogAdapter (mobile catalog resolver lives in the package here)"
+      "notes": "adds createCatalogAdapter (mobile catalog resolver lives in the package here). NOT ported: 9a298d7e and e86f9eca (useUiLabelMessages, built from upstream's own message keys for its UiLabels)."
     },
     {
       "template": "templates/packages/i18n/src/index.ts",
-      "source": "packages/i18n/src/index.ts"
+      "source": "packages/i18n/src/index.ts",
+      "notes": "NOT ported, product i18n: the message catalogs moved into the package (c00f9819), device-locale resolution for the app (deed6905), toHtmlLang, fromLanguageTag and toLanguageTag for upstream's locale ids that differ from language tags (3a407db3, 3308c7fd), useUiLabelMessages (9a298d7e) and RichTagRenderer (bdafb3b1)."
     },
     {
       "template": "templates/packages/api/src/index.ts",
@@ -229,7 +235,7 @@
     {
       "template": "templates/backend/convex/project.json",
       "source": "convex/project.json",
-      "notes": "test, test-coverage, lint and typecheck: upstream's dev, deploy and coverage targets dropped. typecheck runs `tsc -p convex/tsconfig.spec.json --noEmit`, where upstream runs convex/tsconfig.json: upstream's convex/tsconfig.json has the same options and file set as the template's tsconfig.spec.json (jest and node types, every .ts but jest.config.ts). The template ships no convex/tsconfig.json because Convex's codegen writes its own there on the first `npx convex dev` (and keeps an existing one), and its CLI type-checks functions with that file before each push; shipping one would change that check, in Turborepo scaffolds too. tsconfig.spec.json is laid over convex/ in Nx scaffolds only, and Turborepo scaffolds drop this project.json. The `//` comment says why Nx carries the project at all (Convex deploys with `npx convex deploy`)."
+      "notes": "test, test-coverage, lint and typecheck: upstream's dev, deploy and coverage targets dropped (d48d70c6 split test-coverage into a cached `coverage` and the ratchet; not ported, see the nx.json note). typecheck (d462b3af) runs `tsc -p convex/tsconfig.spec.json --noEmit`, where upstream runs convex/tsconfig.json: upstream's convex/tsconfig.json has the same options and file set as the template's tsconfig.spec.json (jest and node types, every .ts but jest.config.ts). The template ships no convex/tsconfig.json because Convex's codegen writes its own there on the first `npx convex dev` (and keeps an existing one), and its CLI type-checks functions with that file before each push; shipping one would change that check, in Turborepo scaffolds too. tsconfig.spec.json is laid over convex/ in Nx scaffolds only, and Turborepo scaffolds drop this project.json. The `//` comment says why Nx carries the project at all (Convex deploys with `npx convex deploy`)."
     },
     {
       "template": "templates/backend/convex/crons.ts",
