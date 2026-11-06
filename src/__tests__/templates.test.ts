@@ -2,6 +2,8 @@ import { describe, it, expect } from 'vitest';
 import { readdirSync, readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { buildSimpleWorkflow } from '../cli/generators/github-actions.js';
+import type { CliOptions } from '../cli/types.js';
 
 /**
  * Asserts invariants of the SHIPPED template files, read from the real
@@ -24,6 +26,50 @@ const ciWorkflows = () =>
   readdirSync(join(TEMPLATES, 'ci/workflows'))
     .filter((f) => f.endsWith('.yml'))
     .map((f) => `ci/workflows/${f}`);
+
+/**
+ * The single `deploy.yml` the generator writes for every stack off the rich
+ * path, for each deployment target and each backend that adds a step.
+ */
+function simpleWorkflows(): Array<[string, string]> {
+  const out: Array<[string, string]> = [];
+  for (const deployment of ['none', 'vercel', 'netlify', 'cloudflare', 'dokku'] as const) {
+    for (const backend of ['convex', 'prisma', 'supabase'] as const) {
+      const options = {
+        projectName: 'demo', monorepo: 'turborepo', framework: 'astro', backend, cms: 'none',
+        testing: 'none', deployment, mobile: 'none', packages: { uiLib: false, emailLib: false, llmLib: false },
+        payments: 'none', observability: 'none',
+      } as unknown as CliOptions;
+      out.push([`simple deploy.yml (${deployment}, ${backend})`, buildSimpleWorkflow('demo', options)]);
+    }
+  }
+  return out;
+}
+
+/**
+ * The body of every `run:` in a workflow or action: an inline value, or the
+ * indented block under `run: |`.
+ */
+function runBodies(content: string): string[] {
+  const lines = content.split('\n');
+  const bodies: string[] = [];
+  lines.forEach((line, i) => {
+    const m = line.match(/^(\s*)(-\s+)?run:\s*(.*)$/);
+    if (!m) return;
+    const indent = m[1].length + (m[2]?.length ?? 0);
+    if (m[3] !== '|' && m[3] !== '>') {
+      bodies.push(m[3]);
+      return;
+    }
+    const body: string[] = [];
+    for (const next of lines.slice(i + 1)) {
+      if (next.trim() !== '' && next.length - next.trimStart().length <= indent) break;
+      body.push(next);
+    }
+    bodies.push(body.join('\n'));
+  });
+  return bodies;
+}
 
 /**
  * A workflow's jobs as `id -> block`: a job id is a key at exactly two spaces
@@ -252,8 +298,11 @@ describe('templates/ci token permissions and the coverage ratchet', () => {
   // A job with no `permissions:` gets the repository's default token, which on
   // many repositories is read-write on everything.
   it('scopes the token of every job in every workflow', () => {
-    for (const wf of ciWorkflows()) {
-      const content = read(wf);
+    const workflows: Array<[string, string]> = [
+      ...ciWorkflows().map((wf): [string, string] => [wf, read(wf)]),
+      ...simpleWorkflows(),
+    ];
+    for (const [wf, content] of workflows) {
       const workflowLevel = permissionsAt(content, 0);
       const found = jobs(content);
       expect(found.size, `${wf} has no jobs the scan can see`).toBeGreaterThan(0);
@@ -262,6 +311,21 @@ describe('templates/ci token permissions and the coverage ratchet', () => {
           permissionsAt(block, 4) ?? workflowLevel,
           `${wf} job '${id}' runs with the default token permissions`,
         ).not.toBeNull();
+      }
+    }
+  });
+
+  // GitHub substitutes an expression into the script text before bash reads
+  // it, so a value with a quote, `;` or `$(` in it changes what runs. Values
+  // reach a script through `env:`.
+  it('never pastes an expression into a run: body', () => {
+    const files: Array<[string, string]> = [
+      ...ciYamlFiles().map((f): [string, string] => [f, read(f)]),
+      ...simpleWorkflows(),
+    ];
+    for (const [file, content] of files) {
+      for (const body of runBodies(content)) {
+        expect(body, `${file} pastes an expression into run:`).not.toContain('${{');
       }
     }
   });

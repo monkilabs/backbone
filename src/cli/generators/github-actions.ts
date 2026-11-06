@@ -63,7 +63,14 @@ export function stripMarkedBlock(content: string, marker: string): string {
 // conditions, where the secrets context is available (it's only job-level
 // `if:` that can't read secrets). Verified against the GitHub Actions
 // context-availability matrix — see the alignment plan §7.
-function buildSimpleWorkflow(projectName: string, options: CliOptions): string {
+//
+// Every secret reaches a `run:` through `env:`, never pasted into the script:
+// GitHub substitutes an expression into the text before bash reads it, so a
+// value containing a quote, `;` or `$(` changes what runs.
+//
+// Exported for the template tests, which hold this workflow to the same rules
+// as the ones under templates/ci.
+export function buildSimpleWorkflow(projectName: string, options: CliOptions): string {
   const lines = [
     'name: Deploy',
     '',
@@ -76,6 +83,10 @@ function buildSimpleWorkflow(projectName: string, options: CliOptions): string {
     '  deploy:',
     `    name: Deploy ${projectName}`,
     '    runs-on: ubuntu-latest',
+    // Checkout only. A job without `permissions:` gets the repository's
+    // default token, which on many repositories can write everything.
+    '    permissions:',
+    '      contents: read',
     '',
     '    steps:',
     '      - name: Checkout',
@@ -126,7 +137,9 @@ function buildSimpleWorkflow(projectName: string, options: CliOptions): string {
       '',
       '      - name: Deploy to Vercel',
       "        if: ${{ secrets.VERCEL_TOKEN != '' }}",
-      '        run: npx vercel --prod --token ${{ secrets.VERCEL_TOKEN }}',
+      '        env:',
+      '          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}',
+      '        run: npx vercel --prod --token "$VERCEL_TOKEN"',
       '',
     );
   } else if (options.deployment === 'netlify') {
@@ -134,7 +147,10 @@ function buildSimpleWorkflow(projectName: string, options: CliOptions): string {
       '',
       '      - name: Deploy to Netlify',
       "        if: ${{ secrets.NETLIFY_AUTH_TOKEN != '' }}",
-      '        run: npx netlify deploy --prod --auth ${{ secrets.NETLIFY_AUTH_TOKEN }} --site ${{ secrets.NETLIFY_SITE_ID }}',
+      '        env:',
+      '          NETLIFY_AUTH_TOKEN: ${{ secrets.NETLIFY_AUTH_TOKEN }}',
+      '          NETLIFY_SITE_ID: ${{ secrets.NETLIFY_SITE_ID }}',
+      '        run: npx netlify deploy --prod --auth "$NETLIFY_AUTH_TOKEN" --site "$NETLIFY_SITE_ID"',
       '',
     );
   } else if (options.deployment === 'dokku') {

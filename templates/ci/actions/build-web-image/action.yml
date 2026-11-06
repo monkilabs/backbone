@@ -136,10 +136,13 @@ runs:
       shell: bash
       env:
         DIGEST: ${{ steps.build.outputs.digest }}
+        # Through the environment: an input pasted into `run:` is text bash
+        # re-parses, so a value with a quote or `$(` would change what runs.
+        PLATFORM: ${{ inputs.platform }}
       run: |
         set -euo pipefail
         test -n "$DIGEST" || { echo "build produced no digest" >&2; exit 1; }
-        echo "${{ inputs.platform }} -> $DIGEST"
+        echo "$PLATFORM -> $DIGEST"
 
     # The published image must really carry the architecture the nodes run, so a
     # wrong-arch image cannot reach them and fail at `docker pull`. With a build

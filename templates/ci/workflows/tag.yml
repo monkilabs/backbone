@@ -187,11 +187,16 @@ jobs:
           echo "target_sha=$target_sha" >> "$GITHUB_OUTPUT"
 
       - name: Create GitHub draft release
+        # The step outputs arrive through the environment like every other
+        # value: an expression pasted into `run:` is text bash re-parses.
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ steps.release.outputs.tag }}
+          TARGET_SHA: ${{ steps.release.outputs.target_sha }}
+          NOTES_FILE: ${{ steps.release.outputs.notes_file }}
         run: |
-          gh release create "${{ steps.release.outputs.tag }}" \
-            --target "${{ steps.release.outputs.target_sha }}" \
-            --title "${{ steps.release.outputs.tag }}" \
-            --notes-file "${{ steps.release.outputs.notes_file }}" \
+          gh release create "$TAG" \
+            --target "$TARGET_SHA" \
+            --title "$TAG" \
+            --notes-file "$NOTES_FILE" \
             --draft
