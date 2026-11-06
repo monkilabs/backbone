@@ -4,8 +4,9 @@ import { AUTH_ERROR_CODES } from './authErrors';
 
 /**
  * Puts useAuth's error codes into the app's language (`auth.errors.*` in the
- * message catalogs). Anything that isn't a code passes through unchanged:
- * the screens also show messages they have already translated.
+ * message catalogs). useAuth returns only codes; anything else passes through
+ * unchanged rather than leaving the alert empty, so a message a project's own
+ * code sets still shows.
  */
 export function useAuthErrorMessage(): (error: string | null | undefined) => string {
   const t = useTranslations('auth.errors');

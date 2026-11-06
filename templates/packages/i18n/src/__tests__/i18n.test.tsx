@@ -40,4 +40,17 @@ describe('i18n', () => {
     const t = adapter.useTranslations('auth');
     expect(t('missing')).toBe('missing');
   });
+
+  it('catalog adapter fills in {placeholders}, as next-intl does on web', () => {
+    const t = createCatalogAdapter({ auth: { codeSentTo: 'We sent a code to {email}. Code {email}.' } }).useTranslations('auth');
+
+    expect(t('codeSentTo', { email: 'ada@example.com' })).toBe('We sent a code to ada@example.com. Code ada@example.com.');
+  });
+
+  it('catalog adapter leaves a placeholder it has no value for', () => {
+    const t = createCatalogAdapter({ auth: { codeSentTo: 'We sent a code to {email}.' } }).useTranslations('auth');
+
+    expect(t('codeSentTo')).toBe('We sent a code to {email}.');
+    expect(t('codeSentTo', { other: 'x' })).toBe('We sent a code to {email}.');
+  });
 });

@@ -14,3 +14,24 @@ port = 54323
 [auth]
 enabled = true
 site_url = "http://localhost:3000"
+
+[auth.email]
+# A new account confirms its address with the emailed code before it can sign
+# in, as on a hosted project with "Confirm email" on. The CLI's default is off:
+# sign-up then opens a session at once and sends no code.
+# https://supabase.com/docs/guides/local-development/cli/config
+enable_confirmations = true
+
+# The local stack mails these templates instead of the CLI's defaults, which
+# carry only a link: the web app's code steps ask for the code ({{ .Token }}).
+# Restart the stack after changing one (supabase stop && supabase start). A
+# hosted project takes its templates from the dashboard, under
+# Authentication > Email Templates; put {{ .Token }} in those too.
+# https://supabase.com/docs/guides/local-development/customizing-email-templates
+[auth.email.template.confirmation]
+subject = "Your confirmation code"
+content_path = "./supabase/templates/confirmation.html"
+
+[auth.email.template.recovery]
+subject = "Your password reset code"
+content_path = "./supabase/templates/recovery.html"

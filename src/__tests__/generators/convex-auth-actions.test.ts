@@ -185,6 +185,19 @@ describe('the standalone useAuth', () => {
     expect((await act(auth)).error).toBe('Too many attempts. Please try again later.');
   });
 
+  it.each([true, false])('says whether setting a new password signed the account in (%s)', async (signingIn) => {
+    const { auth, signIn } = load();
+    signIn.mockResolvedValue({ signingIn });
+
+    await expect(auth.confirmPasswordReset('ada@example.com', '123456', 'new-password-1')).resolves.toEqual({ error: null, signingIn });
+    expect(signIn).toHaveBeenCalledWith('password', {
+      email: 'ada@example.com',
+      code: '123456',
+      newPassword: 'new-password-1',
+      flow: 'reset-verification',
+    });
+  });
+
   it('stores the locale before each email flow and passes a sign-in through', async () => {
     const { auth, signIn, storeLocale } = load();
     signIn.mockResolvedValue({ signingIn: true });

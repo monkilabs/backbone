@@ -155,23 +155,46 @@ describe('the other flows', () => {
   });
 
   it.each([
-    ['signUp', () => auth().signUp('ada@example.com', 'hunter2hunter2', 'Ada', 'Lovelace'), 'signUpFailed'],
-    ['verifyEmail', () => auth().verifyEmail('ada@example.com', '123456'), 'verifyFailed'],
-    ['confirmPasswordReset', () => auth().confirmPasswordReset('ada@example.com', '123456', 'hunter2hunter2'), 'resetConfirmFailed'],
-  ])('%s shows a plain message instead of the server text', async (_flow, act, message) => {
+    ['signUp', () => auth().signUp('ada@example.com', 'hunter2hunter2', 'Ada', 'Lovelace'), { error: 'signUpFailed' }],
+    ['verifyEmail', () => auth().verifyEmail('ada@example.com', '123456'), { error: 'verifyFailed' }],
+    [
+      'confirmPasswordReset',
+      () => auth().confirmPasswordReset('ada@example.com', '123456', 'hunter2hunter2'),
+      { error: 'resetConfirmFailed', signingIn: false },
+    ],
+  ])('%s shows a plain message instead of the server text', async (_flow, act, expected) => {
     convexSignIn.mockRejectedValue(devError('Something internal at line 12'));
 
-    await expect(act()).resolves.toEqual({ error: message });
+    await expect(act()).resolves.toEqual(expected);
   });
 
   it.each([
-    ['verifyEmail', () => auth().verifyEmail('ada@example.com', '123456')],
-    ['confirmPasswordReset', () => auth().confirmPasswordReset('ada@example.com', '123456', 'hunter2hunter2')],
-  ])('%s says the code is wrong or expired, without logging it as a failure', async (_flow, act) => {
+    ['verifyEmail', () => auth().verifyEmail('ada@example.com', '123456'), { error: 'invalidCode' }],
+    [
+      'confirmPasswordReset',
+      () => auth().confirmPasswordReset('ada@example.com', '123456', 'hunter2hunter2'),
+      { error: 'invalidCode', signingIn: false },
+    ],
+  ])('%s says the code is wrong or expired, without logging it as a failure', async (_flow, act, expected) => {
     convexSignIn.mockRejectedValue(new ConvexError({ code: 'InvalidCode' }));
 
-    await expect(act()).resolves.toEqual({ error: 'invalidCode' });
+    await expect(act()).resolves.toEqual(expected);
     expect(console.error).not.toHaveBeenCalled();
+  });
+
+  it.each([true, false])('confirmPasswordReset says whether setting the password signed the account in (%s)', async (signingIn) => {
+    convexSignIn.mockResolvedValue({ signingIn });
+
+    await expect(auth().confirmPasswordReset('ada@example.com', '123456', 'hunter2hunter2')).resolves.toEqual({
+      error: null,
+      signingIn,
+    });
+    expect(convexSignIn).toHaveBeenCalledWith('password', {
+      email: 'ada@example.com',
+      code: '123456',
+      newPassword: 'hunter2hunter2',
+      flow: 'reset-verification',
+    });
   });
 
   it('signOut shows a plain message instead of the client error', async () => {
