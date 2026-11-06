@@ -19,6 +19,12 @@ describe('the Content-Security-Policy', () => {
     expect(directive(contentSecurityPolicy(env), 'img-src')).toContain(`https://${host}`);
   });
 
+  it('accepts a self-hosted backend on an IPv6 address and port', () => {
+    expect(directive(contentSecurityPolicy({ NEXT_PUBLIC_CONVEX_URL: 'https://[::1]:3210' }), 'connect-src')).toBe(
+      "connect-src 'self' https://[::1]:3210 wss://[::1]:3210",
+    );
+  });
+
   it('allows only the app itself when the build has no backend URL', () => {
     expect(directive(contentSecurityPolicy({}), 'connect-src')).toBe("connect-src 'self'");
   });
@@ -33,6 +39,9 @@ describe('the Content-Security-Policy', () => {
   it.each([
     ['not a URL', 'convex.example.com'],
     ['not http(s)', 'javascript:alert(1)'],
+    // URL keeps these in a host; in the header they would start another directive or source.
+    ['a host with a ;', 'https://a.convex.cloud;script-src'],
+    ['a host with a ,', 'https://a.convex.cloud,evil.example'],
   ])('fails the build for a backend URL that is %s', (_case, value) => {
     expect(() => contentSecurityPolicy({ NEXT_PUBLIC_CONVEX_URL: value })).toThrow('NEXT_PUBLIC_CONVEX_URL');
   });

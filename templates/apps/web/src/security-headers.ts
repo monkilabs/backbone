@@ -23,6 +23,12 @@ function originOf(name: string, value: string | undefined): string | undefined {
   if (url.protocol !== 'https:' && url.protocol !== 'http:') {
     throw new Error(`${name} must be an http(s) URL: ${value}`);
   }
+  // The origin goes into the header as it is, and URL keeps a `;` or `,` in a
+  // host (`https://a.com;script-src …`), which would end the directive and
+  // start another: only a DNS name or a bracketed IPv6 address passes.
+  if (!/^(?:[a-z0-9-]+(?:\.[a-z0-9-]+)*|\[[0-9a-f:.]+\])$/i.test(url.hostname)) {
+    throw new Error(`${name} has a host a Content-Security-Policy can't carry: ${value}`);
+  }
   return url.origin;
 }
 
