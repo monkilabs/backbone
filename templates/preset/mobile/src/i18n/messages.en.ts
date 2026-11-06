@@ -38,6 +38,17 @@ export const messages = {
     sending: 'Sending…',
     emailSent: 'Email sent!',
     resetLinkSent: 'Reset link sent! Please check your inbox.',
+    errors: {
+      invalidCredentials: 'Invalid email or password. After several failed attempts, wait a while before trying again.',
+      accountExists: 'An account with this email already exists. Sign in to finish, or reset your password.',
+      signInFailed: 'Sign in failed. Please try again.',
+      signUpFailed: 'Sign up failed. Please try again.',
+      verifyFailed: 'Verification failed. Check the code and try again.',
+      resetFailed: 'Password reset failed. Please try again.',
+      resetConfirmFailed: 'Password reset failed. Check the code and try again.',
+      signOutFailed: 'Sign out failed. Please try again.',
+      rateLimited: 'Too many attempts. Please try again later.',
+    },
     rememberPassword: 'Remember your password?',
   },
 } as const;

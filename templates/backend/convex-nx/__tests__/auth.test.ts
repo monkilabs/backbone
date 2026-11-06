@@ -1,5 +1,7 @@
 import { ConvexError } from 'convex/values';
-import { convexAuth } from '@convex-dev/auth/server';
+import { convexAuth, retrieveAccount } from '@convex-dev/auth/server';
+import * as rateLimit from '../rateLimit';
+import { fakeConvex } from './fakeConvex';
 
 // The real provider is ESM-only. This one has the shape @convex-dev/auth 0.0.80
 // gives it: a stub `authorize`, and the real one under `options`, which the
@@ -18,37 +20,55 @@ jest.mock('@convex-dev/auth/providers/Password', () => ({
 }));
 // The email senders only ride along in the provider config here.
 jest.mock('../ResendOTP', () => ({ ResendOTP: { id: 'resend-otp' } }));
-jest.mock('../ResendOTPPasswordReset', () => ({ ResendOTPPasswordReset: { id: 'resend-otp-password-reset' } }));
+jest.mock('../ResendOTPPasswordReset', () => ({
+  ResendOTPPasswordReset: { id: 'resend-otp-password-reset' },
+  RESET_SEND_TIMEOUT_MS: 1500,
+}));
 
 import { Password } from '@convex-dev/auth/providers/Password';
-import { passwordWithSafeErrors, toClientAuthError } from '../auth';
+import { passwordWithSafeErrors, RESET_MIN_DURATION_MS, toClientAuthError } from '../auth';
 
-type Wrapped = { options: { authorize: (...args: unknown[]) => Promise<unknown> } };
+type Authorize = (params: Record<string, unknown>, ctx: unknown) => Promise<unknown>;
+type Wrapped = { options: { authorize: Authorize } };
 
 // Captured at import, before clearMocks empties the calls.
 const appConfig = jest.mocked(convexAuth).mock.calls[0]?.[0] as unknown as { providers: Wrapped[] };
 
-const authorizeWith = (impl: (...args: unknown[]) => unknown) => {
+/** An action context on the fake backend, which is what the library hands authorize. */
+const actionCtx = () => fakeConvex({ functions: { rateLimit } }).actionContext();
+const authorizeWith = (impl: (...args: unknown[]) => unknown, config: object = {}): Authorize => {
   providerAuthorize.mockImplementation(impl);
-  return (passwordWithSafeErrors({}) as unknown as Wrapped).options.authorize;
+  return (passwordWithSafeErrors(config) as unknown as Wrapped).options.authorize;
 };
+const throwing = (message: string) => async () => {
+  throw new Error(message);
+};
+const codeOf = (e: unknown) => (e as ConvexError<{ code: string }>).data;
 
-describe('passwordWithSafeErrors', () => {
+beforeEach(() => {
+  jest.spyOn(console, 'error').mockImplementation(() => undefined);
+  // No account unless a test says otherwise.
+  jest.mocked(retrieveAccount).mockRejectedValue(new Error('InvalidAccountId'));
+});
+afterEach(() => {
+  jest.useRealTimers();
+  jest.restoreAllMocks();
+});
+
+describe('sign-in', () => {
   it.each([
     ['an unknown email', 'InvalidAccountId'],
     ['a wrong password', 'InvalidSecret'],
     ['an account locked after failed attempts', 'TooManyFailedAttempts'],
     ['missing credentials', 'Invalid credentials'],
   ])('sends %s to the client as the one InvalidCredentials error', async (_case, thrown) => {
-    const authorize = authorizeWith(async () => {
-      throw new Error(thrown);
-    });
+    const authorize = authorizeWith(throwing(thrown));
 
-    const caught = await authorize({ email: 'a@example.com', flow: 'reset' }, {}).catch((e: unknown) => e);
+    const caught = await authorize({ email: 'a@example.com', password: 'x', flow: 'signIn' }, actionCtx()).catch((e: unknown) => e);
 
     // A ConvexError survives a production deployment's redaction; a plain one doesn't.
     expect(caught).toBeInstanceOf(ConvexError);
-    expect((caught as ConvexError<{ code: string }>).data).toEqual({ code: 'InvalidCredentials' });
+    expect(codeOf(caught)).toEqual({ code: 'InvalidCredentials' });
     expect((caught as Error).message).not.toContain(thrown);
   });
 
@@ -58,18 +78,182 @@ describe('passwordWithSafeErrors', () => {
       throw outage;
     });
 
-    await expect(authorize({}, {})).rejects.toBe(outage);
+    await expect(authorize({ flow: 'signIn' }, actionCtx())).rejects.toBe(outage);
   });
 
   it('passes the arguments and the result through', async () => {
     const authorize = authorizeWith(async () => ({ userId: 'user-1' }));
     const params = { email: 'a@example.com', password: 'hunter2hunter2', flow: 'signIn' };
-    const ctx = { db: 'ctx' };
+    const ctx = actionCtx();
 
     await expect(authorize(params, ctx)).resolves.toEqual({ userId: 'user-1' });
     expect(providerAuthorize).toHaveBeenCalledWith(params, ctx);
   });
+});
 
+describe('sign-up', () => {
+  const signUp = { email: 'ada@example.com', password: 'hunter2hunter2', flow: 'signUp' };
+
+  it('refuses an address that has an account before the library compares any password', async () => {
+    jest.mocked(retrieveAccount).mockResolvedValue({ account: {}, user: {} } as never);
+    const authorize = authorizeWith(async () => ({ userId: 'existing-user' }));
+    const ctx = actionCtx();
+
+    const caught = await authorize(signUp, ctx).catch((e: unknown) => e);
+
+    // The library would sign the account in with a matching password, and not
+    // count a wrong one toward the lockout.
+    expect(codeOf(caught)).toEqual({ code: 'AccountExists' });
+    expect(providerAuthorize).not.toHaveBeenCalled();
+    expect(retrieveAccount).toHaveBeenCalledWith(ctx, { provider: 'password', account: { id: 'ada@example.com' } });
+  });
+
+  it('looks the account up the way a configured profile and provider id name it', async () => {
+    jest.mocked(retrieveAccount).mockResolvedValue({ account: {}, user: {} } as never);
+    // A project that normalises addresses, as many do.
+    const authorize = authorizeWith(async () => ({ userId: 'existing-user' }), {
+      id: 'email-password',
+      profile: (params: Record<string, unknown>) => ({ email: String(params.email).trim().toLowerCase() }),
+    });
+    const ctx = actionCtx();
+
+    const caught = await authorize({ ...signUp, email: ' Ada@Example.com ' }, ctx).catch((e: unknown) => e);
+
+    expect(codeOf(caught)).toEqual({ code: 'AccountExists' });
+    expect(retrieveAccount).toHaveBeenCalledWith(ctx, { provider: 'email-password', account: { id: 'ada@example.com' } });
+  });
+
+  it.each([
+    ['throws InvalidAccountId', () => jest.mocked(retrieveAccount).mockRejectedValue(new Error('InvalidAccountId'))],
+    ['answers null', () => jest.mocked(retrieveAccount).mockResolvedValue(null as never)],
+  ])('creates an account when the lookup %s', async (_case, lookup) => {
+    lookup();
+    const authorize = authorizeWith(async () => ({ userId: 'new-user' }));
+    const ctx = actionCtx();
+
+    await expect(authorize(signUp, ctx)).resolves.toEqual({ userId: 'new-user' });
+    expect(providerAuthorize).toHaveBeenCalledWith(signUp, ctx);
+  });
+
+  it('turns the library\'s "already exists" from a racing sign-up into AccountExists', async () => {
+    const authorize = authorizeWith(throwing('Account ada@example.com already exists'));
+
+    const caught = await authorize(signUp, actionCtx()).catch((e: unknown) => e);
+
+    expect(codeOf(caught)).toEqual({ code: 'AccountExists' });
+    expect((caught as Error).message).not.toContain('ada@example.com');
+  });
+
+  it('fails visibly when the account lookup itself fails', async () => {
+    const outage = new Error('Database unavailable');
+    jest.mocked(retrieveAccount).mockRejectedValue(outage);
+    const authorize = authorizeWith(async () => ({ userId: 'new-user' }));
+
+    await expect(authorize(signUp, actionCtx())).rejects.toBe(outage);
+    expect(providerAuthorize).not.toHaveBeenCalled();
+  });
+});
+
+describe('email verification', () => {
+  it.each([
+    ['an existing account', async () => null],
+    ['an unknown address', throwing('InvalidAccountId')],
+  ])('refuses a request without a code the same way for %s, without asking the library', async (_case, impl) => {
+    const authorize = authorizeWith(impl);
+
+    const caught = await authorize({ email: 'ada@example.com', flow: 'email-verification' }, actionCtx()).catch((e: unknown) => e);
+
+    // The library would email a new code, voiding the one already sent.
+    expect(codeOf(caught)).toEqual({ code: 'InvalidCredentials' });
+    expect(providerAuthorize).not.toHaveBeenCalled();
+  });
+
+  it('passes a request with a code to the library', async () => {
+    const authorize = authorizeWith(async () => ({ userId: 'user-1' }));
+    const params = { email: 'ada@example.com', code: '24681357', flow: 'email-verification' };
+
+    await expect(authorize(params, actionCtx())).resolves.toEqual({ userId: 'user-1' });
+  });
+});
+
+describe('password reset', () => {
+  const reset = { email: 'a@example.com', flow: 'reset' };
+
+  /** Runs a reset under fake timers; resolves to its answer and how long it took. */
+  async function timedReset(authorize: Authorize, ctx: unknown, params: Record<string, unknown> = reset) {
+    const started = Date.now();
+    let settled = false;
+    const done = authorize(params, ctx).then((answer) => {
+      settled = true;
+      return { answer, elapsed: Date.now() - started };
+    });
+    await jest.advanceTimersByTimeAsync(RESET_MIN_DURATION_MS - 1);
+    expect(settled).toBe(false);
+    await jest.advanceTimersByTimeAsync(1);
+    return done;
+  }
+
+  it('waits longer than the send may take', () => {
+    expect(RESET_MIN_DURATION_MS).toBeGreaterThan(1500);
+  });
+
+  it('asks the library to send the code, and answers what it returns, no sooner than the minimum', async () => {
+    jest.useFakeTimers();
+    const authorize = authorizeWith(async () => null);
+    const ctx = actionCtx();
+
+    const { answer, elapsed } = await timedReset(authorize, ctx);
+
+    expect(providerAuthorize).toHaveBeenCalledWith(reset, ctx);
+    expect(answer).toBeNull();
+    expect(elapsed).toBe(RESET_MIN_DURATION_MS);
+  });
+
+  it.each([
+    ['an unknown email', new Error('InvalidAccountId'), false],
+    ['a failed send', new Error('Resend API returned 500'), true],
+  ])('answers %s exactly the same way, at the same time', async (_case, error, logged) => {
+    jest.useFakeTimers();
+    const authorize = authorizeWith(async () => {
+      throw error;
+    });
+
+    const { answer, elapsed } = await timedReset(authorize, actionCtx());
+
+    expect(answer).toBeNull();
+    expect(elapsed).toBe(RESET_MIN_DURATION_MS);
+    expect(jest.mocked(console.error).mock.calls.length > 0).toBe(logged);
+  });
+
+  it("refuses a 4th reset a day for an address before the library can replace the user's emailed code", async () => {
+    jest.useFakeTimers();
+    const authorize = authorizeWith(async () => null);
+    const ctx = actionCtx();
+    for (let i = 0; i < 3; i++) await timedReset(authorize, ctx, { ...reset, email: i % 2 ? 'A@Example.com ' : 'a@example.com' });
+    providerAuthorize.mockClear();
+
+    const { answer, elapsed } = await timedReset(authorize, ctx);
+
+    expect(providerAuthorize).not.toHaveBeenCalled();
+    expect(answer).toBeNull();
+    expect(elapsed).toBe(RESET_MIN_DURATION_MS);
+    expect(console.error).not.toHaveBeenCalled();
+  });
+
+  it('counts unknown addresses too, so the limit behaves the same for every address', async () => {
+    jest.useFakeTimers();
+    const authorize = authorizeWith(throwing('InvalidAccountId'));
+    const ctx = actionCtx();
+    for (let i = 0; i < 3; i++) await timedReset(authorize, ctx);
+    providerAuthorize.mockClear();
+
+    await timedReset(authorize, ctx);
+
+    expect(providerAuthorize).not.toHaveBeenCalled();
+  });
+});
+
+describe('the wrapper', () => {
   it('refuses to build when the provider no longer has options.authorize to wrap', () => {
     jest.mocked(Password).mockImplementationOnce(() => ({ id: 'password' }) as never);
 
@@ -80,11 +264,9 @@ describe('passwordWithSafeErrors', () => {
     expect(appConfig.providers).toHaveLength(1);
     providerAuthorize.mockRejectedValue(new Error('InvalidAccountId'));
 
-    await expect(appConfig.providers[0]!.options.authorize({}, {})).rejects.toBeInstanceOf(ConvexError);
+    await expect(appConfig.providers[0]!.options.authorize({ flow: 'signIn' }, actionCtx())).rejects.toBeInstanceOf(ConvexError);
   });
-});
 
-describe('toClientAuthError', () => {
   it('leaves an error that names no credential problem alone', () => {
     const error = new Error('InvalidAccountIdentifierFormat');
 

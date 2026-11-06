@@ -21,9 +21,18 @@ export const ResendOTP = {
   ) {
     let locale = 'en';
     if (ctx) {
+      // At most 5 codes an hour per address, so no one can pump verification mail
+      // at someone's inbox or through the email provider's quota.
+      await ctx.runMutation(internal.rateLimit.guard, {
+        identifier: `otp-signup:${email.trim().toLowerCase()}`,
+        maxAttempts: 5,
+        windowMs: 60 * 60 * 1000,
+      });
+
       locale = (await ctx.runQuery(internal.emailLocale.getLocale, { email })) as string;
-      // Fire-and-forget cleanup — locale record is no longer needed after retrieval.
-      void ctx.runMutation(internal.emailLocale.deleteLocale, { email });
+      // The row holds the address and is no longer needed. Awaited: a promise
+      // still pending when the action returns may never run.
+      await ctx.runMutation(internal.emailLocale.deleteLocale, { email });
     }
     const { subject, html } = verificationCodeEmail(token, locale);
     await sendEmail({

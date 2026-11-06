@@ -8,6 +8,7 @@ import { AuthCard, Input, Button, FormAlert } from '@ui';
 import { Link } from '{{scope}}/platform';
 import { useTranslations } from '{{scope}}/i18n';
 import { useAuth } from './useAuth';
+import { useAuthErrorMessage } from './useAuthErrorMessage';
 
 const forgotPasswordSchema = z.object({
   email: z
@@ -22,6 +23,7 @@ type ForgotPasswordData = z.infer<typeof forgotPasswordSchema>;
 export function ForgotPasswordScreen() {
   const t = useTranslations('auth');
   const { resetPassword } = useAuth();
+  const authError = useAuthErrorMessage();
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [success, setSuccess] = useState(false);
@@ -51,7 +53,7 @@ export function ForgotPasswordScreen() {
   return (
     <AuthCard title={t('resetPassword')} description={t('forgotPasswordDescription')}>
       <form noValidate onSubmit={handleSubmit(onSubmit)}>
-        {error && <FormAlert type="error" message={error} />}
+        {error && <FormAlert type="error" message={authError(error)} />}
         {success && <FormAlert type="success" message={t('resetLinkSent')} />}
         <Input
           label={t('email')}

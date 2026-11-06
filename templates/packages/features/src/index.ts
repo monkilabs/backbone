@@ -8,6 +8,8 @@
  * `@ionic/*`, or `@capacitor/*` (enforced by module boundaries).
  */
 export { useAuth } from './auth/useAuth';
+export { AUTH_ERROR_CODES, type AuthErrorCode } from './auth/authErrors';
+export { useAuthErrorMessage } from './auth/useAuthErrorMessage';
 export { SignInScreen } from './auth/SignInScreen';
 export { SignUpScreen } from './auth/SignUpScreen';
 export { ForgotPasswordScreen } from './auth/ForgotPasswordScreen';

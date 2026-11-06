@@ -28,6 +28,7 @@ const messages = {
     rememberPassword: 'Remember your password?',
     signIn: 'Sign in',
     resetLinkSent: 'Reset link sent! Please check your inbox.',
+    errors: { resetFailed: 'Password reset failed. Please try again.' },
   },
 };
 

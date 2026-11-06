@@ -154,17 +154,17 @@
     {
       "template": "templates/backend/convex/auth.ts",
       "source": "convex/auth.ts",
-      "notes": "convexAuth with the Password provider (verify + reset): no profile normaliser, no afterUserCreatedOrUpdated callback (block-until-verified, invite codes, referrals, Telegram, analytics) and no recordSignIn. Ports upstream's safe-errors wrapper (b4ff670, MON-201) as passwordWithSafeErrors: InvalidAccountId, InvalidSecret and 'Invalid credentials' leave as ConvexError({ code: 'InvalidCredentials' }), and here TooManyFailedAttempts does too (upstream lets it through), because only an existing account can be locked. Not ported: the InvalidCode translation, the throwaway-email refusal and sign-up proof (MON-687), the admin-block check (MON-587). Unlike upstream, building the provider throws if options.authorize is missing."
+      "notes": "convexAuth with the Password provider (verify + reset): no profile normaliser, no afterUserCreatedOrUpdated callback (block-until-verified, invite codes, referrals, Telegram, analytics) and no recordSignIn. Ports upstream's safe-errors wrapper (b4ff670, MON-201) as passwordWithSafeErrors: InvalidAccountId, InvalidSecret and 'Invalid credentials' leave as ConvexError({ code: 'InvalidCredentials' }), and here TooManyFailedAttempts does too. Beyond upstream: a sign-up for an address with an account is refused (AccountExists) before the library compares passwords, which otherwise signs the account in on a match and never counts a miss toward the lockout (upstream only signs out again in the client, 25159cb), with the account id derived as the library does (config.id, config.profile); email-verification without a code is refused for every address; a reset counts the per-address limit before the library runs and answers null for every outcome after RESET_MIN_DURATION_MS, logging real failures. Not ported: the InvalidCode translation, the throwaway-email refusal and sign-up proof (MON-687), the admin-block check (MON-587)."
     },
     {
       "template": "templates/backend/convex/ResendOTP.ts",
       "source": "convex/ResendOTP.ts",
-      "notes": "code-only email: no magic-link token, no waitlist bypass; imports the email package by relative path (see the eslint.config.mjs note). NOT ported, and older than the anchor so the drift check never lists it: the per-email send limit of 5 an hour (8b392e8, MON-304), which needs upstream's rateLimit module and table."
+      "notes": "the code email only: no waitlist auto-verify, no magic link token, no locale-specific translations module; relative email-package imports. Ports MON-304's per-address send limit (5 an hour, otp-signup:) and the awaited deleteLocale (MON-592: a promise still pending when the action returns may never run)."
     },
     {
       "template": "templates/backend/convex/ResendOTPPasswordReset.ts",
       "source": "convex/ResendOTPPasswordReset.ts",
-      "notes": "as ResendOTP.ts: code-only email, relative email-package imports, no reset-link token and no passwordResetContext (the 'requested from City' line). NOT ported, and older than the anchor so the drift check never lists it: the per-email reset limit (8b392e8, MON-304)."
+      "notes": "the code email only: no request-context line (city, timezone), no magic link token; relative email-package imports. The awaited deleteLocale is ported (MON-592). Unlike upstream, the per-address limit (3 a day) is counted in convex/auth.ts before the library runs, not here: the library replaces the account's stored code before it calls the sender, so refusing here voided the code already emailed. The send is bounded by RESET_SEND_TIMEOUT_MS."
     },
     {
       "template": "templates/backend/convex/email.ts",
@@ -187,12 +187,12 @@
     {
       "template": "templates/backend/convex/passwordChange.ts",
       "source": "convex/passwordChange.ts",
-      "notes": "stale, not deliberate: sets the new password by hashing it here with Scrypt and patching authAccounts (userSettings.updatePasswordHash), where upstream calls @convex-dev/auth's modifyAccountCredentials and leaves the hash format to the library. No cancelPasswordChange; the email carries no settings or support link; relative email-package imports."
+      "notes": "Ports MON-659 and MON-646: the row keeps only the code's SHA-256, compared in constant time; 5 requests an hour and 10 guesses per code, counted through rateLimit.guard before the check; an 8-character minimum; the new password set through @convex-dev/auth's modifyAccountCredentials instead of a hand-rolled Scrypt hash; cancelPasswordChange. Beyond upstream: a change ends the account's other sessions (invalidateSessions, keeping the caller's), as the library's own reset does. sha256Hex and timingSafeStringEqual live in this file (upstream: packages/util/src/secrets.ts). Not ported: the account gate (no blocking in the template), the email's settings and support links, relative email-package imports kept."
     },
     {
       "template": "templates/backend/convex/userSettings.ts",
       "source": "convex/userSettings.ts",
-      "notes": "settings row with locale, welcome flag and password-change code only: no setLocale, name or notification mutations, no scheduled-email hooks. updatePasswordHash exists only for passwordChange.ts's hand-rolled hash (see that note)."
+      "notes": "settings row with locale, welcome flag and the password-change code's hash only: no setLocale, setTimeZone, name or notification mutations, no scheduled-email hooks. Ports MON-659: getSettings returns named fields under a `returns` validator, never the code; storePasswordChangeCode takes the code's SHA-256 (and throws when the settings row is missing, where upstream silently does nothing). updatePasswordHash is gone with passwordChange.ts's hand-rolled hash."
     },
     {
       "template": "templates/backend/convex/plans.ts",
@@ -212,7 +212,17 @@
     {
       "template": "templates/backend/convex/crons.ts",
       "source": "convex/crons.ts",
-      "notes": "only the hourly sweepStaleEmailLocales job; upstream's product crons (referrals, digests, Stripe reminders, cleanup of its own tables) are out of scope."
+      "notes": "the hourly sweepStaleEmailLocales and sweepExpiredRateLimits jobs only; upstream's product crons (referrals, digests, Stripe reminders, erasure follow-ups, cleanup of its own tables) are out of scope."
+    },
+    {
+      "template": "templates/backend/convex/rateLimit.ts",
+      "source": "convex/rateLimit.ts",
+      "notes": "guard and sweepExpiredAttempts as upstream; comments genericized."
+    },
+    {
+      "template": "templates/backend/convex/rateLimitUtils.ts",
+      "source": "convex/rateLimitUtils.ts",
+      "notes": "the fixed-window counter as upstream; personalRateLimitIdentifiers (account erasure) dropped, the template has no erasure."
     },
     {
       "template": "templates/backend/convex-nx/jest.config.ts",
@@ -272,12 +282,32 @@
     {
       "template": "templates/backend/convex-nx/__tests__/auth.test.ts",
       "source": "convex/__tests__/auth.test.ts",
-      "notes": "the safe-errors wrapper only, with the Password provider mocked in 0.0.80's shape; upstream's account callback, invite, referral and blocking suites don't apply."
+      "notes": "the safe-errors wrapper, the sign-up refusal and the uniform reset, with the Password provider mocked in 0.0.80's shape; upstream's account callback, invite, referral and blocking suites don't apply."
+    },
+    {
+      "template": "templates/backend/convex-nx/__tests__/passwordChange.test.ts",
+      "source": "convex/__tests__/passwordChange.test.ts",
+      "notes": "request, confirm and cancel on the fake backend with a neighbour's live code; no account-gate cases."
+    },
+    {
+      "template": "templates/backend/convex-nx/__tests__/rateLimit.test.ts",
+      "source": "convex/__tests__/rateLimit.test.ts",
+      "notes": "the guard's window and limit, and the sweep's bound and reschedule; upstream's rateLimitUtils.test.ts cases are folded in."
+    },
+    {
+      "template": "templates/backend/convex-nx/__tests__/userSettings.test.ts",
+      "source": "convex/__tests__/userSettings.test.ts",
+      "notes": "getSettings only: named fields, never the code."
+    },
+    {
+      "template": "templates/backend/convex-nx/__tests__/ResendOTP.test.ts",
+      "source": "convex/__tests__/ResendOTP.test.ts",
+      "notes": "both senders in one suite (upstream also has ResendOTPPasswordReset.test.ts): the stored language, the awaited cleanup and the per-address limits."
     },
     {
       "template": "templates/packages/features/src/auth/useAuth.ts",
       "source": "packages/features/src/auth/useAuth.ts",
-      "notes": "{{scope}} imports; no recordSignIn analytics, invite code or reset-context fetch; upstream's resetPasswordVerify is confirmPasswordReset here. Ports the reset that answers an unknown email like a sent code (MON-587), recognising convex/auth.ts's ConvexError first as upstream does, with the message test as the fallback. Returns fixed English messages where upstream returns error codes for useAuthErrorMessage to translate (MON-595); no raw server text reaches the screens. NOT ported, and older than the anchor so the drift check never lists it: signUp signing out again when the sign-up matched an existing account, so the form cannot act as a sign-in (25159cb, MON-185)."
+      "notes": "{{scope}} imports; no recordSignIn analytics, invite code or reset-context fetch; upstream's resetPasswordVerify is confirmPasswordReset here. Ports the reset that answers an unknown email like a sent code (MON-587) and signUp signing out again when it matched an existing account (25159cb), recognising convex/auth.ts's ConvexError codes (InvalidCredentials, AccountExists, RateLimited) first, with message tests as the dev-deployment fallback. Returns error codes (authErrors.ts) that the screens put into words with useAuthErrorMessage (MON-595); no raw server text reaches the screens."
     },
     {
       "template": "templates/packages/features/src/auth/SignInScreen.tsx",
@@ -308,7 +338,22 @@
       "template": "templates/packages/features/src/auth/__tests__/ForgotPasswordScreen.test.tsx",
       "source": "packages/features/src/auth/__tests__/ForgotPasswordScreen.test.tsx",
       "notes": "runs the real useAuth with Convex mocked at the boundary, for a known email, an unknown one and an outage; the request step only, as in the screen."
+    },
+    {
+      "template": "templates/packages/features/src/auth/useAuthErrorMessage.ts",
+      "source": "packages/features/src/auth/useAuthErrorMessage.ts",
+      "notes": "one auth.errors namespace in the app's catalogs, where upstream reads several (sign-in, sign-up, shared errors); a string that is not a code passes through, as upstream."
+    },
+    {
+      "template": "templates/packages/features/src/auth/__tests__/useAuthErrorMessage.test.tsx",
+      "source": "packages/features/src/auth/__tests__/useAuthErrorMessage.test.ts",
+      "notes": "the template's codes and pass-through; backbone's src/__tests__/auth-error-catalogs.test.ts checks both catalogs word every code."
     }
   ],
-  "templateOnly": []
+  "templateOnly": [
+    {
+      "template": "templates/packages/features/src/auth/authErrors.ts",
+      "notes": "the error codes, split out of useAuth.ts (upstream declares AuthErrorCode there) so a test that mocks useAuth still has them for useAuthErrorMessage."
+    }
+  ]
 }

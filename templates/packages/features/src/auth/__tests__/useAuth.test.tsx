@@ -63,7 +63,7 @@ describe('resetPassword', () => {
     convexSignIn.mockRejectedValue(error);
 
     await expect(auth().resetPassword('ada@example.com')).resolves.toEqual({
-      error: 'Password reset failed. Please try again.',
+      error: 'resetFailed',
     });
     expect(console.error).toHaveBeenCalledWith('[auth] resetPassword failed:', error);
   });
@@ -74,7 +74,7 @@ describe('signIn', () => {
     convexSignIn.mockRejectedValue(invalidCredentials());
 
     await expect(auth().signIn('ada@example.com', 'wrong-password')).resolves.toEqual({
-      error: 'Invalid email or password. After several failed attempts, wait a while before trying again.',
+      error: 'invalidCredentials',
       signingIn: false,
     });
   });
@@ -87,7 +87,7 @@ describe('signIn', () => {
     convexSignIn.mockRejectedValue(devError(reason));
 
     await expect(auth().signIn('ada@example.com', 'wrong-password')).resolves.toEqual({
-      error: 'Invalid email or password. After several failed attempts, wait a while before trying again.',
+      error: 'invalidCredentials',
       signingIn: false,
     });
   });
@@ -97,7 +97,7 @@ describe('signIn', () => {
 
     const result = await auth().signIn('ada@example.com', 'hunter2hunter2');
 
-    expect(result).toEqual({ error: 'Sign in failed. Please try again.', signingIn: false });
+    expect(result).toEqual({ error: 'signInFailed', signingIn: false });
     expect(console.error).toHaveBeenCalled();
   });
 
@@ -109,19 +109,55 @@ describe('signIn', () => {
   });
 });
 
-describe('the other flows', () => {
-  it('tells a sign-up that the account already exists', async () => {
-    convexSignIn.mockRejectedValue(devError('Account ada@example.com already exists'));
+describe('signUp', () => {
+  const signUp = () => auth().signUp('ada@example.com', 'hunter2hunter2', 'Ada', 'Lovelace');
 
-    await expect(auth().signUp('ada@example.com', 'hunter2hunter2', 'Ada', 'Lovelace')).resolves.toEqual({
-      error: 'An account with this email already exists',
+  it.each([
+    ['convex/auth.ts refuses an existing address', new ConvexError({ code: 'AccountExists' })],
+    ['a dev deployment reports a racing sign-up', devError('Account ada@example.com already exists')],
+  ])('says the account already exists when %s', async (_case, error) => {
+    convexSignIn.mockRejectedValue(error);
+
+    await expect(signUp()).resolves.toEqual({ error: 'accountExists' });
+  });
+
+  it('signs straight out again if a sign-up signed an existing account in, so the form is never a sign-in', async () => {
+    // What the library does for an existing address and its right password,
+    // on a backend without convex/auth.ts's refusal.
+    convexSignIn.mockResolvedValue({ signingIn: true });
+
+    await expect(signUp()).resolves.toEqual({ error: 'accountExists' });
+    expect(convexSignOut).toHaveBeenCalledTimes(1);
+  });
+
+  it('succeeds for a new account, which waits for its verification code', async () => {
+    convexSignIn.mockResolvedValue({ signingIn: false });
+
+    await expect(signUp()).resolves.toEqual({ error: null });
+    expect(convexSignOut).not.toHaveBeenCalled();
+  });
+
+  it('says to wait when the address has had too many codes', async () => {
+    convexSignIn.mockRejectedValue(new ConvexError({ code: 'RateLimited', message: 'Too many attempts. Please try again later.' }));
+
+    await expect(signUp()).resolves.toEqual({ error: 'rateLimited' });
+  });
+});
+
+describe('the other flows', () => {
+  it('says to wait when sign-in hits the code-email limit', async () => {
+    convexSignIn.mockRejectedValue(new ConvexError({ code: 'RateLimited', message: 'Too many attempts. Please try again later.' }));
+
+    await expect(auth().signIn('ada@example.com', 'hunter2hunter2')).resolves.toEqual({
+      error: 'rateLimited',
+      signingIn: false,
     });
   });
 
   it.each([
-    ['signUp', () => auth().signUp('ada@example.com', 'hunter2hunter2', 'Ada', 'Lovelace'), 'Sign up failed. Please try again.'],
-    ['verifyEmail', () => auth().verifyEmail('ada@example.com', '123456'), 'Verification failed. Check the code and try again.'],
-    ['confirmPasswordReset', () => auth().confirmPasswordReset('ada@example.com', '123456', 'hunter2hunter2'), 'Password reset failed. Check the code and try again.'],
+    ['signUp', () => auth().signUp('ada@example.com', 'hunter2hunter2', 'Ada', 'Lovelace'), 'signUpFailed'],
+    ['verifyEmail', () => auth().verifyEmail('ada@example.com', '123456'), 'verifyFailed'],
+    ['confirmPasswordReset', () => auth().confirmPasswordReset('ada@example.com', '123456', 'hunter2hunter2'), 'resetConfirmFailed'],
   ])('%s shows a plain message instead of the server text', async (_flow, act, message) => {
     convexSignIn.mockRejectedValue(devError('Something internal at line 12'));
 
@@ -131,6 +167,6 @@ describe('the other flows', () => {
   it('signOut shows a plain message instead of the client error', async () => {
     convexSignOut.mockRejectedValue(new Error('WebSocket closed with code 1006'));
 
-    await expect(auth().signOut()).resolves.toEqual({ error: 'Sign out failed. Please try again.' });
+    await expect(auth().signOut()).resolves.toEqual({ error: 'signOutFailed' });
   });
 });

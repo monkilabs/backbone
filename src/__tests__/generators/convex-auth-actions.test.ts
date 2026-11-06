@@ -142,13 +142,36 @@ describe('the standalone useAuth', () => {
     expect(result.error).toBe(message);
   });
 
-  it('tells a sign-up that the account already exists', async () => {
+  it.each([
+    ['the server refuses an existing address', new FakeConvexError({ code: 'AccountExists' })],
+    ['a dev deployment reports a racing sign-up', devError('Account ada@example.com already exists')],
+  ])('tells a sign-up that the account already exists when %s', async (_case, error) => {
     const { auth, signIn } = load();
-    signIn.mockRejectedValue(devError('Account ada@example.com already exists'));
+    signIn.mockRejectedValue(error);
 
     await expect(auth.signUp('ada@example.com', 'hunter2hunter2', 'Ada', 'Lovelace')).resolves.toEqual({
-      error: 'An account with this email already exists',
+      error: 'An account with this email already exists. Sign in to finish, or reset your password.',
     });
+  });
+
+  it('signs straight out again if a sign-up signed an existing account in', async () => {
+    const { auth, signIn, signOut } = load();
+    signIn.mockResolvedValue({ signingIn: true });
+
+    await expect(auth.signUp('ada@example.com', 'hunter2hunter2', 'Ada', 'Lovelace')).resolves.toEqual({
+      error: 'An account with this email already exists. Sign in to finish, or reset your password.',
+    });
+    expect(signOut).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ['signIn', (auth: Auth) => auth.signIn('ada@example.com', 'hunter2hunter2')],
+    ['signUp', (auth: Auth) => auth.signUp('ada@example.com', 'hunter2hunter2', 'Ada', 'Lovelace')],
+  ])('%s says to wait when the address has had too many codes', async (_flow, act) => {
+    const { auth, signIn } = load();
+    signIn.mockRejectedValue(new FakeConvexError({ code: 'RateLimited' }));
+
+    expect((await act(auth)).error).toBe('Too many attempts. Please try again later.');
   });
 
   it('stores the locale before each email flow and passes a sign-in through', async () => {
