@@ -80,12 +80,14 @@ describe('templates/nx/nx.json inputs', () => {
     expect(inputsOf('typecheck').filter((input) => typeof input !== 'string')).toEqual([]);
   });
 
-  // @nx/eslint:lint doesn't hash the plugins whose rules it runs.
+  // For an @nx/* executor Nx hashes the executor's package and what it depends
+  // on, and ignores an externalDependencies input: with eslint-plugin-react-hooks
+  // listed there, a bump of it replayed lint from cache (Nx 22.7, measured with
+  // HashPlanInspector and a lockfile edit). @nx/eslint itself is always hashed.
+  // The lockfile is what changes when any plugin, or a plugin's dependency, does.
   it('reruns lint when ESLint or one of its plugins changes', () => {
-    const external = inputsOf('lint').find((input): input is { externalDependencies: string[] } => typeof input !== 'string');
-    expect(external?.externalDependencies).toEqual(
-      expect.arrayContaining(['eslint', '@typescript-eslint/eslint-plugin', 'eslint-plugin-react-hooks', 'eslint-plugin-storybook']),
-    );
+    expect(inputsOf('lint')).toContain('{workspaceRoot}/package-lock.json');
+    expect(inputsOf('lint').filter((input) => typeof input !== 'string'), 'ignored for @nx/eslint:lint').toEqual([]);
   });
 
   it('never replays the coverage ratchet from cache', () => {
