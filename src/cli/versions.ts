@@ -11,8 +11,15 @@
 export const TEMPLATE_VERSIONS = {
   stripe: '^22.0.0',
   convex: '^1.0.0',
-  convexDevAuth: '^0.0.80',
-  authCore: '^0.37.0',
+  // A caret on 0.0.x allows this release only. convex/auth.ts wraps the
+  // library's internals (Password's options.authorize, its error strings), so
+  // read the diff and run the auth tests before moving it.
+  convexDevAuth: '^0.0.96',
+  // The peer range @convex-dev/auth 0.0.96 asks for.
+  authCore: '^0.41.2',
+  // The code senders import oslo/crypto. @convex-dev/auth brought it along
+  // until 0.0.96 moved to @oslojs, so the generated app now declares it.
+  oslo: '^1.2.1',
   astro: '^5.0.0',
   astrojsNode: '^9.0.0',
   astrojsCheck: '^0.9.0',

@@ -3,8 +3,8 @@ import { convexAuth, retrieveAccount } from '@convex-dev/auth/server';
 import * as rateLimit from '../rateLimit';
 import { fakeConvex } from './fakeConvex';
 
-// The real provider is ESM-only. This one has the shape @convex-dev/auth 0.0.80
-// gives it: a stub `authorize`, and the real one under `options`, which the
+// The real provider is ESM-only. This one has the shape @convex-dev/auth 0.0.96
+// gives it (unchanged since 0.0.80): a stub `authorize`, and the real one under `options`, which the
 // library merges over the stub. When you upgrade @convex-dev/auth, check that
 // Password() still carries options.authorize; passwordWithSafeErrors throws at
 // startup if it doesn't, so a deploy fails before sign-in silently loses the
@@ -178,12 +178,17 @@ describe('email verification', () => {
 });
 
 describe('a code that does not verify', () => {
+  // What @convex-dev/auth 0.0.96 throws. Another account's code fails the code
+  // provider's own check (codeMustBelongToEmail), which the library catches
+  // and treats as a wrong code: 'Could not verify code', the attempt counted.
   it.each([
-    ['email-verification', 'a wrong or expired code', throwing('Could not verify code')],
+    ['email-verification', "a wrong, expired or another account's code", throwing('Could not verify code')],
     ['email-verification', 'an unknown address', throwing('InvalidAccountId')],
-    ['email-verification', "another account's code", async () => { throw new ConvexError({ code: 'InvalidCode' }); }],
-    ['reset-verification', 'a wrong or expired code', throwing('Invalid code')],
-    ['reset-verification', "another account's code", async () => { throw new ConvexError({ code: 'InvalidCode' }); }],
+    ['reset-verification', "a wrong, expired or another account's code", throwing('Could not verify code')],
+    // The library's own check: the code verified for another user than the address's.
+    ['reset-verification', "a code for another address's user", throwing('Invalid code')],
+    // The library looks the address's account up before it checks the code.
+    ['reset-verification', 'an unknown address', throwing('InvalidAccountId')],
   ])('%s answers %s with the one InvalidCode error', async (flow, _case, impl) => {
     const authorize = authorizeWith(impl);
 

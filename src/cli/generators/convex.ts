@@ -331,6 +331,7 @@ export async function generateConvex(
     convex: TEMPLATE_VERSIONS.convex,
     '@convex-dev/auth': TEMPLATE_VERSIONS.convexDevAuth,
     '@auth/core': TEMPLATE_VERSIONS.authCore,
+    oslo: TEMPLATE_VERSIONS.oslo,
   };
   pkg.dependencies = { ...pkg.dependencies, ...convexDeps };
   await writeFile(pkgPath, JSON.stringify(pkg, null, 2) + '\n', 'utf8');
