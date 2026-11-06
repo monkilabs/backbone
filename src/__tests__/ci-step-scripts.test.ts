@@ -63,7 +63,10 @@ function runBash(script: string, env: Record<string, string>): Promise<Run> {
 
 describe('deploy-convex: the credentials belong to this plane', () => {
   const script = stepScript('ci/actions/deploy-convex/action.yml', 'Check the credentials belong to this plane');
-  const check = (env: Record<string, string>) => runBash(script, env);
+  // The image is normally built against the backend the functions deploy to,
+  // so a case that does not name the image's URL uses the deploy URL.
+  const check = (env: Record<string, string>) =>
+    runBash(script, { IMAGE_URL: env['CONVEX_SELF_HOSTED_URL'] ?? '', ...env });
   const SECRET = 'c2VjcmV0LXZhbHVl';
 
   it('accepts the staging key for the staging backend', async () => {
@@ -121,7 +124,7 @@ describe('deploy-convex: the credentials belong to this plane', () => {
   });
 
   it('refuses a plane with no Convex credentials instead of skipping the deploy', async () => {
-    const r = await check({ PLANE: 'staging' });
+    const r = await check({ PLANE: 'staging', IMAGE_URL: 'https://db-staging.example.com' });
     expect(r.code).toBe(1);
     expect(r.out).toContain('No Convex credentials');
   });
@@ -132,10 +135,16 @@ describe('deploy-convex: the credentials belong to this plane', () => {
   });
 
   it('accepts a Convex Cloud deploy key alone, and refuses it beside a self-hosted pair', async () => {
-    expect((await check({ PLANE: 'production', CONVEX_DEPLOY_KEY: `prod:x|${SECRET}` })).code).toBe(0);
+    const alone = await check({
+      PLANE: 'production',
+      IMAGE_URL: 'https://happy-otter-123.convex.cloud',
+      CONVEX_DEPLOY_KEY: `prod:happy-otter-123|${SECRET}`,
+    });
+    expect(alone.code, alone.out).toBe(0);
     const both = await check({
       PLANE: 'production',
-      CONVEX_DEPLOY_KEY: `prod:x|${SECRET}`,
+      IMAGE_URL: 'https://db.example.com',
+      CONVEX_DEPLOY_KEY: `prod:happy-otter-123|${SECRET}`,
       CONVEX_SELF_HOSTED_URL: 'https://db.example.com',
       CONVEX_SELF_HOSTED_ADMIN_KEY: `example-prod|${SECRET}`,
     });
@@ -160,6 +169,90 @@ describe('deploy-convex: the credentials belong to this plane', () => {
     const r = await check({ PLANE: 'prod', CONVEX_DEPLOY_KEY: 'x' });
     expect(r.code).toBe(1);
   });
+
+  // A repo-level Cloud deploy key reaches every environment just as an admin
+  // key does; the deployment it names must be the one the image talks to.
+  it("refuses a Convex Cloud key for another deployment than the image's, naming only the deployment", async () => {
+    const r = await check({
+      PLANE: 'staging',
+      IMAGE_URL: 'https://quiet-fox-456.convex.cloud',
+      CONVEX_DEPLOY_KEY: `prod:happy-otter-123|${SECRET}`,
+    });
+    expect(r.code).toBe(1);
+    expect(r.out).toContain("deployment 'happy-otter-123'");
+    expect(r.out).not.toContain(SECRET);
+  });
+
+  it('reads the deployment name from a regional Convex Cloud URL', async () => {
+    const r = await check({
+      PLANE: 'production',
+      IMAGE_URL: 'https://happy-otter-123.eu-west-1.convex.cloud/',
+      CONVEX_DEPLOY_KEY: `prod:happy-otter-123|${SECRET}`,
+    });
+    expect(r.code, r.out).toBe(0);
+  });
+
+  // Convex's own parser: these name no single deployment.
+  it.each([
+    ['a preview deploy key', `preview:team:project|${SECRET}`],
+    ['a project key', `project:team:project|${SECRET}`],
+    ['a legacy key without a prefix', `${SECRET}|${SECRET}`],
+    ['a key without a secret half', `prod:happy-otter-123`],
+  ])('refuses %s without printing it', async (_, key) => {
+    const r = await check({ PLANE: 'production', IMAGE_URL: 'https://happy-otter-123.convex.cloud', CONVEX_DEPLOY_KEY: key });
+    expect(r.code).toBe(1);
+    expect(r.out).not.toContain(SECRET);
+  });
+
+  it('needs CONVEX_INSTANCE_NAME for a Cloud deployment behind a custom domain, and then compares with it', async () => {
+    const base = { PLANE: 'production', IMAGE_URL: 'https://api.example.com', CONVEX_DEPLOY_KEY: `prod:happy-otter-123|${SECRET}` };
+    const bare = await check(base);
+    expect(bare.code).toBe(1);
+    expect(bare.out).toContain('CONVEX_INSTANCE_NAME');
+    expect((await check({ ...base, INSTANCE_NAME: 'happy-otter-123' })).code).toBe(0);
+    expect((await check({ ...base, INSTANCE_NAME: 'quiet-fox-456' })).code).toBe(1);
+  });
+
+  // The image is already pushed and is what the flip ships.
+  it('refuses when the image talks to another backend than the functions deploy to', async () => {
+    const r = await check({
+      PLANE: 'staging',
+      IMAGE_URL: 'https://db.example.com',
+      CONVEX_SELF_HOSTED_URL: 'https://db-staging.example.com',
+      CONVEX_SELF_HOSTED_ADMIN_KEY: `example-staging|${SECRET}`,
+    });
+    expect(r.code).toBe(1);
+    expect(r.out).toContain('image talks to db.example.com');
+  });
+
+  it('refuses an empty image URL', async () => {
+    const r = await check({
+      PLANE: 'staging',
+      IMAGE_URL: '',
+      CONVEX_SELF_HOSTED_URL: 'https://db-staging.example.com',
+      CONVEX_SELF_HOSTED_ADMIN_KEY: `example-staging|${SECRET}`,
+    });
+    expect(r.code).toBe(1);
+  });
+
+  // The override replaces the derived instance name, not the plane rule.
+  it('still applies the plane rule to a db.<zone> URL when CONVEX_INSTANCE_NAME is set', async () => {
+    const r = await check({
+      PLANE: 'staging',
+      CONVEX_SELF_HOSTED_URL: 'https://db.example.com',
+      CONVEX_SELF_HOSTED_ADMIN_KEY: `custom-name|${SECRET}`,
+      INSTANCE_NAME: 'custom-name',
+    });
+    expect(r.code).toBe(1);
+    expect(r.out).toContain('which is the production backend');
+    const own = await check({
+      PLANE: 'staging',
+      CONVEX_SELF_HOSTED_URL: 'https://db-staging.example.com',
+      CONVEX_SELF_HOSTED_ADMIN_KEY: `custom-name|${SECRET}`,
+      INSTANCE_NAME: 'custom-name',
+    });
+    expect(own.code, own.out).toBe(0);
+  });
 });
 
 describe('smoke-check: the plane actually serves', () => {
@@ -180,6 +273,16 @@ describe('smoke-check: the plane actually serves', () => {
         res.writeHead(200).end('ok');
       } else if (req.url === '/broken') {
         res.writeHead(500).end('boom');
+      } else if (req.url === '/bounce') {
+        // Off the site for one hop, then back: the final URL is on the site.
+        res.writeHead(302, { Location: `http://localhost:${(server.address() as AddressInfo).port}/back` });
+        res.end();
+      } else if (req.url === '/back') {
+        res.writeHead(302, { Location: `${base}/en` });
+        res.end();
+      } else if (req.url === '/loop') {
+        res.writeHead(302, { Location: '/loop' });
+        res.end();
       } else if (req.url === '/elsewhere') {
         // A login page on another host answers 200 too.
         res.writeHead(302, { Location: `http://localhost:${(server.address() as AddressInfo).port}/en` });
@@ -213,8 +316,21 @@ describe('smoke-check: the plane actually serves', () => {
   it('fails when the site redirects off its own host', async () => {
     const r = await smoke({ SITE_URL: base, PROBE_PATH: '/elsewhere' });
     expect(r.code).toBe(1);
-    // Refused for the host, not because the other host was unreachable.
-    expect(r.out).toMatch(/last: 200 http:\/\/localhost:\d+\/en/);
+    // Refused for the host, before the other host is ever requested.
+    expect(r.out).toMatch(/-> http:\/\/localhost:\d+\/en \(off-host, not followed\)/);
+  });
+
+  // `curl -L` checked only the final URL, so this chain passed.
+  it('fails when a redirect leaves the site, even if the chain comes back to it', async () => {
+    const r = await smoke({ SITE_URL: base, PROBE_PATH: '/bounce' });
+    expect(r.code).toBe(1);
+    expect(r.out).toMatch(/-> http:\/\/localhost:\d+\/back \(off-host, not followed\)/);
+  });
+
+  it('fails on a redirect loop on the site itself', async () => {
+    const r = await smoke({ SITE_URL: base, PROBE_PATH: '/loop' });
+    expect(r.code).toBe(1);
+    expect(r.out).toContain('more than 5 redirects');
   });
 
   it('fails when nothing listens, after retrying', async () => {
@@ -421,5 +537,92 @@ describe('setup-ci: the base fetch', () => {
     const r = await fetch(work, `main;touch ${join(dir, 'pwned')};#`);
     expect(r.code).not.toBe(0);
     expect(existsSync(join(dir, 'pwned'))).toBe(false);
+  });
+});
+
+describe('coverage-baseline: the ratchet commit reaches main only from main', () => {
+  const script = stepScript('ci/workflows/coverage-baseline.yml', 'Commit ratcheted baseline');
+
+  const git = (args: string[], cwd: string) =>
+    new Promise<string>((done, fail) =>
+      execFile(
+        'git',
+        ['-c', 'user.name=t', '-c', 'user.email=t@example.com', '-c', 'init.defaultBranch=main', ...args],
+        { cwd },
+        (err, stdout) => (err ? fail(err) : done(stdout.trim())),
+      ),
+    );
+
+  /** A bare remote whose main holds a baseline, and a clone of it. */
+  async function repo() {
+    const dir = mkdtempSync(join(scratch, 'ratchet-'));
+    const seed = join(dir, 'seed');
+    mkdirSync(seed);
+    await git(['init', '-q'], seed);
+    writeFileSync(join(seed, 'coverage-baseline.json'), '{"web":{"lines":50}}\n');
+    await git(['add', '.'], seed);
+    await git(['commit', '-qm', 'baseline'], seed);
+    await git(['clone', '-q', '--bare', seed, join(dir, 'origin.git')], dir);
+    const remote = `file://${join(dir, 'origin.git')}`;
+    await git(['clone', '-q', remote, 'work'], dir);
+    const work = join(dir, 'work');
+    const remoteMain = () => git(['--git-dir', join(dir, 'origin.git'), 'rev-parse', 'main'], dir);
+    return { dir, work, remote, remoteMain };
+  }
+
+  const ratchet = (work: string, ref: string, sha: string) =>
+    runBash(`cd "${work}"\n${script}`, { GITHUB_REF: ref, GITHUB_SHA: sha, HOME: work });
+
+  it('commits and pushes a raised baseline from a run on main', async () => {
+    const { work, remoteMain } = await repo();
+    const sha = await git(['rev-parse', 'HEAD'], work);
+    writeFileSync(join(work, 'coverage-baseline.json'), '{"web":{"lines":60}}\n');
+    const r = await ratchet(work, 'refs/heads/main', sha);
+    expect(r.code, r.out).toBe(0);
+    expect(await remoteMain()).toBe(await git(['rev-parse', 'HEAD'], work));
+    expect(await git(['log', '-1', '--format=%s'], work)).toBe('chore: ratchet coverage baseline');
+  });
+
+  // A dispatch from a branch: the branch's own commits would land on main
+  // with the baseline, unreviewed.
+  it('refuses to push from any other ref, and main stays where it was', async () => {
+    const { work, remoteMain } = await repo();
+    const before = await remoteMain();
+    await git(['checkout', '-qb', 'feature'], work);
+    writeFileSync(join(work, 'unreviewed.ts'), 'export const x = 1;\n');
+    await git(['add', 'unreviewed.ts'], work);
+    await git(['commit', '-qm', 'unreviewed change'], work);
+    const sha = await git(['rev-parse', 'HEAD'], work);
+    writeFileSync(join(work, 'coverage-baseline.json'), '{"web":{"lines":60}}\n');
+    const r = await ratchet(work, 'refs/heads/feature', sha);
+    expect(r.code).toBe(1);
+    expect(r.out).toContain('Refusing to push a baseline from refs/heads/feature');
+    expect(await remoteMain()).toBe(before);
+  });
+
+  // A run whose checkout is not the commit it was started for.
+  it('refuses when HEAD is not the run commit, even on main', async () => {
+    const { work, remoteMain } = await repo();
+    const before = await remoteMain();
+    writeFileSync(join(work, 'coverage-baseline.json'), '{"web":{"lines":60}}\n');
+    const r = await ratchet(work, 'refs/heads/main', '0'.repeat(40));
+    expect(r.code).toBe(1);
+    expect(await remoteMain()).toBe(before);
+  });
+
+  it('skips, without pushing, when main moved while the suite ran', async () => {
+    const { dir, work, remote, remoteMain } = await repo();
+    const sha = await git(['rev-parse', 'HEAD'], work);
+    await git(['clone', '-q', remote, 'other'], dir);
+    writeFileSync(join(dir, 'other', 'next.ts'), 'export const y = 2;\n');
+    await git(['add', 'next.ts'], join(dir, 'other'));
+    await git(['commit', '-qm', 'a newer merge'], join(dir, 'other'));
+    await git(['push', '-q', 'origin', 'HEAD:main'], join(dir, 'other'));
+    const moved = await remoteMain();
+    writeFileSync(join(work, 'coverage-baseline.json'), '{"web":{"lines":60}}\n');
+    const r = await ratchet(work, 'refs/heads/main', sha);
+    expect(r.code, r.out).toBe(0);
+    expect(r.out).toContain('main moved past');
+    expect(await remoteMain()).toBe(moved);
   });
 });

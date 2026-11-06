@@ -20,10 +20,18 @@ env:
   REGISTRY: ghcr.io
   IMAGE_NAME: ${{ github.repository }}
 
-# prepare -> build+sign -> deploy Convex -> deploy.
+# prepare -> build+sign -> deploy.
+# >>> convex-deploy
+# Between build and deploy, deploy-convex pushes the Convex functions: the
+# first irreversible step, so it waits for the image.
+# <<< convex-deploy
 # The ref resolution + main-ancestry gate runs ONCE in `prepare`, which exports
-# the verified SHA; every later job checks out that SHA, so what gets built and
-# what reaches the backend is exactly what passed the gate.
+# the verified SHA. `build` checks out that SHA, so what gets built is exactly
+# what passed the gate (the deploy job's comment says which ref each job's
+# actions come from).
+# >>> convex-deploy
+# deploy-convex checks it out too, so what reaches the backend passed it as well.
+# <<< convex-deploy
 jobs:
   prepare:
     name: Prepare (once)
@@ -188,6 +196,8 @@ jobs:
         uses: ./.github/actions/deploy-convex
         with:
           plane: production
+          # The URL the image was built with: the deploy must target it.
+          convex-url: ${{ vars.NEXT_PUBLIC_CONVEX_URL }}
           convex-deploy-key: ${{ secrets.CONVEX_DEPLOY_KEY }}
           convex-self-hosted-url: ${{ vars.CONVEX_SELF_HOSTED_URL }}
           convex-self-hosted-admin-key: ${{ secrets.CONVEX_SELF_HOSTED_ADMIN_KEY }}
@@ -209,6 +219,21 @@ jobs:
     permissions:
       contents: read
     steps:
+      # WHICH COMPOSITES RUN. This checkout is the workflow's own ref (the
+      # release tag, or the branch a dispatch runs from), so deploy-dokku and
+      # smoke-check are that ref's copies. `build` checks out the gated SHA,
+      # so build-web-image is the copy the deployed commit shipped with, fed
+      # this workflow's inputs; verify-workflow-yaml checks only the current
+      # pairing, never an older tag's action against today's call site.
+      # >>> convex-deploy
+      #
+      # deploy-convex checks out the gated SHA too. Redeploying a tag cut
+      # before .github/actions/deploy-convex existed therefore fails at
+      # "Deploy Convex" with the action not found: after the image is built
+      # and before anything is deployed, so nothing is half-applied. Roll such
+      # a release back forward instead: revert on main and release the revert.
+      # Tags cut after it roll back normally.
+      # <<< convex-deploy
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
