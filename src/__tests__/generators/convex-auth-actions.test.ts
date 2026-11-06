@@ -150,7 +150,7 @@ describe('the standalone useAuth', () => {
     signIn.mockRejectedValue(error);
 
     await expect(auth.signUp('ada@example.com', 'hunter2hunter2', 'Ada', 'Lovelace')).resolves.toEqual({
-      error: 'An account with this email already exists',
+      error: 'An account with this email already exists. Sign in to finish, or reset your password.',
     });
   });
 
@@ -159,7 +159,7 @@ describe('the standalone useAuth', () => {
     signIn.mockResolvedValue({ signingIn: true });
 
     await expect(auth.signUp('ada@example.com', 'hunter2hunter2', 'Ada', 'Lovelace')).resolves.toEqual({
-      error: 'An account with this email already exists',
+      error: 'An account with this email already exists. Sign in to finish, or reset your password.',
     });
     expect(signOut).toHaveBeenCalledTimes(1);
   });

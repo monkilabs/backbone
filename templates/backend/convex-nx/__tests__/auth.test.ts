@@ -1,5 +1,7 @@
 import { ConvexError } from 'convex/values';
 import { convexAuth, retrieveAccount } from '@convex-dev/auth/server';
+import * as rateLimit from '../rateLimit';
+import { fakeConvex } from './fakeConvex';
 
 // The real provider is ESM-only. This one has the shape @convex-dev/auth 0.0.80
 // gives it: a stub `authorize`, and the real one under `options`, which the
@@ -18,7 +20,10 @@ jest.mock('@convex-dev/auth/providers/Password', () => ({
 }));
 // The email senders only ride along in the provider config here.
 jest.mock('../ResendOTP', () => ({ ResendOTP: { id: 'resend-otp' } }));
-jest.mock('../ResendOTPPasswordReset', () => ({ ResendOTPPasswordReset: { id: 'resend-otp-password-reset' } }));
+jest.mock('../ResendOTPPasswordReset', () => ({
+  ResendOTPPasswordReset: { id: 'resend-otp-password-reset' },
+  RESET_SEND_TIMEOUT_MS: 1500,
+}));
 
 import { Password } from '@convex-dev/auth/providers/Password';
 import { passwordWithSafeErrors, RESET_MIN_DURATION_MS, toClientAuthError } from '../auth';
@@ -29,10 +34,11 @@ type Wrapped = { options: { authorize: Authorize } };
 // Captured at import, before clearMocks empties the calls.
 const appConfig = jest.mocked(convexAuth).mock.calls[0]?.[0] as unknown as { providers: Wrapped[] };
 
-const CTX = { auth: 'action ctx' };
-const authorizeWith = (impl: (...args: unknown[]) => unknown): Authorize => {
+/** An action context on the fake backend, which is what the library hands authorize. */
+const actionCtx = () => fakeConvex({ functions: { rateLimit } }).actionContext();
+const authorizeWith = (impl: (...args: unknown[]) => unknown, config: object = {}): Authorize => {
   providerAuthorize.mockImplementation(impl);
-  return (passwordWithSafeErrors({}) as unknown as Wrapped).options.authorize;
+  return (passwordWithSafeErrors(config) as unknown as Wrapped).options.authorize;
 };
 const throwing = (message: string) => async () => {
   throw new Error(message);
@@ -58,7 +64,7 @@ describe('sign-in', () => {
   ])('sends %s to the client as the one InvalidCredentials error', async (_case, thrown) => {
     const authorize = authorizeWith(throwing(thrown));
 
-    const caught = await authorize({ email: 'a@example.com', password: 'x', flow: 'signIn' }, CTX).catch((e: unknown) => e);
+    const caught = await authorize({ email: 'a@example.com', password: 'x', flow: 'signIn' }, actionCtx()).catch((e: unknown) => e);
 
     // A ConvexError survives a production deployment's redaction; a plain one doesn't.
     expect(caught).toBeInstanceOf(ConvexError);
@@ -72,15 +78,16 @@ describe('sign-in', () => {
       throw outage;
     });
 
-    await expect(authorize({ flow: 'signIn' }, CTX)).rejects.toBe(outage);
+    await expect(authorize({ flow: 'signIn' }, actionCtx())).rejects.toBe(outage);
   });
 
   it('passes the arguments and the result through', async () => {
     const authorize = authorizeWith(async () => ({ userId: 'user-1' }));
     const params = { email: 'a@example.com', password: 'hunter2hunter2', flow: 'signIn' };
+    const ctx = actionCtx();
 
-    await expect(authorize(params, CTX)).resolves.toEqual({ userId: 'user-1' });
-    expect(providerAuthorize).toHaveBeenCalledWith(params, CTX);
+    await expect(authorize(params, ctx)).resolves.toEqual({ userId: 'user-1' });
+    expect(providerAuthorize).toHaveBeenCalledWith(params, ctx);
   });
 });
 
@@ -90,27 +97,48 @@ describe('sign-up', () => {
   it('refuses an address that has an account before the library compares any password', async () => {
     jest.mocked(retrieveAccount).mockResolvedValue({ account: {}, user: {} } as never);
     const authorize = authorizeWith(async () => ({ userId: 'existing-user' }));
+    const ctx = actionCtx();
 
-    const caught = await authorize(signUp, CTX).catch((e: unknown) => e);
+    const caught = await authorize(signUp, ctx).catch((e: unknown) => e);
 
     // The library would sign the account in with a matching password, and not
     // count a wrong one toward the lockout.
     expect(codeOf(caught)).toEqual({ code: 'AccountExists' });
     expect(providerAuthorize).not.toHaveBeenCalled();
-    expect(retrieveAccount).toHaveBeenCalledWith(CTX, { provider: 'password', account: { id: 'ada@example.com' } });
+    expect(retrieveAccount).toHaveBeenCalledWith(ctx, { provider: 'password', account: { id: 'ada@example.com' } });
   });
 
-  it('creates an account for an address without one', async () => {
-    const authorize = authorizeWith(async () => ({ userId: 'new-user' }));
+  it('looks the account up the way a configured profile and provider id name it', async () => {
+    jest.mocked(retrieveAccount).mockResolvedValue({ account: {}, user: {} } as never);
+    // A project that normalises addresses, as many do.
+    const authorize = authorizeWith(async () => ({ userId: 'existing-user' }), {
+      id: 'email-password',
+      profile: (params: Record<string, unknown>) => ({ email: String(params.email).trim().toLowerCase() }),
+    });
+    const ctx = actionCtx();
 
-    await expect(authorize(signUp, CTX)).resolves.toEqual({ userId: 'new-user' });
-    expect(providerAuthorize).toHaveBeenCalledWith(signUp, CTX);
+    const caught = await authorize({ ...signUp, email: ' Ada@Example.com ' }, ctx).catch((e: unknown) => e);
+
+    expect(codeOf(caught)).toEqual({ code: 'AccountExists' });
+    expect(retrieveAccount).toHaveBeenCalledWith(ctx, { provider: 'email-password', account: { id: 'ada@example.com' } });
+  });
+
+  it.each([
+    ['throws InvalidAccountId', () => jest.mocked(retrieveAccount).mockRejectedValue(new Error('InvalidAccountId'))],
+    ['answers null', () => jest.mocked(retrieveAccount).mockResolvedValue(null as never)],
+  ])('creates an account when the lookup %s', async (_case, lookup) => {
+    lookup();
+    const authorize = authorizeWith(async () => ({ userId: 'new-user' }));
+    const ctx = actionCtx();
+
+    await expect(authorize(signUp, ctx)).resolves.toEqual({ userId: 'new-user' });
+    expect(providerAuthorize).toHaveBeenCalledWith(signUp, ctx);
   });
 
   it('turns the library\'s "already exists" from a racing sign-up into AccountExists', async () => {
     const authorize = authorizeWith(throwing('Account ada@example.com already exists'));
 
-    const caught = await authorize(signUp, CTX).catch((e: unknown) => e);
+    const caught = await authorize(signUp, actionCtx()).catch((e: unknown) => e);
 
     expect(codeOf(caught)).toEqual({ code: 'AccountExists' });
     expect((caught as Error).message).not.toContain('ada@example.com');
@@ -121,8 +149,30 @@ describe('sign-up', () => {
     jest.mocked(retrieveAccount).mockRejectedValue(outage);
     const authorize = authorizeWith(async () => ({ userId: 'new-user' }));
 
-    await expect(authorize(signUp, CTX)).rejects.toBe(outage);
+    await expect(authorize(signUp, actionCtx())).rejects.toBe(outage);
     expect(providerAuthorize).not.toHaveBeenCalled();
+  });
+});
+
+describe('email verification', () => {
+  it.each([
+    ['an existing account', async () => null],
+    ['an unknown address', throwing('InvalidAccountId')],
+  ])('refuses a request without a code the same way for %s, without asking the library', async (_case, impl) => {
+    const authorize = authorizeWith(impl);
+
+    const caught = await authorize({ email: 'ada@example.com', flow: 'email-verification' }, actionCtx()).catch((e: unknown) => e);
+
+    // The library would email a new code, voiding the one already sent.
+    expect(codeOf(caught)).toEqual({ code: 'InvalidCredentials' });
+    expect(providerAuthorize).not.toHaveBeenCalled();
+  });
+
+  it('passes a request with a code to the library', async () => {
+    const authorize = authorizeWith(async () => ({ userId: 'user-1' }));
+    const params = { email: 'ada@example.com', code: '24681357', flow: 'email-verification' };
+
+    await expect(authorize(params, actionCtx())).resolves.toEqual({ userId: 'user-1' });
   });
 });
 
@@ -130,12 +180,10 @@ describe('password reset', () => {
   const reset = { email: 'a@example.com', flow: 'reset' };
 
   /** Runs a reset under fake timers; resolves to its answer and how long it took. */
-  async function timedReset(impl: (...args: unknown[]) => unknown) {
-    jest.useFakeTimers();
-    const authorize = authorizeWith(impl);
+  async function timedReset(authorize: Authorize, ctx: unknown, params: Record<string, unknown> = reset) {
     const started = Date.now();
     let settled = false;
-    const done = authorize(reset, CTX).then((answer) => {
+    const done = authorize(params, ctx).then((answer) => {
       settled = true;
       return { answer, elapsed: Date.now() - started };
     });
@@ -145,25 +193,63 @@ describe('password reset', () => {
     return done;
   }
 
-  it('answers a sent code with what the library returns, no sooner than the minimum', async () => {
-    const { answer, elapsed } = await timedReset(async () => null);
+  it('waits longer than the send may take', () => {
+    expect(RESET_MIN_DURATION_MS).toBeGreaterThan(1500);
+  });
 
+  it('asks the library to send the code, and answers what it returns, no sooner than the minimum', async () => {
+    jest.useFakeTimers();
+    const authorize = authorizeWith(async () => null);
+    const ctx = actionCtx();
+
+    const { answer, elapsed } = await timedReset(authorize, ctx);
+
+    expect(providerAuthorize).toHaveBeenCalledWith(reset, ctx);
     expect(answer).toBeNull();
     expect(elapsed).toBe(RESET_MIN_DURATION_MS);
   });
 
   it.each([
     ['an unknown email', new Error('InvalidAccountId'), false],
-    ['a refused send (the per-address limit)', new ConvexError({ code: 'RateLimited' }), true],
     ['a failed send', new Error('Resend API returned 500'), true],
   ])('answers %s exactly the same way, at the same time', async (_case, error, logged) => {
-    const { answer, elapsed } = await timedReset(async () => {
+    jest.useFakeTimers();
+    const authorize = authorizeWith(async () => {
       throw error;
     });
+
+    const { answer, elapsed } = await timedReset(authorize, actionCtx());
 
     expect(answer).toBeNull();
     expect(elapsed).toBe(RESET_MIN_DURATION_MS);
     expect(jest.mocked(console.error).mock.calls.length > 0).toBe(logged);
+  });
+
+  it("refuses a 4th reset a day for an address before the library can replace the user's emailed code", async () => {
+    jest.useFakeTimers();
+    const authorize = authorizeWith(async () => null);
+    const ctx = actionCtx();
+    for (let i = 0; i < 3; i++) await timedReset(authorize, ctx, { ...reset, email: i % 2 ? 'A@Example.com ' : 'a@example.com' });
+    providerAuthorize.mockClear();
+
+    const { answer, elapsed } = await timedReset(authorize, ctx);
+
+    expect(providerAuthorize).not.toHaveBeenCalled();
+    expect(answer).toBeNull();
+    expect(elapsed).toBe(RESET_MIN_DURATION_MS);
+    expect(console.error).not.toHaveBeenCalled();
+  });
+
+  it('counts unknown addresses too, so the limit behaves the same for every address', async () => {
+    jest.useFakeTimers();
+    const authorize = authorizeWith(throwing('InvalidAccountId'));
+    const ctx = actionCtx();
+    for (let i = 0; i < 3; i++) await timedReset(authorize, ctx);
+    providerAuthorize.mockClear();
+
+    await timedReset(authorize, ctx);
+
+    expect(providerAuthorize).not.toHaveBeenCalled();
   });
 });
 
@@ -178,7 +264,7 @@ describe('the wrapper', () => {
     expect(appConfig.providers).toHaveLength(1);
     providerAuthorize.mockRejectedValue(new Error('InvalidAccountId'));
 
-    await expect(appConfig.providers[0]!.options.authorize({ flow: 'signIn' }, CTX)).rejects.toBeInstanceOf(ConvexError);
+    await expect(appConfig.providers[0]!.options.authorize({ flow: 'signIn' }, actionCtx())).rejects.toBeInstanceOf(ConvexError);
   });
 
   it('leaves an error that names no credential problem alone', () => {

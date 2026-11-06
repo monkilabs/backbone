@@ -118,7 +118,7 @@ describe('signUp', () => {
   ])('says the account already exists when %s', async (_case, error) => {
     convexSignIn.mockRejectedValue(error);
 
-    await expect(signUp()).resolves.toEqual({ error: 'An account with this email already exists' });
+    await expect(signUp()).resolves.toEqual({ error: 'An account with this email already exists. Sign in to finish, or reset your password.' });
   });
 
   it('signs straight out again if a sign-up signed an existing account in, so the form is never a sign-in', async () => {
@@ -126,7 +126,7 @@ describe('signUp', () => {
     // on a backend without convex/auth.ts's refusal.
     convexSignIn.mockResolvedValue({ signingIn: true });
 
-    await expect(signUp()).resolves.toEqual({ error: 'An account with this email already exists' });
+    await expect(signUp()).resolves.toEqual({ error: 'An account with this email already exists. Sign in to finish, or reset your password.' });
     expect(convexSignOut).toHaveBeenCalledTimes(1);
   });
 

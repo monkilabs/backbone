@@ -154,7 +154,7 @@
     {
       "template": "templates/backend/convex/auth.ts",
       "source": "convex/auth.ts",
-      "notes": "convexAuth with the Password provider (verify + reset): no profile normaliser, no afterUserCreatedOrUpdated callback (block-until-verified, invite codes, referrals, Telegram, analytics) and no recordSignIn. Ports upstream's safe-errors wrapper (b4ff670, MON-201) as passwordWithSafeErrors: InvalidAccountId, InvalidSecret and 'Invalid credentials' leave as ConvexError({ code: 'InvalidCredentials' }), and here TooManyFailedAttempts does too. Beyond upstream: a sign-up for an address with an account is refused (AccountExists) before the library compares passwords, which otherwise signs the account in on a match and never counts a miss toward the lockout (upstream only signs out again in the client, 25159cb); a reset answers null for every outcome (no account, the send limit, a failed send) after RESET_MIN_DURATION_MS, logging real failures, so neither the answer nor its timing tells accounts apart. Not ported: the InvalidCode translation, the throwaway-email refusal and sign-up proof (MON-687), the admin-block check (MON-587)."
+      "notes": "convexAuth with the Password provider (verify + reset): no profile normaliser, no afterUserCreatedOrUpdated callback (block-until-verified, invite codes, referrals, Telegram, analytics) and no recordSignIn. Ports upstream's safe-errors wrapper (b4ff670, MON-201) as passwordWithSafeErrors: InvalidAccountId, InvalidSecret and 'Invalid credentials' leave as ConvexError({ code: 'InvalidCredentials' }), and here TooManyFailedAttempts does too. Beyond upstream: a sign-up for an address with an account is refused (AccountExists) before the library compares passwords, which otherwise signs the account in on a match and never counts a miss toward the lockout (upstream only signs out again in the client, 25159cb), with the account id derived as the library does (config.id, config.profile); email-verification without a code is refused for every address; a reset counts the per-address limit before the library runs and answers null for every outcome after RESET_MIN_DURATION_MS, logging real failures. Not ported: the InvalidCode translation, the throwaway-email refusal and sign-up proof (MON-687), the admin-block check (MON-587)."
     },
     {
       "template": "templates/backend/convex/ResendOTP.ts",
@@ -164,7 +164,7 @@
     {
       "template": "templates/backend/convex/ResendOTPPasswordReset.ts",
       "source": "convex/ResendOTPPasswordReset.ts",
-      "notes": "the code email only: no request-context line (city, timezone), no magic link token; relative email-package imports. Ports MON-304's per-address limit (3 a day, otp-reset:) and the awaited deleteLocale. convex/auth.ts answers a refused send like a sent code, so the limit doesn't reveal the account."
+      "notes": "the code email only: no request-context line (city, timezone), no magic link token; relative email-package imports. The awaited deleteLocale is ported (MON-592). Unlike upstream, the per-address limit (3 a day) is counted in convex/auth.ts before the library runs, not here: the library replaces the account's stored code before it calls the sender, so refusing here voided the code already emailed. The send is bounded by RESET_SEND_TIMEOUT_MS."
     },
     {
       "template": "templates/backend/convex/email.ts",
@@ -187,7 +187,7 @@
     {
       "template": "templates/backend/convex/passwordChange.ts",
       "source": "convex/passwordChange.ts",
-      "notes": "Ports MON-659 and MON-646: the row keeps only the code's SHA-256, compared in constant time; 5 requests an hour and 10 guesses per code, counted through rateLimit.guard before the check; an 8-character minimum; the new password set through @convex-dev/auth's modifyAccountCredentials instead of a hand-rolled Scrypt hash; cancelPasswordChange. sha256Hex and timingSafeStringEqual live in this file (upstream: packages/util/src/secrets.ts). Not ported: the account gate (no blocking in the template), the email's settings and support links, relative email-package imports kept."
+      "notes": "Ports MON-659 and MON-646: the row keeps only the code's SHA-256, compared in constant time; 5 requests an hour and 10 guesses per code, counted through rateLimit.guard before the check; an 8-character minimum; the new password set through @convex-dev/auth's modifyAccountCredentials instead of a hand-rolled Scrypt hash; cancelPasswordChange. Beyond upstream: a change ends the account's other sessions (invalidateSessions, keeping the caller's), as the library's own reset does. sha256Hex and timingSafeStringEqual live in this file (upstream: packages/util/src/secrets.ts). Not ported: the account gate (no blocking in the template), the email's settings and support links, relative email-package imports kept."
     },
     {
       "template": "templates/backend/convex/userSettings.ts",

@@ -3,7 +3,7 @@
 import { ConvexError, v } from 'convex/values';
 import { action } from './_generated/server';
 import { internal } from './_generated/api';
-import { getAuthUserId, modifyAccountCredentials } from '@convex-dev/auth/server';
+import { getAuthSessionId, getAuthUserId, invalidateSessions, modifyAccountCredentials } from '@convex-dev/auth/server';
 import { alphabet, generateRandomString } from 'oslo/crypto';
 import { passwordResetEmail } from '../packages/email/src/templates';
 import { sendEmail } from '../packages/email/src/resend';
@@ -118,5 +118,9 @@ export const confirmPasswordChange = action({
       account: { id: email, secret: newPassword },
     });
     await ctx.runMutation(internal.userSettings.clearPasswordChangeCode, { userId });
+    // Every other session ends, as the library's own reset does: a session
+    // someone stole must not outlive the change it was meant to survive.
+    const sessionId = await getAuthSessionId(ctx);
+    await invalidateSessions(ctx, { userId, except: sessionId ? [sessionId] : [] });
   },
 });

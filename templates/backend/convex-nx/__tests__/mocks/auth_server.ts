@@ -5,6 +5,8 @@ export const getAuthUserId = jest.fn();
 export const modifyAccountCredentials = jest.fn(async () => undefined);
 export const createAccount = jest.fn();
 export const retrieveAccount = jest.fn();
+export const getAuthSessionId = jest.fn(async () => null);
+export const invalidateSessions = jest.fn(async () => undefined);
 export const convexAuth = jest.fn(() => ({ auth: {}, signIn: {}, signOut: {}, store: {} }));
 
 /**

@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { ConvexError } from 'convex/values';
-import { modifyAccountCredentials } from '@convex-dev/auth/server';
+import { getAuthSessionId, invalidateSessions, modifyAccountCredentials } from '@convex-dev/auth/server';
 import * as email from '../email';
 import * as passwordChange from '../passwordChange';
 import * as rateLimit from '../rateLimit';
@@ -112,6 +112,25 @@ describe('confirmPasswordChange', () => {
     });
     expect(t.doc(settings)!.passwordChangeCode).toBeUndefined();
     neighbourUntouched();
+  });
+
+  it("ends the account's other sessions, keeping the one that made the change", async () => {
+    const { t, user } = backend();
+    await t.run(passwordChange.requestPasswordChange, {}, { userId: user });
+    jest.mocked(getAuthSessionId).mockResolvedValueOnce('session-1' as never);
+
+    await confirm(t, user, SENT_CODE);
+
+    // A stolen session must not outlive the change.
+    expect(invalidateSessions).toHaveBeenCalledWith(expect.anything(), { userId: user, except: ['session-1'] });
+  });
+
+  it('ends no session when the code is wrong', async () => {
+    const { t, user } = backend();
+    await t.run(passwordChange.requestPasswordChange, {}, { userId: user });
+
+    await expect(confirm(t, user, '00000000')).rejects.toThrow('Invalid code');
+    expect(invalidateSessions).not.toHaveBeenCalled();
   });
 
   it("refuses the neighbour's code", async () => {

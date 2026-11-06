@@ -35,7 +35,8 @@ import { api } from '../../../../convex/_generated/api';
 // carry a stack trace, internals, or whether an account exists.
 const AUTH_MESSAGES = {
   invalidCredentials: 'Invalid email or password. After several failed attempts, wait a while before trying again.',
-  accountExists: 'An account with this email already exists',
+  // Also what a half-finished sign-up hears: signing in sends a new code.
+  accountExists: 'An account with this email already exists. Sign in to finish, or reset your password.',
   signInFailed: 'Sign in failed. Please try again.',
   signUpFailed: 'Sign up failed. Please try again.',
   verifyFailed: 'Verification failed. Check the code and try again.',
@@ -100,7 +101,9 @@ export function useAuth() {
         // A sign-up that matched an existing account and its password signed
         // that account in: undo it, so the form never works as a sign-in.
         // convex/auth.ts refuses that sign-up first; this covers a backend
-        // without it.
+        // without it. A new account isn't signed in until its email code is
+        // verified; drop \`verify\` from convex/auth.ts and remove this too, or
+        // every new account is signed straight out.
         await convexSignOut();
         return { error: AUTH_MESSAGES.accountExists };
       }
