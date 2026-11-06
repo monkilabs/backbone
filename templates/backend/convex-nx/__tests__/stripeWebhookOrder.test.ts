@@ -1,8 +1,9 @@
 /**
- * Stripe webhook deliveries out of order, or twice.
+ * Stripe webhook deliveries out of order, twice, or at the same time.
  *
  * Stripe does not deliver events in the order it created them, retries a
- * delivery that failed for up to three days, and may deliver one event twice.
+ * delivery that failed for up to three days, and may deliver one event twice
+ * or several at once.
  * Each case sends a sequence of signed events to the real handler, on the
  * shared fake backend with the real `plans` mutations, and checks the plan row
  * it leaves. Stripe is an in-memory stand-in holding each subscription as it
@@ -18,6 +19,12 @@ type Fields = Record<string, unknown>;
 
 /** Stripe's account: each subscription as it is now. */
 const mockSubscriptions = new Map<string, Fields>();
+/**
+ * Runs once, inside the next read, after Stripe has answered and before the
+ * caller has the answer: whatever it does happens between that read and the
+ * write the caller makes from it.
+ */
+let mockDuringNextRead: (() => Promise<void>) | null = null;
 
 jest.mock('stripe', () => {
   const RealStripe = jest.requireActual<typeof Stripe>('stripe');
@@ -28,7 +35,11 @@ jest.mock('stripe', () => {
         retrieve: async (id: string) => {
           const found = mockSubscriptions.get(id);
           if (!found) throw new Error(`No such subscription: '${id}'`);
-          return structuredClone(found);
+          const answer = structuredClone(found);
+          const during = mockDuringNextRead;
+          mockDuringNextRead = null;
+          if (during) await during();
+          return answer;
         },
       },
     };
@@ -76,7 +87,7 @@ const event = (type: string, object: Fields, { id = `evt_${++eventCount}`, secon
 
 async function deliver(t: FakeConvex, evt: unknown) {
   const payload = JSON.stringify(evt);
-  const signature = await signer.webhooks.generateTestHeaderStringAsync({ payload, secret: WEBHOOK_SECRET, timestamp: Math.floor(NOW / 1000) });
+  const signature = await signer.webhooks.generateTestHeaderStringAsync({ payload, secret: WEBHOOK_SECRET, timestamp: Math.floor(Date.now() / 1000) });
   const response = await webhook(
     t.actionContext(),
     new Request('https://backend.test/stripe-webhook', { method: 'POST', body: payload, headers: { 'stripe-signature': signature } }),
@@ -109,8 +120,12 @@ const fieldsOf = (row: Fields | null) => {
   return fields;
 };
 
+/** Time moves on, as it does between two reads. */
+const later = (ms: number) => jest.mocked(Date.now).mockReturnValue(NOW + ms);
+
 beforeEach(() => {
   mockSubscriptions.clear();
+  mockDuringNextRead = null;
   jest.spyOn(Date, 'now').mockReturnValue(NOW);
   process.env.STRIPE_SECRET_KEY = 'sk_test_order';
   process.env.STRIPE_WEBHOOK_SECRET = WEBHOOK_SECRET;
@@ -195,7 +210,7 @@ it("the two events that end a subscription leave the same plan in either order",
   expect(await endIn('deleted')).toEqual(updatedFirst);
 });
 
-it('a redelivered checkout does not move the plan back to the older of two subscriptions', async () => {
+it('a redelivered checkout does not move the plan back to the first of two subscriptions', async () => {
   const { t, checkoutCompleted, planOf } = backend();
   stripeHas('sub_first');
   stripeHas('sub_second');
@@ -209,4 +224,112 @@ it('a redelivered checkout does not move the plan back to the older of two subsc
   expect(await deliver(t, first)).toEqual(OK);
 
   expect(planOf()).toEqual(expect.objectContaining({ stripeSubscriptionId: 'sub_second' }));
+});
+
+describe('a delivery handled between another delivery\'s read of the subscription and its write', () => {
+  it("a deletion handled while the checkout grants the plan ends it: no plan stays on a deleted subscription", async () => {
+    const { t, checkoutCompleted, planOf } = backend();
+    stripeHas(SUB);
+    mockDuringNextRead = async () => {
+      later(1000);
+      const ended = stripeHas(SUB, { status: 'canceled' });
+      // No row has the subscription yet, so the deletion finds nothing to end.
+      expect(await deliver(t, event('customer.subscription.deleted', ended))).toEqual(OK);
+    };
+
+    expect(await deliver(t, checkoutCompleted())).toEqual(OK);
+
+    expect(planOf()).toEqual(expect.objectContaining({ plan: 'free', status: 'expired' }));
+  });
+
+  it("a cancellation handled while the checkout grants the plan is kept", async () => {
+    const { t, checkoutCompleted, planOf } = backend();
+    stripeHas(SUB);
+    mockDuringNextRead = async () => {
+      later(1000);
+      expect(await deliver(t, event('customer.subscription.updated', stripeHas(SUB, { cancel_at_period_end: true })))).toEqual(OK);
+    };
+
+    await deliver(t, checkoutCompleted());
+
+    expect(planOf()).toEqual(expect.objectContaining({ plan: 'pro', status: 'active', cancelledAt: NOW + 1000 }));
+  });
+
+  it('an older "past_due" read written after a newer "unpaid" one does not bring the plan back', async () => {
+    const { t, checkoutCompleted, planOf } = backend();
+    stripeHas(SUB);
+    await deliver(t, checkoutCompleted());
+
+    stripeHas(SUB, { status: 'past_due' });
+    mockDuringNextRead = async () => {
+      later(1000);
+      expect(await deliver(t, event('customer.subscription.updated', stripeHas(SUB, { status: 'unpaid' })))).toEqual(OK);
+      expect(planOf()).toEqual(expect.objectContaining({ plan: 'free', status: 'expired' }));
+    };
+    expect(await deliver(t, event('customer.subscription.updated', subscription(SUB, { status: 'past_due' })))).toEqual(OK);
+
+    expect(planOf()).toEqual(expect.objectContaining({ plan: 'free', status: 'expired', stripeSyncedAt: NOW + 1000 }));
+  });
+
+  it('an older "unpaid" read written after a newer "active" one does not end a paid plan', async () => {
+    const { t, checkoutCompleted, planOf } = backend();
+    stripeHas(SUB);
+    await deliver(t, checkoutCompleted());
+
+    stripeHas(SUB, { status: 'unpaid' });
+    mockDuringNextRead = async () => {
+      later(1000);
+      expect(await deliver(t, event('customer.subscription.updated', stripeHas(SUB)))).toEqual(OK);
+    };
+    await deliver(t, event('customer.subscription.updated', subscription(SUB, { status: 'unpaid' })));
+
+    expect(planOf()).toEqual(expect.objectContaining({ plan: 'pro', status: 'active' }));
+  });
+
+  it('an older "cancelled" read written after a newer reactivation does not cancel the plan', async () => {
+    const { t, checkoutCompleted, planOf } = backend();
+    stripeHas(SUB);
+    await deliver(t, checkoutCompleted());
+
+    stripeHas(SUB, { cancel_at_period_end: true });
+    mockDuringNextRead = async () => {
+      later(1000);
+      expect(await deliver(t, event('customer.subscription.updated', stripeHas(SUB)))).toEqual(OK);
+    };
+    await deliver(t, event('customer.subscription.updated', subscription(SUB)));
+
+    expect(planOf()).not.toHaveProperty('cancelledAt');
+  });
+
+  it('a delivery that runs past 10 minutes leaves the event to the redelivery that took it over', async () => {
+    const { t, checkoutCompleted, planOf } = backend();
+    stripeHas(SUB);
+    const completed = checkoutCompleted();
+    const warn = jest.mocked(console.warn);
+    mockDuringNextRead = async () => {
+      later(10 * 60 * 1000);
+      expect(await deliver(t, completed)).toEqual(OK);
+    };
+
+    expect(await deliver(t, completed)).toEqual(OK);
+
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('claim was taken over'), completed.id);
+    expect(t.rows('stripeEvents')).toEqual([expect.objectContaining({ eventId: completed.id, processedAt: NOW + 10 * 60 * 1000 })]);
+    expect(t.rows('stripeEvents')[0]).not.toHaveProperty('inFlight');
+    expect(planOf()).toEqual(expect.objectContaining({ plan: 'pro', status: 'active', stripeSubscriptionId: SUB }));
+  });
+
+  it('a second delivery of the event being handled gets 409, and the first still grants the plan once', async () => {
+    const { t, checkoutCompleted, planOf } = backend();
+    stripeHas(SUB);
+    const completed = checkoutCompleted();
+    mockDuringNextRead = async () => {
+      expect(await deliver(t, completed)).toEqual({ status: 409, body: 'Event in progress' });
+    };
+
+    expect(await deliver(t, completed)).toEqual(OK);
+
+    expect(planOf()).toEqual(expect.objectContaining({ plan: 'pro', status: 'active', stripeSubscriptionId: SUB }));
+    expect(await deliver(t, completed)).toEqual(OK);
+  });
 });

@@ -37,6 +37,12 @@ export default defineSchema({
     createdAt: v.number(),
     stripeCustomerId: v.optional(v.string()),
     stripeSubscriptionId: v.optional(v.string()),
+    /**
+     * When the webhook last read this row's subscription from Stripe. A write
+     * carrying an older read is skipped, so deliveries that read in one order
+     * and write in the other can't undo a newer state.
+     */
+    stripeSyncedAt: v.optional(v.number()),
   })
     .index('by_user', ['userId'])
     // The Stripe webhook finds a plan by the ids Stripe sends.
@@ -49,7 +55,11 @@ export default defineSchema({
    */
   stripeEvents: defineTable({
     eventId: v.string(),
-    /** When the event was claimed, then when it finished. */
+    /**
+     * When the event was claimed, then when it finished. While in flight it
+     * is the claim's token: only the delivery holding that claim may finish
+     * or release it.
+     */
     processedAt: v.number(),
     inFlight: v.optional(v.boolean()),
   })

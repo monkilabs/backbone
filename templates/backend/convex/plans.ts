@@ -61,11 +61,29 @@ export const cancelPlan = mutation({
   },
 });
 
-// Internal only — called from the Stripe webhook handler.
+/**
+ * When the webhook read the subscription from Stripe (`stripeSyncedAt`, taken
+ * before the request; see `readSubscription` in stripe.ts). Two deliveries can
+ * read the subscription in one order and write in the other, so a write
+ * carrying an older read than the row already holds for that subscription is
+ * skipped. A read from the same millisecond is applied.
+ */
+const syncedAt = v.number();
+
+function holdsNewerRead(plan: Doc<'plans'>, stripeSyncedAt: number): boolean {
+  return plan.stripeSyncedAt !== undefined && plan.stripeSyncedAt > stripeSyncedAt;
+}
+
+/**
+ * `checkout.session.completed` for a subscription Stripe is collecting for:
+ * the plan is paid. Returns false, writing nothing, when the row already holds
+ * a newer read of the same subscription.
+ */
 export const upgradePlan = internalMutation({
   args: {
     userId: v.id('users'),
     plan: v.literal('pro'),
+    /** Absent when neither the checkout nor the Price names one: the stored one stays. */
     interval: v.optional(v.union(v.literal('monthly'), v.literal('yearly'))),
     stripeCustomerId: v.string(),
     stripeSubscriptionId: v.string(),
@@ -76,12 +94,15 @@ export const upgradePlan = internalMutation({
      * that cancellation's `subscription.updated` found no plan to mark.
      */
     cancelledAt: v.optional(v.number()),
+    stripeSyncedAt: syncedAt,
   },
-  handler: async (ctx, { userId, plan, interval, stripeCustomerId, stripeSubscriptionId, periodEndsAt, cancelledAt }) => {
+  returns: v.boolean(),
+  handler: async (ctx, { userId, plan, interval, stripeCustomerId, stripeSubscriptionId, periodEndsAt, cancelledAt, stripeSyncedAt }) => {
     const existing = await ctx.db
       .query('plans')
       .withIndex('by_user', (q) => q.eq('userId', userId))
       .first();
+    if (existing?.stripeSubscriptionId === stripeSubscriptionId && holdsNewerRead(existing, stripeSyncedAt)) return false;
 
     const now = Date.now();
     const effectivePeriodEnd = periodEndsAt ?? now + 30 * 24 * 60 * 60 * 1000;
@@ -89,12 +110,13 @@ export const upgradePlan = internalMutation({
     if (existing) {
       await ctx.db.patch(existing._id, {
         plan,
-        interval,
+        ...(interval ? { interval } : {}),
         status: 'active',
         periodEndsAt: effectivePeriodEnd,
         cancelledAt,
         stripeCustomerId,
         stripeSubscriptionId,
+        stripeSyncedAt,
       });
     } else {
       await ctx.db.insert('plans', {
@@ -106,9 +128,46 @@ export const upgradePlan = internalMutation({
         createdAt: now,
         stripeCustomerId,
         stripeSubscriptionId,
+        stripeSyncedAt,
         ...(cancelledAt !== undefined ? { cancelledAt } : {}),
       });
     }
+    return true;
+  },
+});
+
+/**
+ * `checkout.session.completed` for a subscription Stripe isn't collecting for
+ * yet (`incomplete`: the first payment is still pending) or any more
+ * (`unpaid`, `paused`): no paid plan, but the row learns the subscription, so
+ * the `customer.subscription.updated` that makes it active grants the plan.
+ * A paid plan the account has from elsewhere (another subscription, one
+ * granted by hand) is left as it is: `kept_paid_plan`.
+ */
+export const recordUnpaidSubscription = internalMutation({
+  args: {
+    userId: v.id('users'),
+    stripeCustomerId: v.string(),
+    stripeSubscriptionId: v.string(),
+    stripeSyncedAt: syncedAt,
+  },
+  returns: v.union(v.literal('recorded'), v.literal('stale'), v.literal('kept_paid_plan')),
+  handler: async (ctx, { userId, stripeCustomerId, stripeSubscriptionId, stripeSyncedAt }) => {
+    const existing = await ctx.db
+      .query('plans')
+      .withIndex('by_user', (q) => q.eq('userId', userId))
+      .first();
+    const sameSubscription = existing?.stripeSubscriptionId === stripeSubscriptionId;
+    if (existing && sameSubscription && holdsNewerRead(existing, stripeSyncedAt)) return 'stale';
+    if (existing && !sameSubscription && isEffectivePro(existing)) return 'kept_paid_plan';
+
+    const unpaid = { plan: 'free' as const, status: 'expired' as const, stripeCustomerId, stripeSubscriptionId, stripeSyncedAt };
+    if (existing) {
+      await ctx.db.patch(existing._id, { ...unpaid, cancelledAt: undefined });
+    } else {
+      await ctx.db.insert('plans', { userId, ...unpaid, createdAt: Date.now() });
+    }
+    return 'recorded';
   },
 });
 
@@ -137,17 +196,24 @@ export const downgradeExpiredPlan = internalMutation({
 /**
  * A subscription that stopped being paid for (`unpaid`, `canceled`,
  * `incomplete_expired`, `paused`) ends the plan. The subscription id stays on
- * the row, because Stripe can still bring the subscription back to `active`
- * (a late payment, a resume), and `syncSubscriptionPlan` then restores the
- * plan. Returns the user when this ended a live plan, null otherwise.
+ * the row, because Stripe can still bring an unpaid or paused subscription
+ * back to `active` (a late payment, a resume), and `syncSubscriptionPlan` then
+ * restores the plan. Returns the user when this ended a live plan, null
+ * otherwise.
  */
 export const endSubscriptionPlan = internalMutation({
-  args: { stripeSubscriptionId: v.string() },
+  args: { stripeSubscriptionId: v.string(), stripeSyncedAt: syncedAt },
   returns: v.union(v.id('users'), v.null()),
-  handler: async (ctx, { stripeSubscriptionId }) => {
+  handler: async (ctx, { stripeSubscriptionId, stripeSyncedAt }) => {
     const plan = await planBySubscription(ctx, stripeSubscriptionId);
-    if (!plan || plan.status === 'expired') return null;
-    await ctx.db.patch(plan._id, { plan: 'free', status: 'expired', cancelledAt: undefined });
+    if (!plan || holdsNewerRead(plan, stripeSyncedAt)) return null;
+    if (plan.status === 'expired') {
+      // Already ended, but this read is newer: record it, or an older
+      // "active" read arriving next would bring the plan back.
+      await ctx.db.patch(plan._id, { stripeSyncedAt });
+      return null;
+    }
+    await ctx.db.patch(plan._id, { plan: 'free', status: 'expired', cancelledAt: undefined, stripeSyncedAt });
     return plan.userId;
   },
 });
@@ -157,6 +223,7 @@ export const endSubscriptionPlan = internalMutation({
  * `past_due`), as Stripe has it now: the plan is paid, for the period and
  * interval Stripe reports, and cancelled exactly when the subscription is set
  * to end at the period end. Also restores a plan `endSubscriptionPlan` ended.
+ * Returns false, writing nothing, when the row holds a newer read.
  */
 export const syncSubscriptionPlan = internalMutation({
   args: {
@@ -165,10 +232,12 @@ export const syncSubscriptionPlan = internalMutation({
     interval: v.optional(v.union(v.literal('monthly'), v.literal('yearly'))),
     periodEndsAt: v.number(),
     cancelAtPeriodEnd: v.boolean(),
+    stripeSyncedAt: syncedAt,
   },
-  handler: async (ctx, { stripeSubscriptionId, interval, periodEndsAt, cancelAtPeriodEnd }) => {
+  returns: v.boolean(),
+  handler: async (ctx, { stripeSubscriptionId, interval, periodEndsAt, cancelAtPeriodEnd, stripeSyncedAt }) => {
     const plan = await planBySubscription(ctx, stripeSubscriptionId);
-    if (!plan) return;
+    if (!plan || holdsNewerRead(plan, stripeSyncedAt)) return false;
     await ctx.db.patch(plan._id, {
       plan: 'pro',
       status: 'active',
@@ -177,7 +246,9 @@ export const syncSubscriptionPlan = internalMutation({
       // Keep the date of a cancellation already recorded: every later update
       // of a cancelled subscription would otherwise move it.
       cancelledAt: cancelAtPeriodEnd ? (plan.cancelledAt ?? Date.now()) : undefined,
+      stripeSyncedAt,
     });
+    return true;
   },
 });
 
