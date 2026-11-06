@@ -39,8 +39,9 @@ inputs:
   # NEXT_PUBLIC_* build-args are baked into the client bundle at `next build`,
   # so they are part of the image's identity — not runtime config.
   next-public-convex-url:
-    description: Public Convex URL baked into the web image at build time.
-    required: true
+    description: Public Convex URL baked into the web image at build time (none on a non-Convex backend).
+    required: false
+    default: ''
   next-public-site-url:
     description: Canonical site URL baked into the web image at build time.
     required: true

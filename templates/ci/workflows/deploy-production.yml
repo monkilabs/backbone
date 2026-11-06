@@ -98,15 +98,21 @@ jobs:
       # that inherits production URLs talks to the production backend.
       - name: Verify the production plane is configured
         env:
+          # >>> convex-deploy
           CONVEX_URL: ${{ vars.NEXT_PUBLIC_CONVEX_URL }}
+          # <<< convex-deploy
           SITE_URL: ${{ vars.NEXT_PUBLIC_SITE_URL }}
           DOKKU_APP: ${{ vars.DOKKU_APP }}
           DOKKU_HOST: ${{ vars.DOKKU_HOST }}
           DOKKU_SSH_KNOWN_HOSTS: ${{ vars.DOKKU_SSH_KNOWN_HOSTS }}
         run: |
           set -euo pipefail
+          required=(SITE_URL DOKKU_APP DOKKU_HOST DOKKU_SSH_KNOWN_HOSTS)
+          # >>> convex-deploy
+          required+=(CONVEX_URL)
+          # <<< convex-deploy
           missing=()
-          for v in CONVEX_URL SITE_URL DOKKU_APP DOKKU_HOST DOKKU_SSH_KNOWN_HOSTS; do
+          for v in "${required[@]}"; do
             [ -n "${!v:-}" ] || missing+=("$v")
           done
           if [ ${#missing[@]} -gt 0 ]; then
@@ -114,7 +120,10 @@ jobs:
             echo "Set them as environment variables on the production environment." >&2
             exit 1
           fi
-          echo "production plane: $SITE_URL -> $CONVEX_URL"
+          echo "production plane: $SITE_URL"
+          # >>> convex-deploy
+          echo "production backend: $CONVEX_URL"
+          # <<< convex-deploy
 
   build:
     name: Build + sign
@@ -147,7 +156,9 @@ jobs:
             ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:sha-${{ needs.prepare.outputs.sha }}
           ghcr-username: ${{ github.actor }}
           ghcr-token: ${{ secrets.GITHUB_TOKEN }}
+          # >>> convex-deploy
           next-public-convex-url: ${{ vars.NEXT_PUBLIC_CONVEX_URL }}
+          # <<< convex-deploy
           next-public-site-url: ${{ vars.NEXT_PUBLIC_SITE_URL }}
 
   # >>> convex-deploy
