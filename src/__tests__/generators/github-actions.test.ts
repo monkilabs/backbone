@@ -215,6 +215,13 @@ describe('generateGithubActions', () => {
         [realJoin(ciRoot, 'actions/build-web-image/action.yml')]:
           'name: Build web image\nsteps:\n  - name: Verify the pushed architecture\n',
         [realJoin(ciRoot, 'actions/deploy-dokku/action.yml')]: 'name: Deploy app (Dokku)\n',
+        [realJoin(ciRoot, 'scripts/verify-workflow-yaml.mjs')]: "import { parseDocument } from 'yaml';\n",
+        // The monorepo generator writes this before the GitHub Actions one runs.
+        [join(OUT_DIR, 'package.json')]: JSON.stringify({
+          name: 'my-project',
+          scripts: { 'verify:workflow-shells': 'node scripts/verify-workflow-shells.mjs' },
+          devDependencies: { nx: '^22.0.0' },
+        }),
       });
     };
 
@@ -242,6 +249,41 @@ describe('generateGithubActions', () => {
 
       const workflow = vol.readFileSync(join(OUT_DIR, '.github/workflows/coverage-baseline.yml'), 'utf8') as string;
       expect(workflow).toContain('Coverage Baseline');
+    });
+
+    // ci.yml runs `npm run verify:workflow-yaml`; without the script, the npm
+    // script or the `yaml` package it imports, every PR fails at that step.
+    it('installs the workflow-YAML guard with its npm script and its parser', async () => {
+      await seedCiTemplates();
+      const { generateGithubActions } = await import('../../cli/generators/github-actions.js');
+      await generateGithubActions('my-project', OUT_DIR, richOptions());
+
+      expect(vol.readFileSync(join(OUT_DIR, 'scripts/verify-workflow-yaml.mjs'), 'utf8')).toContain("from 'yaml'");
+      const pkg = JSON.parse(vol.readFileSync(join(OUT_DIR, 'package.json'), 'utf8') as string) as {
+        scripts: Record<string, string>;
+        devDependencies: Record<string, string>;
+      };
+      expect(pkg.scripts['verify:workflow-yaml']).toBe('node scripts/verify-workflow-yaml.mjs');
+      expect(pkg.devDependencies['yaml']).toMatch(/^\^2\./);
+      // Merged into what the monorepo generator wrote, not written over it.
+      expect(pkg.scripts['verify:workflow-shells']).toBe('node scripts/verify-workflow-shells.mjs');
+      expect(pkg.devDependencies['nx']).toBe('^22.0.0');
+    });
+
+    it('fails visibly when there is no package.json to wire the guard into', async () => {
+      await seedCiTemplates();
+      vol.unlinkSync(join(OUT_DIR, 'package.json'));
+      const { generateGithubActions } = await import('../../cli/generators/github-actions.js');
+      await expect(generateGithubActions('my-project', OUT_DIR, richOptions())).rejects.toThrow(
+        /package\.json is missing/,
+      );
+    });
+
+    it('leaves the simple path without the guard or a package.json edit', async () => {
+      const { generateGithubActions } = await import('../../cli/generators/github-actions.js');
+      await generateGithubActions('my-project', OUT_DIR, makeOptions());
+      expect(vol.existsSync(join(OUT_DIR, 'scripts/verify-workflow-yaml.mjs'))).toBe(false);
+      expect(vol.existsSync(join(OUT_DIR, 'package.json'))).toBe(false);
     });
 
     it('keeps the convex-verify block for convex backends', async () => {

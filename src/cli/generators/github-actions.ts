@@ -189,6 +189,42 @@ async function copyTemplate(
 }
 
 /**
+ * The `yaml` range the workflow-YAML guard is written against: `parseDocument`
+ * with `uniqueKeys` reporting duplicate keys as errors, as in 2.x. Only this
+ * generator adds it, so it lives here rather than in TEMPLATE_VERSIONS.
+ */
+const YAML_VERSION = '^2.9.1';
+
+/**
+ * Installs scripts/verify-workflow-yaml.mjs and wires `npm run
+ * verify:workflow-yaml`, which ci.yml runs. The script imports `yaml`, so the
+ * dependency is declared here too: a guard that cannot load fails every PR.
+ */
+async function addWorkflowYamlGuard(outDir: string): Promise<void> {
+  const scriptsDir = join(outDir, 'scripts');
+  await mkdir(scriptsDir, { recursive: true });
+  await copyTemplate(
+    join(CI_TEMPLATE_DIR, 'scripts', 'verify-workflow-yaml.mjs'),
+    join(scriptsDir, 'verify-workflow-yaml.mjs'),
+  );
+
+  const pkgPath = join(outDir, 'package.json');
+  const pkgRaw = await readFile(pkgPath, 'utf8').catch((err: unknown) => {
+    throw new Error(
+      `[GitHub Actions] ${pkgPath} is missing; the monorepo generator must run first (${String(err)})`,
+    );
+  });
+  const pkg = JSON.parse(pkgRaw) as {
+    scripts?: Record<string, string>;
+    devDependencies?: Record<string, string>;
+    [key: string]: unknown;
+  };
+  pkg.scripts = { ...pkg.scripts, 'verify:workflow-yaml': 'node scripts/verify-workflow-yaml.mjs' };
+  pkg.devDependencies = { ...pkg.devDependencies, yaml: YAML_VERSION };
+  await writeFile(pkgPath, JSON.stringify(pkg, null, 2) + '\n', 'utf8');
+}
+
+/**
  * Rich path (Nx + Next.js + Playwright): the full pipeline —
  * `ci.yml` (read-only: nx affected lint/typecheck/test-coverage/build + e2e
  * with browser caching), `coverage-baseline.yml` (the ratchet, committed on
@@ -229,6 +265,7 @@ export async function generateGithubActions(
     join(workflowsDir, 'coverage-baseline.yml'),
   );
   await copyTemplate(join(CI_TEMPLATE_DIR, 'workflows', 'tag.yml'), join(workflowsDir, 'tag.yml'));
+  await addWorkflowYamlGuard(outDir);
   await copyTemplate(
     join(CI_TEMPLATE_DIR, 'dependabot.yml'),
     join(outDir, '.github', 'dependabot.yml'),

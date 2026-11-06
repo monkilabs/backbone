@@ -78,6 +78,14 @@ jobs:
       - name: Verify workflow shells
         run: npm run verify:workflow-shells
 
+      # GitHub validates a composite action only when a job LOADS it, and the
+      # deploy workflows never run for a `.github/**` change, so a broken
+      # composite merges green and dies on the next real deploy. This parses
+      # every workflow and action strictly (a duplicate key is an error) and
+      # checks each call site against the composite's declared inputs.
+      - name: Verify workflow YAML
+        run: npm run verify:workflow-yaml
+
       # Libraries with no build target are otherwise never type-checked: a
       # type error in one surfaces only if an app build happens to compile the
       # offending file, and never for code no app imports. Each project's

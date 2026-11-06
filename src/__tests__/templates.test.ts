@@ -194,6 +194,17 @@ describe('templates/ci token permissions and the coverage ratchet', () => {
     expect(workflow).toMatch(/concurrency:\s*\n\s+group: coverage-baseline\s*\n\s+cancel-in-progress: false/);
   });
 
+  // A composite is validated only when a job loads it, so a duplicate key or a
+  // call site out of step with the action merges green and fails the deploy.
+  it('runs the strict workflow-YAML guard in PR CI', () => {
+    expect(read('ci/workflows/ci.yml')).toContain('run: npm run verify:workflow-yaml');
+    const guard = read('ci/scripts/verify-workflow-yaml.mjs');
+    expect(guard).toContain('uniqueKeys: true');
+    expect(guard).toContain('does not pass required input');
+    expect(guard).toContain('is declared but never referenced');
+    expect(guard).toContain('process.exit(1)');
+  });
+
   // Libraries with no build target are otherwise never type-checked.
   it('typechecks the affected projects in PR CI', () => {
     expect(read('ci/workflows/ci.yml')).toContain(
@@ -228,6 +239,20 @@ describe('templates/ci token permissions and the coverage ratchet', () => {
     expect(read('ci/workflows/ci.yml')).toContain(
       'key: playwright-${{ runner.os }}-${{ runner.arch }}-${{ steps.playwright-version.outputs.version }}',
     );
+  });
+});
+
+describe('templates/ci stays generic', () => {
+  // Ported from a product repo, where comments name the product, its sibling
+  // repos and its tracker. None of that belongs in a scaffolded project.
+  it('names no upstream product, sibling repo or tracker id', () => {
+    const walk = (dir: string): string[] =>
+      readdirSync(join(TEMPLATES, dir), { withFileTypes: true }).flatMap((entry) =>
+        entry.isDirectory() ? walk(`${dir}/${entry.name}`) : [`${dir}/${entry.name}`],
+      );
+    for (const file of walk('ci')) {
+      expect(read(file), file).not.toMatch(/tinybear|reevo|hospitality-sites|\bMON-\d+|\bLES-\d+/i);
+    }
   });
 });
 
