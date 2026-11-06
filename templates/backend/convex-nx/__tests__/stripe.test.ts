@@ -7,7 +7,7 @@
  * verified by the real library. `stripeWebhookOrder.test.ts` covers sequences
  * of deliveries.
  */
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type Stripe from 'stripe';
 import * as plans from '../plans';
@@ -727,12 +727,20 @@ describe('the plan mutations the webhook makes', () => {
 describe('plan lookups', () => {
   // The fake backend returns the same rows for a full-table scan as for an
   // index, so a scan can only be caught in the source: every read of these
-  // tables must start with withIndex.
-  it.each(['plans.ts', 'stripe.ts'])('%s reads plans and stripeEvents through an index only', (file) => {
-    const source = readFileSync(join(__dirname, '..', file), 'utf8');
-    const reads = [...source.matchAll(/\.query\(\s*'(plans|stripeEvents)'\s*\)\s*\.(\w+)/g)].map(([, table, next]) => `${table}.${next}`);
+  // tables, in any backend file, must start with withIndex.
+  it('every backend file reads plans and stripeEvents through an index only', () => {
+    const dir = join(__dirname, '..');
+    const reads = readdirSync(dir)
+      .filter((file) => file.endsWith('.ts'))
+      .flatMap((file) =>
+        [...readFileSync(join(dir, file), 'utf8').matchAll(/\.query\(\s*(['"`])(plans|stripeEvents)\1\s*\)\s*\.(\w+)/g)].map(
+          ([, , table, next]) => `${file}: ${table}.${next}`,
+        ),
+      );
 
-    expect(reads.length).toBeGreaterThan(0);
+    // Both read these tables: a pattern that matched nothing would pass on its own.
+    expect(reads.some((read) => read.startsWith('plans.ts: '))).toBe(true);
+    expect(reads.some((read) => read.startsWith('stripe.ts: '))).toBe(true);
     expect(reads.filter((read) => !read.endsWith('.withIndex'))).toEqual([]);
   });
 });

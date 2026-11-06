@@ -280,8 +280,13 @@ export const handleStripeWebhook = httpAction(async (ctx, request) => {
         // completion arrives, its own `subscription.deleted` already handled.
         // Granting now would give a whole period that nobody pays for.
         if (FINAL_SUBSCRIPTION_STATUSES.has(subscription.status)) {
+          // An earlier attempt of this event may have granted the plan and
+          // then failed, with the deletion handled before that grant: end it,
+          // as no later event for this subscription will. Without a row
+          // holding the subscription, this changes nothing.
+          await applySubscription(ctx, subscription, readAt);
           // The customer paid at checkout and gets no plan; nobody else would notice.
-          console.error('[Stripe] Checkout completed for a subscription that has already ended. No plan granted: check in Stripe whether the payment needs a refund.', {
+          console.error('[Stripe] Checkout completed for a subscription that has already ended. No plan granted, and any an earlier attempt of this event granted is ended: check in Stripe whether the payment needs a refund.', {
             userId,
             subscriptionId,
             status: subscription.status,

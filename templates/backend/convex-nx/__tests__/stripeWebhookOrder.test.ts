@@ -242,6 +242,31 @@ describe('a delivery handled between another delivery\'s read of the subscriptio
     expect(planOf()).toEqual(expect.objectContaining({ plan: 'free', status: 'expired' }));
   });
 
+  it('a checkout that failed after granting the plan, retried once its subscription is deleted, ends the plan', async () => {
+    const { t, checkoutCompleted, planOf } = backend();
+    stripeHas(SUB);
+    const completed = checkoutCompleted();
+    mockDuringNextRead = async () => {
+      later(1000);
+      const ended = stripeHas(SUB, { status: 'canceled' });
+      // No row has the subscription yet, so the deletion finds nothing to end.
+      expect(await deliver(t, event('customer.subscription.deleted', ended))).toEqual(OK);
+      // The checkout's second read, after it granted the plan, fails.
+      mockDuringNextRead = async () => {
+        throw new Error('Stripe is unavailable');
+      };
+    };
+
+    await expect(deliver(t, completed)).rejects.toThrow('Stripe is unavailable');
+    expect(planOf()).toEqual(expect.objectContaining({ plan: 'pro', status: 'active', stripeSubscriptionId: SUB }));
+
+    // Stripe retries the delivery that failed; no other event for this subscription will come.
+    later(60 * 60 * 1000);
+    expect(await deliver(t, completed)).toEqual(OK);
+
+    expect(planOf()).toEqual(expect.objectContaining({ plan: 'free', status: 'expired', stripeSubscriptionId: SUB }));
+  });
+
   it("a cancellation handled while the checkout grants the plan is kept", async () => {
     const { t, checkoutCompleted, planOf } = backend();
     stripeHas(SUB);
