@@ -37,5 +37,22 @@ export default defineSchema({
     createdAt: v.number(),
     stripeCustomerId: v.optional(v.string()),
     stripeSubscriptionId: v.optional(v.string()),
-  }).index('by_user', ['userId']),
+  })
+    .index('by_user', ['userId'])
+    // The Stripe webhook finds a plan by the ids Stripe sends.
+    .index('by_stripe_subscription', ['stripeSubscriptionId'])
+    .index('by_stripe_customer', ['stripeCustomerId']),
+
+  /**
+   * Stripe webhook events already handled, so a redelivered event changes
+   * nothing. `inFlight` is set while a delivery holds the claim.
+   */
+  stripeEvents: defineTable({
+    eventId: v.string(),
+    /** When the event was claimed, then when it finished. */
+    processedAt: v.number(),
+    inFlight: v.optional(v.boolean()),
+  })
+    .index('by_event_id', ['eventId'])
+    .index('by_processed_at', ['processedAt']),
 });

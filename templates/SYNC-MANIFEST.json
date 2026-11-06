@@ -149,7 +149,7 @@
     {
       "template": "templates/backend/convex/schema.ts",
       "source": "convex/schema.ts",
-      "notes": "authTables plus the template's three tables only (emailLocales, userSettings, plans); upstream's product tables (stories, themes, gifts, referrals, rateLimitAttempts, stripeEvents, …) are out of scope, so port only commits that touch these three. plans.plan is free|pro (upstream free|premium|family|admin) with no source, cost-cap, quota-reset or country fields; userSettings names the code expiry passwordChangeCodeExpiresAt (upstream passwordChangeExpiresAt) and has no notification flags. MON-695 ports the emailLocales by_createdAt index."
+      "notes": "authTables plus the template's four tables only (emailLocales, userSettings, plans, stripeEvents); upstream's product tables (stories, themes, gifts, referrals, rateLimitAttempts, …) are out of scope, so port only commits that touch these four. plans.plan is free|pro (upstream free|premium|family|admin) with no source, cost-cap, quota-reset or country fields; userSettings names the code expiry passwordChangeCodeExpiresAt (upstream passwordChangeExpiresAt) and has no notification flags. MON-695 ports the emailLocales by_createdAt index; the plans by_stripe_subscription and by_stripe_customer indexes (92d91c0e); and stripeEvents with by_event_id and by_processed_at and the inFlight claim flag (bbc6bd9, 92d91c0e, 993a8d18). NOT ported on plans: paymentFailingSince, stripePrice, firstStripeSubscriptionId, immediateStartConsent and storeAccess (see the plans.ts note), and f8e7283e's removal of trialEndsAt."
     },
     {
       "template": "templates/backend/convex/auth.ts",
@@ -178,7 +178,8 @@
     },
     {
       "template": "templates/backend/convex/http.ts",
-      "source": "convex/http.ts"
+      "source": "convex/http.ts",
+      "notes": "the auth routes and POST /stripe-webhook only. NOT ported: upstream's /revenuecat-webhook route (40e1fc1c, MON-372), App Store and Google Play billing the template doesn't have."
     },
     {
       "template": "templates/backend/convex/convex.config.ts",
@@ -197,12 +198,12 @@
     {
       "template": "templates/backend/convex/plans.ts",
       "source": "convex/plans.ts",
-      "notes": "one paid tier: plan is free|pro, so isEffectivePro/isEffectivePaid stand in for upstream's tier helpers; no isUserOnFreeTier, no updateSubscriptionTier (in-place tier change), no daily-quota reset, no analytics. MON-695 ports the cancelPlan guard that refuses while stripeSubscriptionId is set (Stripe would keep charging; the billing portal cancels)."
+      "notes": "one paid tier: plan is free|pro, so the exported isEffectivePro (also read by stripe.ts) stands in for upstream's resolveEffectivePlan/describePlan (e464e4c7), with no admin tier, store access or `source` field: a plan is Stripe's when it has a stripeSubscriptionId. No isUserOnFreeTier, no daily-quota reset, no analytics. MON-695 ports: the cancelPlan guard that refuses while stripeSubscriptionId is set (92d91c0e, MON-588; the billing portal cancels at Stripe); planBySubscription on the by_stripe_subscription index for every webhook mutation, replacing full-table filters (92d91c0e); downgradeExpiredPlan returning the user only when it ended a live plan, and endSubscriptionPlan, which ends the plan on a status but keeps the subscription id so a recovery restores it (92d91c0e); upgradePlan's cancelledAt for a cancellation made before the checkout was handled (b331ac74, MON-600). Upstream's updateSubscriptionTier and markSubscriptionCancelled are one mutation here, syncSubscriptionPlan: plan, status, interval, period and cancellation in one transaction, and a recorded cancellation keeps its date where upstream re-stamps it on every update. NOT ported: paymentFailingSince/setPaymentFailing (993a8d18, MON-588; no billing UI here reads it); recordStripePrice (4815e6e4, admin finance); firstStripeSubscriptionId and immediateStartConsent (27657b79, the EU withdrawal flow); gifts, the waitlist month and the admin's plan switch (484263dd, 4b4d93e1, 8e6148d4); getActiveUserId (2b56e684, no account blocking here); f8e7283e's removal of trialEndsAt (kept for a project that adds a trial); bdafb3b1 (gift time and comments)."
     },
     {
       "template": "templates/backend/convex/stripe.ts",
       "source": "convex/stripe.ts",
-      "notes": "checkout by price-ID env vars (STRIPE_PRO_MONTHLY_PRICE_ID / STRIPE_PRO_YEARLY_PRICE_ID), not upstream's lookup_key catalogue; one tier, so subscription.updated only tracks cancel and reactivate; no billing-details action, gifts, store billing, Telegram or emails (TODOs mark where). NOT ported, and older than the anchor so the drift check never lists it: webhook idempotency on event.id through a stripeEvents table (bbc6bd9, MON-243 H1), so the template processes a redelivered event again."
+      "notes": "checkout by price-ID env vars (STRIPE_PRO_MONTHLY_PRICE_ID / STRIPE_PRO_YEARLY_PRICE_ID), not upstream's lookup_key catalogue; one tier; `new Stripe()` directly, no stripeClient module; TODOs mark where emails and team alerts go (no Telegram, email or analytics plumbing). MON-695 ports: claim-once webhook idempotency on event.id in a stripeEvents table (claimEvent/finishEvent/releaseEvent: a redelivery is skipped, a concurrent one gets 409, a claim held 10 minutes is taken over, a failed handler releases it), from bbc6bd9 (MON-243 H1, older than the anchor) and 993a8d18 (MON-588). Handled ids are forgotten after 30 days by finishEvent, 10 per finished event, where upstream runs pruneProcessedEvents from a daily cron: crons.ts carries no Stripe job here. subscription.updated reads the subscription back from Stripe (056492b4, MON-623); ends the plan on canceled, unpaid, incomplete_expired and paused, keeps it on past_due, logs and leaves any other status, and restores a recovered subscription (92d91c0e, MON-588). checkout.session.completed grants nothing for a subscription that has already ended, and keeps a cancellation made before it (b331ac74, MON-600); it logs a second live subscription for one account and keeps the newer (92d91c0e). createCheckoutSession refuses while the account has a live Stripe subscription (e464e4c7, MON-577; a4598e66's gift-term variant has no counterpart). The interval falls back to the Price's recurring interval (e464e4c7). Redirects use SITE_URL, normalised and refused when unset or not http(s), as upstream does (d36869d4, MON-481); the template read NEXT_PUBLIC_SITE_URL, which the Convex deployment doesn't have, with a localhost fallback. getUserByStripeCustomer uses the by_stripe_customer index (92d91c0e); getUserBySubscription is gone, unused, as upstream (e350ea93). NOT ported: the email-first user lookup in checkout.session.completed (41b5d192, MON-304, older than the anchor): metadata.convexUserId is written only by createCheckoutSession, with the secret key, from the signed-in user, while a checkout email can be typed by the buyer. paymentFailingSince and the past_due notice (993a8d18; no billing UI here); the charged-currency price and recordStripePrice (92d91c0e, 4815e6e4); safely() around the post-grant side effects (a4598e66; the template has none yet); refund and dispute alerts and the Telegram notices (92d91c0e, 973f2fe9); getBillingDetails and the portal's subscription_cancel flow (older than the anchor); gifts, story packs, the withdrawal, store billing, the admin's plan switch and account blocking (484263dd, c780e084, 27657b79, 6e38dba7, 4815e6e4, 73e50dbe, 8e6148d4, 2b56e684); the E2E fake-Stripe client (db564323); comment and docs commits (30d8863a, bdafb3b1)."
     },
     {
       "template": "templates/backend/convex/project.json",
@@ -258,6 +259,16 @@
       "template": "templates/backend/convex-nx/__tests__/plans.test.ts",
       "source": "convex/__tests__/plans.test.ts",
       "notes": "cancelPlan only, on the fake backend with a neighbour's Stripe plan; upstream also covers tiers, quotas, gifts and the waitlist month the template doesn't have."
+    },
+    {
+      "template": "templates/backend/convex-nx/__tests__/stripe.test.ts",
+      "source": "convex/__tests__/stripe.test.ts",
+      "notes": "written for the template, on the fake backend beside a neighbour's live subscription: checkout (the one-subscription guard, SITE_URL), the portal, the webhook's event claims and pruning, each event type, and the plans mutations it calls. `stripe` is mocked at the module boundary, but its webhooks object is the real library's, so every event is signed and verified; upstream mocks constructEventAsync here and covers billing details, lookup keys, emails, Telegram, gifts and withdrawals the template doesn't have."
+    },
+    {
+      "template": "templates/backend/convex-nx/__tests__/stripeWebhookOrder.test.ts",
+      "source": "convex/__tests__/stripeWebhookOrder.test.ts",
+      "notes": "the orderings upstream's suite covers that apply to one tier with no emails: subscription events before the checkout, a checkout after the deletion, a stale update after a cancellation, an update after the deletion, both orders of the ending events, and a redelivered checkout after a second subscription. `stripe` itself is mocked (upstream mocks its stripeClient module), keeping the real webhooks object."
     },
     {
       "template": "templates/backend/convex-nx/__tests__/emailLocale.test.ts",
