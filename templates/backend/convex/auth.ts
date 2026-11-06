@@ -39,11 +39,23 @@ const messageOf = (e: unknown) => (e instanceof Error ? e.message : String(e));
 const codeOf = (e: unknown) => (e instanceof ConvexError ? (e.data as { code?: unknown } | null)?.code : undefined);
 const isRateLimited = (e: unknown) => codeOf(e) === 'RateLimited';
 
+/**
+ * The error the client gets for one a code flow threw: a wrong, expired or
+ * used code, another account's code and an unknown address all answer
+ * InvalidCode, so the code step can't tell anyone who has an account.
+ */
+function toCodeFlowError(e: unknown): unknown {
+  const clientError = toClientAuthError(e);
+  if (CODE_ERRORS.has(messageOf(e)) || codeOf(clientError) === 'InvalidCredentials') {
+    return new ConvexError({ code: 'InvalidCode' });
+  }
+  return clientError;
+}
+
 /** The error the client gets for one the Password provider threw. */
 export function toClientAuthError(e: unknown): unknown {
   const message = messageOf(e);
   if (CREDENTIAL_ERRORS.has(message)) return new ConvexError({ code: 'InvalidCredentials' });
-  if (CODE_ERRORS.has(message)) return new ConvexError({ code: 'InvalidCode' });
   // The library's refusal when two sign-ups for one address race each other.
   if (/^Account .* already exists$/.test(message)) return new ConvexError({ code: 'AccountExists' });
   return e;
@@ -117,7 +129,12 @@ async function resetWithoutTells(ctx: unknown, email: string | undefined, reset:
 function requireCodeCheck(name: string, codeProvider: unknown): void {
   if (codeProvider === undefined) return;
   const resolved: unknown = typeof codeProvider === 'function' ? (codeProvider as () => unknown)() : codeProvider;
-  if (typeof (resolved as { authorize?: unknown } | null)?.authorize !== 'function') {
+  // The library calls the provider with its `options` assigned over it
+  // (providerDefaults), so `Email({ authorize: undefined })`, which keeps a
+  // check at the top and removes it in `options`, has none. Check that shape.
+  const options = (resolved as { options?: unknown } | null)?.options;
+  const called = { ...(resolved as object | null), ...(typeof options === 'object' && options !== null ? options : {}) };
+  if (typeof (called as { authorize?: unknown }).authorize !== 'function') {
     throw new Error(`convex/auth.ts: the ${name} code provider has no authorize, so it would accept a code sent to any account`);
   }
 }
@@ -142,12 +159,24 @@ export function passwordWithSafeErrors(config: PasswordConfig): ReturnType<typeo
       const { id } = await accountOf(config, params, ctx);
       return resetWithoutTells(ctx, id, () => authorize(params, ctx, ...rest));
     }
-    // Without a code, the library emails a fresh one to an existing account
-    // (replacing the one already sent) and refuses an unknown address: an
-    // account check that also voids codes. No client of the template asks for
-    // it, so every address gets the same refusal.
-    if (flow === 'email-verification' && params.code === undefined) {
-      throw new ConvexError({ code: 'InvalidCredentials' });
+    if (typeof flow === 'string' && CODE_FLOWS.has(flow)) {
+      // A code flow takes a code and the address it was sent to. Without a
+      // code the library emails a fresh one instead: for reset-verification,
+      // to any address, past the reset limit, creating a user for an unknown
+      // one; for email-verification, replacing the code already sent. No
+      // client of the template asks for that.
+      // The library changes the password of the address the profile derives,
+      // while the code providers check params.email (codeMustBelongToEmail):
+      // a profile that derived another address would let a code change it.
+      const { id } = await accountOf(config, params, ctx);
+      if (typeof params.code !== 'string' || typeof params.email !== 'string' || id !== params.email) {
+        throw new ConvexError({ code: 'InvalidCode' });
+      }
+      try {
+        return await authorize(params, ctx, ...rest);
+      } catch (e) {
+        throw toCodeFlowError(e);
+      }
     }
     // The library's sign-up for an existing address signs that account in when
     // the password matches, and doesn't count a wrong one toward the lockout:
@@ -161,13 +190,7 @@ export function passwordWithSafeErrors(config: PasswordConfig): ReturnType<typeo
     try {
       return await authorize(params, ctx, ...rest);
     } catch (e) {
-      const clientError = toClientAuthError(e);
-      // Where a code is checked, an unknown address answers like a wrong
-      // code, so the code step can't tell anyone who has an account.
-      if (typeof flow === 'string' && CODE_FLOWS.has(flow) && codeOf(clientError) === 'InvalidCredentials') {
-        throw new ConvexError({ code: 'InvalidCode' });
-      }
-      throw clientError;
+      throw toClientAuthError(e);
     }
   };
   return provider;

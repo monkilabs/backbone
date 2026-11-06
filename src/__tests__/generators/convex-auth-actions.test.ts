@@ -143,6 +143,17 @@ describe('the standalone useAuth', () => {
   });
 
   it.each([
+    ['verifyEmail', (auth: Auth) => auth.verifyEmail('ada@example.com', '123456')],
+    ['confirmPasswordReset', (auth: Auth) => auth.confirmPasswordReset('ada@example.com', '123456', 'hunter2hunter2')],
+  ])('%s says the code is wrong or expired, without logging it as a failure', async (_flow, act) => {
+    const { auth, signIn } = load();
+    signIn.mockRejectedValue(new FakeConvexError({ code: 'InvalidCode' }));
+
+    expect((await act(auth)).error).toBe('That code is wrong or has expired. Check it, or start again to get a new one.');
+    expect(console.error).not.toHaveBeenCalled();
+  });
+
+  it.each([
     ['the server refuses an existing address', new FakeConvexError({ code: 'AccountExists' })],
     ['a dev deployment reports a racing sign-up', devError('Account ada@example.com already exists')],
   ])('tells a sign-up that the account already exists when %s', async (_case, error) => {

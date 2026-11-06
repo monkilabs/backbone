@@ -156,16 +156,43 @@ describe('sign-up', () => {
 });
 
 describe('email verification', () => {
+  // Without a code the library emails a fresh one: for reset-verification to
+  // any address, past the reset limit, creating a user for an unknown one;
+  // for email-verification replacing the code already sent.
   it.each([
-    ['an existing account', async () => null],
-    ['an unknown address', throwing('InvalidAccountId')],
-  ])('refuses a request without a code the same way for %s, without asking the library', async (_case, impl) => {
+    ['email-verification', 'an existing account', async () => null],
+    ['email-verification', 'an unknown address', throwing('InvalidAccountId')],
+    ['reset-verification', 'an existing account', async () => null],
+    ['reset-verification', 'an unknown address', throwing('InvalidAccountId')],
+  ])('%s refuses a request without a code the same way for %s, without asking the library', async (flow, _case, impl) => {
     const authorize = authorizeWith(impl);
 
-    const caught = await authorize({ email: 'ada@example.com', flow: 'email-verification' }, actionCtx()).catch((e: unknown) => e);
+    const caught = await authorize({ email: 'ada@example.com', newPassword: 'hunter2hunter2', flow }, actionCtx()).catch((e: unknown) => e);
 
-    // The library would email a new code, voiding the one already sent.
-    expect(codeOf(caught)).toEqual({ code: 'InvalidCredentials' });
+    expect(codeOf(caught)).toEqual({ code: 'InvalidCode' });
+    expect(providerAuthorize).not.toHaveBeenCalled();
+  });
+
+  it.each(['email-verification', 'reset-verification'])('%s refuses a code that is not a string, without asking the library', async (flow) => {
+    const authorize = authorizeWith(async () => ({ userId: 'user-1' }));
+
+    const caught = await authorize({ email: 'ada@example.com', code: 24681357, newPassword: 'hunter2hunter2', flow }, actionCtx()).catch((e: unknown) => e);
+
+    expect(codeOf(caught)).toEqual({ code: 'InvalidCode' });
+    expect(providerAuthorize).not.toHaveBeenCalled();
+  });
+
+  // The library changes the password of the address the profile derives; the
+  // code providers check params.email. A profile deriving another address
+  // would let one account's code change another's password.
+  it.each(['email-verification', 'reset-verification'])('%s refuses a request whose profile derives another address', async (flow) => {
+    const profile = (params: Record<string, unknown>) => ({ email: String(params.account) });
+    const authorize = authorizeWith(async () => ({ userId: 'user-1' }), { profile });
+    const params = { email: 'attacker@example.com', account: 'victim@example.com', code: '24681357', newPassword: 'hunter2hunter2', flow };
+
+    const caught = await authorize(params, actionCtx()).catch((e: unknown) => e);
+
+    expect(codeOf(caught)).toEqual({ code: 'InvalidCode' });
     expect(providerAuthorize).not.toHaveBeenCalled();
   });
 
@@ -205,6 +232,17 @@ describe('a code that does not verify', () => {
     const caught = await authorize({ email: 'ada@example.com', password: 'x', flow: 'signIn' }, actionCtx()).catch((e: unknown) => e);
 
     expect(codeOf(caught)).toEqual({ code: 'InvalidCredentials' });
+  });
+
+  it("leaves a sign-in's answer as it was when it carries a code", async () => {
+    const refused = new Error('Could not verify code');
+    const authorize = authorizeWith(async () => {
+      throw refused;
+    });
+
+    const caught = await authorize({ email: 'ada@example.com', password: 'x', code: '24681357', flow: 'signIn' }, actionCtx()).catch((e: unknown) => e);
+
+    expect(caught).toBe(refused);
   });
 });
 
@@ -296,9 +334,19 @@ describe('the wrapper', () => {
   // a reset would change the password of whichever address the request names.
   it.each(['reset', 'verify'])('refuses to build when the %s code provider has no authorize', (name) => {
     const codeProvider = { id: 'resend-otp', type: 'email' } as never;
+    // What the library's Email({ authorize: undefined }) returns: a check at
+    // the top, removed in `options`, which the library assigns over the top.
+    const checkRemovedInOptions = { id: 'email', type: 'email', authorize: async () => undefined, options: { authorize: undefined } } as never;
 
     expect(() => passwordWithSafeErrors({ [name]: codeProvider } as never)).toThrow(`the ${name} code provider has no authorize`);
     expect(() => passwordWithSafeErrors({ [name]: () => codeProvider } as never)).toThrow(`the ${name} code provider has no authorize`);
+    expect(() => passwordWithSafeErrors({ [name]: checkRemovedInOptions } as never)).toThrow(`the ${name} code provider has no authorize`);
+  });
+
+  it('builds with a code check given in options, which the library assigns over the provider', () => {
+    const inOptions = { id: 'email', type: 'email', options: { authorize: async () => undefined } } as never;
+
+    expect(() => passwordWithSafeErrors({ reset: inOptions, verify: inOptions })).not.toThrow();
   });
 
   it('is the provider the app signs in with', async () => {
