@@ -1,6 +1,6 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
@@ -9,6 +9,7 @@ import { Link, useRouter } from '{{scope}}/platform';
 import { useTranslations, type TFunction } from '{{scope}}/i18n';
 import { useAuth } from './useAuth';
 import { useAuthErrorMessage } from './useAuthErrorMessage';
+import { VerifyEmailStep } from './VerifyEmailStep';
 
 /** The form's checks, worded from the catalog (`auth.validation`) in the app's language. */
 function signInSchema(t: TFunction) {
@@ -29,7 +30,7 @@ type SignInData = z.infer<ReturnType<typeof signInSchema>>;
  */
 export function SignInScreen() {
   const t = useTranslations('auth');
-  const { signIn, verifyEmail } = useAuth();
+  const { signIn } = useAuth();
   const authError = useAuthErrorMessage();
   const router = useRouter();
   const schema = useMemo(() => signInSchema(t), [t]);
@@ -37,16 +38,28 @@ export function SignInScreen() {
   const [error, setError] = useState('');
   const [step, setStep] = useState<'form' | 'verify'>('form');
   const [email, setEmail] = useState('');
-  const [code, setCode] = useState('');
+  // Kept for "Send a new code": signing in again is how an account whose
+  // email isn't verified yet gets a fresh code.
+  const password = useRef('');
+  const backFromCode = useRef(false);
 
   const {
     register,
     handleSubmit,
+    setFocus,
     formState: { errors },
   } = useForm<SignInData>({
     resolver: zodResolver(schema),
     defaultValues: { email: '', password: '' },
   });
+
+  // Back from the code step to correct the address: put the focus on it.
+  useEffect(() => {
+    if (step === 'form' && backFromCode.current) {
+      backFromCode.current = false;
+      setFocus('email');
+    }
+  }, [step, setFocus]);
 
   async function onSubmit(data: SignInData) {
     setLoading(true);
@@ -57,6 +70,7 @@ export function SignInScreen() {
       setLoading(false);
     } else if (!result.signingIn) {
       setEmail(data.email);
+      password.current = data.password;
       setStep('verify');
       setLoading(false);
     } else {
@@ -64,36 +78,19 @@ export function SignInScreen() {
     }
   }
 
-  async function onVerify(e: React.FormEvent) {
-    e.preventDefault();
-    setLoading(true);
-    setError('');
-    const result = await verifyEmail(email, code);
-    if (result.error) {
-      setError(result.error);
-      setLoading(false);
-    } else {
-      router.push('/');
-    }
+  function onChangeEmail() {
+    password.current = '';
+    backFromCode.current = true;
+    setStep('form');
   }
 
   if (step === 'verify') {
     return (
-      <AuthCard title={t('verifyEmail')} description={t('enterCode')}>
-        <form noValidate onSubmit={onVerify}>
-          {error && <FormAlert type="error" message={authError(error)} />}
-          <Input
-            label={t('verificationCode')}
-            type="text"
-            value={code}
-            onChange={(e) => setCode(e.target.value)}
-            required
-          />
-          <Button type="submit" disabled={loading || !code}>
-            {loading ? t('verifying') : t('verify')}
-          </Button>
-        </form>
-      </AuthCard>
+      <VerifyEmailStep
+        email={email}
+        onResend={() => signIn(email, password.current)}
+        onChangeEmail={onChangeEmail}
+      />
     );
   }
 

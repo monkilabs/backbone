@@ -23,11 +23,18 @@ const messages = {
     noAccount: "Don't have an account?",
     signUp: 'Sign up',
     verifyEmail: 'Verify your email',
-    enterCode: 'Enter the code we sent to your email',
+    codeSentTo: 'Enter the code we sent to {email}.',
     verificationCode: 'Verification code',
     verify: 'Verify',
     verifying: 'Verifying…',
-    errors: { invalidCredentials: 'Invalid email or password.' },
+    resendCode: 'Send a new code',
+    codeResent: 'A new code is on its way. Please check your inbox.',
+    useDifferentEmail: 'Use a different email',
+    errors: {
+      invalidCredentials: 'Invalid email or password.',
+      invalidCode: 'That code is wrong or has expired.',
+      rateLimited: 'Too many attempts. Please try again later.',
+    },
     // Not the English the schemas once hard-coded, so a pass proves the
     // screen reads the catalog.
     validation: {
@@ -151,5 +158,91 @@ describe('SignInScreen', () => {
     await user.click(screen.getByRole('button', { name: 'Sign in' }));
 
     expect(await screen.findByRole('heading', { name: 'Verify your email' })).toBeInTheDocument();
+  });
+
+  describe('the code step', () => {
+    async function toCodeStep(email = 'ada@example.com') {
+      const user = userEvent.setup();
+      signIn.mockResolvedValue({ error: null, signingIn: false });
+      renderScreen();
+      await user.type(screen.getByLabelText(/Email/), email);
+      await user.type(screen.getByLabelText(/Password/), 'hunter2hunter2');
+      await user.click(screen.getByRole('button', { name: 'Sign in' }));
+      await screen.findByRole('heading', { name: 'Verify your email' });
+      return user;
+    }
+
+    it('names the address the code went to, and takes the focus for the code', async () => {
+      await toCodeStep();
+
+      expect(screen.getByText('Enter the code we sent to ada@example.com.')).toBeInTheDocument();
+      expect(screen.getByLabelText(/Verification code/)).toHaveFocus();
+    });
+
+    it('lets a phone offer the code from the email and show a number pad', async () => {
+      await toCodeStep();
+
+      const code = screen.getByLabelText(/Verification code/);
+      expect(code).toHaveAttribute('autocomplete', 'one-time-code');
+      expect(code).toHaveAttribute('inputmode', 'numeric');
+    });
+
+    it('signs in once the code checks out', async () => {
+      const user = await toCodeStep();
+      verifyEmail.mockResolvedValue({ error: null });
+
+      await user.type(screen.getByLabelText(/Verification code/), '123456');
+      await user.click(screen.getByRole('button', { name: 'Verify' }));
+
+      await waitFor(() => expect(push).toHaveBeenCalledWith('/'));
+      expect(verifyEmail).toHaveBeenCalledWith('ada@example.com', '123456');
+    });
+
+    it('puts a wrong code into words', async () => {
+      const user = await toCodeStep();
+      verifyEmail.mockResolvedValue({ error: 'invalidCode' });
+
+      await user.type(screen.getByLabelText(/Verification code/), '000000');
+      await user.click(screen.getByRole('button', { name: 'Verify' }));
+
+      expect(await screen.findByRole('alert')).toHaveTextContent('That code is wrong or has expired.');
+      expect(push).not.toHaveBeenCalled();
+    });
+
+    it('sends a new code by signing in again with the same password', async () => {
+      const user = await toCodeStep();
+
+      await user.click(screen.getByRole('button', { name: 'Send a new code' }));
+
+      expect(await screen.findByRole('alert')).toHaveTextContent('A new code is on its way. Please check your inbox.');
+      expect(signIn).toHaveBeenCalledTimes(2);
+      expect(signIn).toHaveBeenLastCalledWith('ada@example.com', 'hunter2hunter2');
+    });
+
+    it('says why no new code was sent', async () => {
+      const user = await toCodeStep();
+      signIn.mockResolvedValue({ error: 'rateLimited', signingIn: false });
+
+      await user.click(screen.getByRole('button', { name: 'Send a new code' }));
+
+      expect(await screen.findByRole('alert')).toHaveTextContent('Too many attempts. Please try again later.');
+      expect(screen.queryByText(/A new code is on its way/)).not.toBeInTheDocument();
+    });
+
+    it('goes back to the form, ready to correct the address', async () => {
+      const user = await toCodeStep('ada@exmaple.com');
+
+      await user.click(screen.getByRole('button', { name: 'Use a different email' }));
+
+      expect(screen.getByRole('heading', { name: 'Sign in' })).toBeInTheDocument();
+      const email = screen.getByLabelText(/Email/);
+      expect(email).toHaveFocus();
+      expect(email).toHaveValue('ada@exmaple.com');
+
+      await user.clear(email);
+      await user.type(email, 'ada@example.com');
+      await user.click(screen.getByRole('button', { name: 'Sign in' }));
+      expect(await screen.findByText('Enter the code we sent to ada@example.com.')).toBeInTheDocument();
+    });
   });
 });
