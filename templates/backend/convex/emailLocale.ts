@@ -5,6 +5,11 @@ import { v, ConvexError } from 'convex/values';
 // Add your supported locales here, e.g.: ['en', 'es', 'fr']
 const SUPPORTED_LOCALES = ['en'] as const;
 
+/** Whether the app has emails in this locale. Anything else is sent in English. */
+export function isSupportedLocale(locale: string): boolean {
+  return (SUPPORTED_LOCALES as readonly string[]).includes(locale);
+}
+
 // RFC 5321's limit on a forward path; anything longer can't receive the email.
 const MAX_EMAIL_LENGTH = 254;
 // The row is read by the OTP send that follows within seconds; anything older
@@ -19,7 +24,7 @@ export const storeLocale = mutation({
   args: { email: v.string(), locale: v.string() },
   handler: async (ctx, { email, locale }) => {
     if (email.length > MAX_EMAIL_LENGTH) throw new ConvexError('Invalid email');
-    const validLocale = (SUPPORTED_LOCALES as readonly string[]).includes(locale) ? locale : 'en';
+    const validLocale = isSupportedLocale(locale) ? locale : 'en';
     const existing = await ctx.db
       .query('emailLocales')
       .withIndex('by_email', (q) => q.eq('email', email))

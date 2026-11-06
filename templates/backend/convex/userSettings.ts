@@ -2,6 +2,7 @@ import { ConvexError, v } from 'convex/values';
 import { query, mutation, internalMutation, internalQuery } from './_generated/server';
 import { internal } from './_generated/api';
 import { getAuthUserId } from '@convex-dev/auth/server';
+import { isSupportedLocale } from './emailLocale';
 
 /**
  * Get the current user's settings. Returns null if not initialized.
@@ -37,12 +38,20 @@ export const getSettings = query({
 /**
  * Initialize user settings on first authenticated visit.
  * Idempotent — only creates settings and sends welcome email once.
+ *
+ * `locale` is the language the app is shown in. It becomes the account's
+ * email language (welcome, password change), so someone who signed up in
+ * German gets German mail without finding a language setting first. Only a new
+ * account takes it: opening the app in another language later isn't a choice
+ * to change it, `setLocale` is.
  */
 export const init = mutation({
-  args: {},
-  handler: async (ctx) => {
+  args: { locale: v.string() },
+  handler: async (ctx, { locale: shownLocale }) => {
     const userId = await getAuthUserId(ctx);
     if (userId === null) throw new ConvexError('Not authenticated');
+    // The client says which language it shows; only one we have emails in is kept.
+    const locale = isSupportedLocale(shownLocale) ? shownLocale : 'en';
 
     const existing = await ctx.db
       .query('userSettings')
@@ -56,7 +65,7 @@ export const init = mutation({
 
     const settingsId = await ctx.db.insert('userSettings', {
       userId,
-      locale: 'en',
+      locale,
       welcomeEmailSent: true,
       createdAt: Date.now(),
     });
@@ -68,6 +77,27 @@ export const init = mutation({
     });
 
     return settingsId;
+  },
+});
+
+/** Change the signed-in account's email language, e.g. from a language switcher. */
+export const setLocale = mutation({
+  args: { locale: v.string() },
+  handler: async (ctx, { locale }) => {
+    const userId = await getAuthUserId(ctx);
+    if (userId === null) throw new ConvexError('Not authenticated');
+    // Emails are written in this language, so it must be one we have. A
+    // ConvexError, so the client can tell this from an outage.
+    if (!isSupportedLocale(locale)) throw new ConvexError({ code: 'UnsupportedLocale' });
+
+    const settings = await ctx.db
+      .query('userSettings')
+      .withIndex('by_user', (q) => q.eq('userId', userId))
+      .first();
+    // Creating the row here would make `init` find it and skip the welcome
+    // email, so a caller that runs before `init` is told instead.
+    if (!settings) throw new ConvexError('Settings not initialized');
+    await ctx.db.patch(settings._id, { locale });
   },
 });
 

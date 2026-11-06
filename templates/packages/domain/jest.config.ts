@@ -7,6 +7,7 @@ export default {
     // The real {{scope}}/api pulls the ESM Convex runtime into Jest's CJS
     // world — tests only need stable function references (see the mock).
     '^{{scope}}/api$': '<rootDir>/../api/src/__mocks__/api.ts',
+    '^{{scope}}/i18n$': '<rootDir>/../i18n/src/index.ts',
   },
   coverageDirectory: '../../coverage/packages/domain',
 };

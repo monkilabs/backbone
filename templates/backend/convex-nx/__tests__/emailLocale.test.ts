@@ -60,6 +60,15 @@ describe('storeLocale', () => {
   });
 });
 
+describe('isSupportedLocale', () => {
+  it('accepts only a locale the app has emails in', () => {
+    expect(emailLocale.isSupportedLocale('en')).toBe(true);
+    expect(emailLocale.isSupportedLocale('xx')).toBe(false);
+    expect(emailLocale.isSupportedLocale('EN')).toBe(false);
+    expect(emailLocale.isSupportedLocale('')).toBe(false);
+  });
+});
+
 describe('sweepStaleLocales', () => {
   it('deletes rows older than an hour and keeps newer ones', async () => {
     const t = backend();
