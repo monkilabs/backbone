@@ -167,7 +167,7 @@
     {
       "template": "templates/ci/actions/smoke-check/action.yml",
       "source": ".github/actions/smoke-check/action.yml",
-      "notes": "Added in MON-695 (2fbdd2ac, 5d310aca). Generic: it probes `path` (default `/`) for a 2xx, following redirects only while they stay on the site's host, because generated apps have no /api/public-health and a redirect to an off-host login page answers 200 too. The Convex probe is optional (convex-url and convex-query together), so a non-Convex backend keeps the web probe. `set +e` added: under the composite's `bash -eo pipefail`, upstream's bare `body=\"$(curl …)\"` in the Convex loop ends the script on the first failed request instead of retrying. SMOKE_ATTEMPTS and SMOKE_INTERVAL override the 6 x 10 s for src/__tests__/ci-step-scripts.test.ts, which runs this script."
+      "notes": "Added in MON-695 (2fbdd2ac, 5d310aca). Generic: it probes `path` (default `/`) for a 2xx because generated apps have no /api/public-health, and it follows redirects by hand, one hop at a time and at most 5, refusing any hop to another host before requesting it: a chain through an off-host login page answers 200 too, and `curl -L` would only have shown the final URL. The Convex probe is optional (convex-url and convex-query together), so a non-Convex backend keeps the web probe. `set +e` added: under the composite's `bash -eo pipefail`, upstream's bare `body=\"$(curl …)\"` in the Convex loop ends the script on the first failed request instead of retrying. SMOKE_ATTEMPTS and SMOKE_INTERVAL override the 6 x 10 s for src/__tests__/ci-step-scripts.test.ts, which runs this script."
     },
     {
       "template": "templates/ci/actions/build-web-image/action.yml",

@@ -273,6 +273,16 @@ describe('smoke-check: the plane actually serves', () => {
         res.writeHead(200).end('ok');
       } else if (req.url === '/broken') {
         res.writeHead(500).end('boom');
+      } else if (req.url === '/bounce') {
+        // Off the site for one hop, then back: the final URL is on the site.
+        res.writeHead(302, { Location: `http://localhost:${(server.address() as AddressInfo).port}/back` });
+        res.end();
+      } else if (req.url === '/back') {
+        res.writeHead(302, { Location: `${base}/en` });
+        res.end();
+      } else if (req.url === '/loop') {
+        res.writeHead(302, { Location: '/loop' });
+        res.end();
       } else if (req.url === '/elsewhere') {
         // A login page on another host answers 200 too.
         res.writeHead(302, { Location: `http://localhost:${(server.address() as AddressInfo).port}/en` });
@@ -306,8 +316,21 @@ describe('smoke-check: the plane actually serves', () => {
   it('fails when the site redirects off its own host', async () => {
     const r = await smoke({ SITE_URL: base, PROBE_PATH: '/elsewhere' });
     expect(r.code).toBe(1);
-    // Refused for the host, not because the other host was unreachable.
-    expect(r.out).toMatch(/last: 200 http:\/\/localhost:\d+\/en/);
+    // Refused for the host, before the other host is ever requested.
+    expect(r.out).toMatch(/-> http:\/\/localhost:\d+\/en \(off-host, not followed\)/);
+  });
+
+  // `curl -L` checked only the final URL, so this chain passed.
+  it('fails when a redirect leaves the site, even if the chain comes back to it', async () => {
+    const r = await smoke({ SITE_URL: base, PROBE_PATH: '/bounce' });
+    expect(r.code).toBe(1);
+    expect(r.out).toMatch(/-> http:\/\/localhost:\d+\/back \(off-host, not followed\)/);
+  });
+
+  it('fails on a redirect loop on the site itself', async () => {
+    const r = await smoke({ SITE_URL: base, PROBE_PATH: '/loop' });
+    expect(r.code).toBe(1);
+    expect(r.out).toContain('more than 5 redirects');
   });
 
   it('fails when nothing listens, after retrying', async () => {

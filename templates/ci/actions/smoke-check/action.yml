@@ -9,8 +9,9 @@ inputs:
     required: true
   path:
     description: >
-      Path probed on `site-url`. It must answer 2xx, following redirects only
-      while they stay on the site's host.
+      Path probed on `site-url`. It must answer 2xx. Redirects are followed one
+      hop at a time, at most 5, and only to the site's own host: a hop to any
+      other host fails the probe without being requested.
     required: false
     default: /
   convex-url:
@@ -70,25 +71,55 @@ runs:
           exit 1
         fi
 
-        # The final URL must stay on the site's host: a redirect to a login
-        # page somewhere else answers 200 too, and would pass for a deploy
-        # that serves nothing.
+        # Redirects are followed by hand, one hop at a time, so every hop's
+        # host is checked before it is requested. `curl -L` would follow any
+        # hop and leave only the final URL to inspect, and a chain that leaves
+        # the site (a login page elsewhere, then back) answers 200 too, passing
+        # for a deploy that serves nothing.
         site_host="$(host_of "$SITE_URL")"
         url="${SITE_URL%/}/${PROBE_PATH#/}"
         err="$(mktemp)"
+        last=''
+        probe_web() {
+          local target="$1" hops=0 out code next
+          while :; do
+            out="$(curl -sS -m 20 -o /dev/null -w '%{http_code} %{redirect_url}' "$target" 2>"$err")" || {
+              last="no response from $target: $(head -c 200 "$err")"
+              return 1
+            }
+            code="${out%% *}"
+            next="${out#* }"
+            case "$code" in
+              2??) last="$code from $target"; return 0 ;;
+              3??)
+                if [ -z "$next" ]; then
+                  last="$code from $target with no Location"
+                  return 1
+                fi
+                if [ "$(host_of "$next")" != "$site_host" ]; then
+                  last="$code from $target -> $next (off-host, not followed)"
+                  return 1
+                fi
+                hops=$(( hops + 1 ))
+                if [ "$hops" -gt 5 ]; then
+                  last="more than 5 redirects from $url"
+                  return 1
+                fi
+                target="$next"
+                ;;
+              *) last="$code from $target"; return 1 ;;
+            esac
+          done
+        }
         n=0
         while :; do
           n=$(( n + 1 ))
-          out="$(curl -sS -L -m 20 -o /dev/null -w '%{http_code} %{url_effective}' "$url" 2>"$err")"
-          rc=$?
-          code="${out%% *}"
-          final="${out#* }"
-          if [ "$rc" -eq 0 ] && [ "${code:0:1}" = 2 ] && [ "$(host_of "$final")" = "$site_host" ]; then
-            echo "  ok   web $url -> $code (attempt ${n})"
+          if probe_web "$url"; then
+            echo "  ok   web $url: $last (attempt ${n})"
             break
           fi
           if [ "$n" -ge "$attempts" ]; then
-            echo "::error::$url did not answer 2xx on $site_host after ${attempts} attempts (last: ${out:-no response} $(head -c 200 "$err"))"
+            echo "::error::$url did not answer 2xx on $site_host after ${attempts} attempts (last: $last)"
             fail=1
             break
           fi
