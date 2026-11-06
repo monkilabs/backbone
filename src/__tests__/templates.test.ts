@@ -92,6 +92,26 @@ describe('templates/ci deploy seam', () => {
     expect(buildAction()).toContain('pushed image is not $expected');
   });
 
+  // type=gha never deletes a replaced generation, so the layer cache grows
+  // until it evicts node_modules, Playwright and the Nx cache from the
+  // repository's 10 GB Actions budget.
+  it('keeps the image layer cache in the registry, one ref per plane', () => {
+    const action = buildAction();
+    const code = action
+      .split('\n')
+      .filter((l) => !l.trim().startsWith('#'))
+      .join('\n');
+    expect(code).not.toContain('type=gha');
+    expect(action).toContain('cache-to: type=registry,ref=${{ steps.cacheref.outputs.ref }},mode=max');
+    expect(action).toContain('cache-from: ${{ steps.cacheref.outputs.from }}');
+    for (const [wf, plane] of [
+      ['ci/workflows/deploy.yml', 'staging'],
+      ['ci/workflows/deploy-production.yml', 'production'],
+    ] as const) {
+      expect(jobs(read(wf)).get('build'), wf).toContain(`cache-scope: ${plane}`);
+    }
+  });
+
   it('deploys by digest and signs it, never by tag', () => {
     const action = buildAction();
     expect(action).toContain('cosign sign --yes "$REPO@$DIGEST"');

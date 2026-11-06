@@ -101,6 +101,7 @@ jobs:
         uses: ./.github/actions/build-web-image
         with:
           image-repo: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}
+          cache-scope: staging
           tags: |
             ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:staging
             ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:staging-${{ github.sha }}

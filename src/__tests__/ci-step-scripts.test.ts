@@ -325,3 +325,39 @@ describe('deploy-dokku: the release survives a quiet SSH session and the pull ra
     expect(r.out).toContain('Refusing to ps:rebuild');
   });
 });
+
+describe('build-web-image: the layer-cache ref', () => {
+  const script = stepScript('ci/actions/build-web-image/action.yml', 'Derive the layer-cache ref');
+
+  async function derive(scope: string) {
+    const output = join(mkdtempSync(join(scratch, 'cache-')), 'GITHUB_OUTPUT');
+    writeFileSync(output, '');
+    const r = await runBash(script, {
+      PLATFORM: 'linux/amd64',
+      IMAGE_REPO: 'ghcr.io/owner/repo',
+      SCOPE: scope,
+      GITHUB_OUTPUT: output,
+    });
+    return { ...r, output: readFileSync(output, 'utf8') };
+  }
+
+  it('gives staging one ref of its own, with the platform slugged for a tag', async () => {
+    const r = await derive('staging');
+    expect(r.code, r.out).toBe(0);
+    expect(r.output).toContain('ref=ghcr.io/owner/repo:buildcache-staging-linux-amd64\n');
+    expect(r.output).toContain(
+      'from<<CACHE_FROM\ntype=registry,ref=ghcr.io/owner/repo:buildcache-staging-linux-amd64\nCACHE_FROM\n',
+    );
+  });
+
+  // Every layer up to the NEXT_PUBLIC_* args, `npm ci` included, is the same
+  // on both planes.
+  it("lets production write its own ref and also read staging's", async () => {
+    const r = await derive('production');
+    expect(r.code, r.out).toBe(0);
+    expect(r.output).toContain('ref=ghcr.io/owner/repo:buildcache-production-linux-amd64\n');
+    expect(r.output).toContain(
+      'from<<CACHE_FROM\ntype=registry,ref=ghcr.io/owner/repo:buildcache-production-linux-amd64\ntype=registry,ref=ghcr.io/owner/repo:buildcache-staging-linux-amd64\nCACHE_FROM\n',
+    );
+  });
+});

@@ -140,6 +140,7 @@ jobs:
         uses: ./.github/actions/build-web-image
         with:
           image-repo: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}
+          cache-scope: production
           tags: |
             ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:production
             ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:${{ needs.prepare.outputs.image_tag }}
