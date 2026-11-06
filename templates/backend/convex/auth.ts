@@ -117,7 +117,12 @@ async function resetWithoutTells(ctx: unknown, email: string | undefined, reset:
 function requireCodeCheck(name: string, codeProvider: unknown): void {
   if (codeProvider === undefined) return;
   const resolved: unknown = typeof codeProvider === 'function' ? (codeProvider as () => unknown)() : codeProvider;
-  if (typeof (resolved as { authorize?: unknown } | null)?.authorize !== 'function') {
+  // The library calls the provider with its `options` assigned over it
+  // (providerDefaults), so `Email({ authorize: undefined })`, which keeps a
+  // check at the top and removes it in `options`, has none. Check that shape.
+  const options = (resolved as { options?: unknown } | null)?.options;
+  const called = { ...(resolved as object | null), ...(typeof options === 'object' && options !== null ? options : {}) };
+  if (typeof (called as { authorize?: unknown }).authorize !== 'function') {
     throw new Error(`convex/auth.ts: the ${name} code provider has no authorize, so it would accept a code sent to any account`);
   }
 }

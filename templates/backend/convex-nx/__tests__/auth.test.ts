@@ -291,9 +291,19 @@ describe('the wrapper', () => {
   // a reset would change the password of whichever address the request names.
   it.each(['reset', 'verify'])('refuses to build when the %s code provider has no authorize', (name) => {
     const codeProvider = { id: 'resend-otp', type: 'email' } as never;
+    // What the library's Email({ authorize: undefined }) returns: a check at
+    // the top, removed in `options`, which the library assigns over the top.
+    const checkRemovedInOptions = { id: 'email', type: 'email', authorize: async () => undefined, options: { authorize: undefined } } as never;
 
     expect(() => passwordWithSafeErrors({ [name]: codeProvider } as never)).toThrow(`the ${name} code provider has no authorize`);
     expect(() => passwordWithSafeErrors({ [name]: () => codeProvider } as never)).toThrow(`the ${name} code provider has no authorize`);
+    expect(() => passwordWithSafeErrors({ [name]: checkRemovedInOptions } as never)).toThrow(`the ${name} code provider has no authorize`);
+  });
+
+  it('builds with a code check given in options, which the library assigns over the provider', () => {
+    const inOptions = { id: 'email', type: 'email', options: { authorize: async () => undefined } } as never;
+
+    expect(() => passwordWithSafeErrors({ reset: inOptions, verify: inOptions })).not.toThrow();
   });
 
   it('is the provider the app signs in with', async () => {
