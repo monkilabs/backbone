@@ -28,6 +28,13 @@ const messages = {
     verify: 'Verify',
     verifying: 'Verifying…',
     errors: { invalidCredentials: 'Invalid email or password.' },
+    // Not the English the schemas once hard-coded, so a pass proves the
+    // screen reads the catalog.
+    validation: {
+      emailRequired: 'Zadejte e-mail',
+      emailInvalid: 'Tohle není e-mailová adresa',
+      passwordMin: 'Heslo musí mít aspoň 8 znaků',
+    },
   },
 };
 
@@ -116,6 +123,22 @@ describe('SignInScreen', () => {
 
     expect(await screen.findByText('Invalid email or password.')).toBeInTheDocument();
     expect(screen.queryByText('invalidCredentials')).not.toBeInTheDocument();
+  });
+
+  it("words the field checks in the catalog's language", async () => {
+    const user = userEvent.setup();
+    renderScreen();
+
+    await user.click(screen.getByRole('button', { name: 'Sign in' }));
+
+    expect(await screen.findByText('Zadejte e-mail')).toBeInTheDocument();
+    expect(screen.getByText('Heslo musí mít aspoň 8 znaků')).toBeInTheDocument();
+
+    await user.type(screen.getByLabelText(/Email/), 'ada.example.com');
+    await user.click(screen.getByRole('button', { name: 'Sign in' }));
+
+    expect(await screen.findByText('Tohle není e-mailová adresa')).toBeInTheDocument();
+    expect(signIn).not.toHaveBeenCalled();
   });
 
   it('switches to the verification step when the account is unverified', async () => {

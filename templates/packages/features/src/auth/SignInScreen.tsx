@@ -1,26 +1,24 @@
 'use client';
 
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
 import { AuthCard, Input, Button, FormAlert } from '@ui';
 import { Link, useRouter } from '{{scope}}/platform';
-import { useTranslations } from '{{scope}}/i18n';
+import { useTranslations, type TFunction } from '{{scope}}/i18n';
 import { useAuth } from './useAuth';
 import { useAuthErrorMessage } from './useAuthErrorMessage';
 
-const signInSchema = z.object({
-  email: z
-    .string()
-    .min(1, 'Email is required')
-    .email('Invalid email address'),
-  password: z
-    .string()
-    .min(8, 'Password must be at least 8 characters'),
-});
+/** The form's checks, worded from the catalog (`auth.validation`) in the app's language. */
+function signInSchema(t: TFunction) {
+  return z.object({
+    email: z.string().min(1, t('validation.emailRequired')).email(t('validation.emailInvalid')),
+    password: z.string().min(8, t('validation.passwordMin')),
+  });
+}
 
-type SignInData = z.infer<typeof signInSchema>;
+type SignInData = z.infer<ReturnType<typeof signInSchema>>;
 
 /**
  * Shared sign-in screen — the golden-path example of the layered
@@ -34,6 +32,7 @@ export function SignInScreen() {
   const { signIn, verifyEmail } = useAuth();
   const authError = useAuthErrorMessage();
   const router = useRouter();
+  const schema = useMemo(() => signInSchema(t), [t]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [step, setStep] = useState<'form' | 'verify'>('form');
@@ -45,7 +44,7 @@ export function SignInScreen() {
     handleSubmit,
     formState: { errors },
   } = useForm<SignInData>({
-    resolver: zodResolver(signInSchema),
+    resolver: zodResolver(schema),
     defaultValues: { email: '', password: '' },
   });
 

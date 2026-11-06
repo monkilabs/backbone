@@ -45,6 +45,14 @@
     "emailSent": "Email sent!",
     "resetLinkSent": "Reset link sent! Please check your inbox.",
     "rememberPassword": "Remember your password?",
+    "validation": {
+      "firstNameRequired": "First name is required",
+      "lastNameRequired": "Last name is required",
+      "emailRequired": "Email is required",
+      "emailInvalid": "Invalid email address",
+      "passwordMin": "Password must be at least 8 characters",
+      "passwordsDontMatch": "Passwords don't match"
+    },
     "errors": {
       "invalidCredentials": "Invalid email or password. After several failed attempts, wait a while before trying again.",
       "invalidCode": "That code is wrong or has expired. Check it, or start again to get a new one.",

@@ -1,36 +1,32 @@
 'use client';
 
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
 import { AuthCard, Input, Button, FormAlert } from '@ui';
 import { Link, useRouter } from '{{scope}}/platform';
-import { useTranslations } from '{{scope}}/i18n';
+import { useTranslations, type TFunction } from '{{scope}}/i18n';
 import { useAuth } from './useAuth';
 import { useAuthErrorMessage } from './useAuthErrorMessage';
 
-const signUpSchema = z
-  .object({
-    firstName: z.string().min(1, 'First name is required'),
-    lastName: z.string().min(1, 'Last name is required'),
-    email: z
-      .string()
-      .min(1, 'Email is required')
-      .email('Invalid email address'),
-    password: z
-      .string()
-      .min(8, 'Password must be at least 8 characters'),
-    confirmPassword: z
-      .string()
-      .min(8, 'Password must be at least 8 characters'),
-  })
-  .refine((data) => data.password === data.confirmPassword, {
-    message: "Passwords don't match",
-    path: ['confirmPassword'],
-  });
+/** The form's checks, worded from the catalog (`auth.validation`) in the app's language. */
+function signUpSchema(t: TFunction) {
+  return z
+    .object({
+      firstName: z.string().min(1, t('validation.firstNameRequired')),
+      lastName: z.string().min(1, t('validation.lastNameRequired')),
+      email: z.string().min(1, t('validation.emailRequired')).email(t('validation.emailInvalid')),
+      password: z.string().min(8, t('validation.passwordMin')),
+      confirmPassword: z.string().min(8, t('validation.passwordMin')),
+    })
+    .refine((data) => data.password === data.confirmPassword, {
+      message: t('validation.passwordsDontMatch'),
+      path: ['confirmPassword'],
+    });
+}
 
-type SignUpData = z.infer<typeof signUpSchema>;
+type SignUpData = z.infer<ReturnType<typeof signUpSchema>>;
 
 /** Shared sign-up screen with email verification. See SignInScreen for the architecture notes. */
 export function SignUpScreen() {
@@ -38,6 +34,7 @@ export function SignUpScreen() {
   const { signUp, verifyEmail } = useAuth();
   const authError = useAuthErrorMessage();
   const router = useRouter();
+  const schema = useMemo(() => signUpSchema(t), [t]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [step, setStep] = useState<'form' | 'verify'>('form');
@@ -49,7 +46,7 @@ export function SignUpScreen() {
     handleSubmit,
     formState: { errors },
   } = useForm<SignUpData>({
-    resolver: zodResolver(signUpSchema),
+    resolver: zodResolver(schema),
     defaultValues: { firstName: '', lastName: '', email: '', password: '', confirmPassword: '' },
   });
 

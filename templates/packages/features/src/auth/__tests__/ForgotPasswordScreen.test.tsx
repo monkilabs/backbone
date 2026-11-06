@@ -29,6 +29,12 @@ const messages = {
     signIn: 'Sign in',
     resetLinkSent: 'Reset link sent! Please check your inbox.',
     errors: { resetFailed: 'Password reset failed. Please try again.' },
+    // Not the English the schema once hard-coded, so a pass proves the
+    // screen reads the catalog.
+    validation: {
+      emailRequired: 'Zadejte e-mail',
+      emailInvalid: 'Tohle není e-mailová adresa',
+    },
   },
 };
 
@@ -90,6 +96,19 @@ describe('ForgotPasswordScreen', () => {
 
     expect(await screen.findByText('Reset link sent! Please check your inbox.')).toBeInTheDocument();
     expect(screen.queryByText(/InvalidCredentials/)).not.toBeInTheDocument();
+  });
+
+  it("words the field check in the catalog's language", async () => {
+    const user = userEvent.setup();
+    renderScreen();
+
+    await user.click(screen.getByRole('button', { name: 'Send reset link' }));
+    expect(await screen.findByText('Zadejte e-mail')).toBeInTheDocument();
+
+    await user.type(screen.getByLabelText(/Email/), 'ada.example.com');
+    await user.click(screen.getByRole('button', { name: 'Send reset link' }));
+    expect(await screen.findByText('Tohle není e-mailová adresa')).toBeInTheDocument();
+    expect(convexSignIn).not.toHaveBeenCalled();
   });
 
   it('shows a plain message, not the server text, when the request itself fails', async () => {

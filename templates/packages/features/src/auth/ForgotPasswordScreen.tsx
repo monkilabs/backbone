@@ -1,29 +1,30 @@
 'use client';
 
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
 import { AuthCard, Input, Button, FormAlert } from '@ui';
 import { Link } from '{{scope}}/platform';
-import { useTranslations } from '{{scope}}/i18n';
+import { useTranslations, type TFunction } from '{{scope}}/i18n';
 import { useAuth } from './useAuth';
 import { useAuthErrorMessage } from './useAuthErrorMessage';
 
-const forgotPasswordSchema = z.object({
-  email: z
-    .string()
-    .min(1, 'Email is required')
-    .email('Invalid email address'),
-});
+/** The form's check, worded from the catalog (`auth.validation`) in the app's language. */
+function forgotPasswordSchema(t: TFunction) {
+  return z.object({
+    email: z.string().min(1, t('validation.emailRequired')).email(t('validation.emailInvalid')),
+  });
+}
 
-type ForgotPasswordData = z.infer<typeof forgotPasswordSchema>;
+type ForgotPasswordData = z.infer<ReturnType<typeof forgotPasswordSchema>>;
 
 /** Shared forgot-password screen. See SignInScreen for the architecture notes. */
 export function ForgotPasswordScreen() {
   const t = useTranslations('auth');
   const { resetPassword } = useAuth();
   const authError = useAuthErrorMessage();
+  const schema = useMemo(() => forgotPasswordSchema(t), [t]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [success, setSuccess] = useState(false);
@@ -33,7 +34,7 @@ export function ForgotPasswordScreen() {
     handleSubmit,
     formState: { errors },
   } = useForm<ForgotPasswordData>({
-    resolver: zodResolver(forgotPasswordSchema),
+    resolver: zodResolver(schema),
     defaultValues: { email: '' },
   });
 

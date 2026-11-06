@@ -1,5 +1,6 @@
 /** @jest-environment jsdom */
 import { render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import '@testing-library/jest-dom';
 
 // The screen's data layer (useAuth) wraps Convex auth: mocked at the module
@@ -23,6 +24,16 @@ const messages = {
     creatingAccount: 'Creating account…',
     haveAccount: 'Already have an account?',
     signIn: 'Sign in',
+    // Not the English the schema once hard-coded, so a pass proves the
+    // screen reads the catalog.
+    validation: {
+      firstNameRequired: 'Zadejte jméno',
+      lastNameRequired: 'Zadejte příjmení',
+      emailRequired: 'Zadejte e-mail',
+      emailInvalid: 'Tohle není e-mailová adresa',
+      passwordMin: 'Heslo musí mít aspoň 8 znaků',
+      passwordsDontMatch: 'Hesla se neshodují',
+    },
   },
 };
 
@@ -63,6 +74,27 @@ describe('SignUpScreen', () => {
       confirmPasswordReset: jest.fn(),
       signOut: jest.fn(),
     });
+  });
+
+  it("words the field checks in the catalog's language", async () => {
+    const user = userEvent.setup();
+    renderScreen();
+
+    await user.click(screen.getByRole('button', { name: 'Sign up' }));
+
+    expect(await screen.findByText('Zadejte jméno')).toBeInTheDocument();
+    expect(screen.getByText('Zadejte příjmení')).toBeInTheDocument();
+    expect(screen.getByText('Zadejte e-mail')).toBeInTheDocument();
+    expect(screen.getAllByText('Heslo musí mít aspoň 8 znaků')).toHaveLength(2);
+
+    await user.type(screen.getByLabelText(/Email/), 'ada.example.com');
+    await user.type(screen.getByLabelText('Password'), 'hunter2hunter2');
+    await user.type(screen.getByLabelText('Confirm password'), 'hunter3hunter3');
+    await user.click(screen.getByRole('button', { name: 'Sign up' }));
+
+    expect(await screen.findByText('Tohle není e-mailová adresa')).toBeInTheDocument();
+    expect(screen.getByText('Hesla se neshodují')).toBeInTheDocument();
+    expect(signUp).not.toHaveBeenCalled();
   });
 
   it('ties each label to its own field, even when a translation words two labels alike', () => {
