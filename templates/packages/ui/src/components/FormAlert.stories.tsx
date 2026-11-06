@@ -1,4 +1,4 @@
-import type { Meta, StoryObj } from '@storybook/react';
+import type { Meta, StoryObj } from '@storybook/react-vite';
 import { FormAlert } from './FormAlert';
 
 const meta: Meta<typeof FormAlert> = {

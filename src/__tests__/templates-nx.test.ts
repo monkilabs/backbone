@@ -84,6 +84,43 @@ describe('templates/nx/nx.json inputs', () => {
   });
 });
 
+describe('templates/nx/eslint.config.mjs rules', () => {
+  // The config imports plugins backbone itself does not install, so these read
+  // it as text; the scaffold-smoke workflow runs it for real.
+  const config = read('nx/eslint.config.mjs');
+  const pkg = JSON.parse(read('nx/package.json')) as { devDependencies: Record<string, string> };
+
+  it('installs every package the config imports', () => {
+    const imported = [...config.matchAll(/^import .* from '([^']+)';$/gm)].map((m) => m[1]);
+    expect(imported.length).toBeGreaterThan(0);
+    for (const name of imported) {
+      expect(pkg.devDependencies[name], `${name} is imported but not a devDependency`).toBeDefined();
+    }
+  });
+
+  // Registering @typescript-eslint turns none of its rules on: until these
+  // were added, the only rule lint enforced was module boundaries.
+  it('turns on the typescript-eslint recommended rules', () => {
+    expect(config).toContain("...tsPlugin.configs['flat/recommended'].reduce(");
+    expect(config).toMatch(/'@typescript-eslint\/no-unused-vars': \[\s*'error'/);
+  });
+
+  it('enforces the rules of hooks', () => {
+    expect(config).toContain("plugins: { 'react-hooks': reactHooks }");
+    expect(config).toContain("'react-hooks/rules-of-hooks': 'error'");
+  });
+
+  it('lints stories with the storybook rules', () => {
+    expect(config).toContain("...storybook.configs['flat/recommended']");
+  });
+
+  it('bans catch handlers that discard the error', () => {
+    expect(config).toContain(
+      "selector: \"CallExpression[callee.property.name='catch'] > ArrowFunctionExpression[params.length=0]\"",
+    );
+  });
+});
+
 describe('template project.json typecheck targets', () => {
   const projects = projectJsons();
 

@@ -9,7 +9,7 @@
     {
       "template": "templates/nx/eslint.config.mjs",
       "source": "eslint.config.mjs",
-      "notes": "genericized scope aliases; convex→email relative-import allow entry kept (tinybear migrated convex to @email aliases)"
+      "notes": "genericized scope aliases; convex→email relative-import allow entry kept (tinybear migrated convex to @email aliases). Ported: 59ee5a02 (typescript-eslint flat/recommended as errors, no-unused-vars honouring the `_` prefix and rest siblings, react-hooks rules-of-hooks and exhaustive-deps on .tsx/.jsx, storybook flat/recommended, no-explicit-any and no-require-imports off in test files; jest.env.ts left out of the test globs, the template has none); 5691e0bf and 6e72cde0 (the ban on zero-parameter `.catch` handlers, test and spec files excluded; its message asks for the error to be accepted rather than naming upstream's swallow() helper, which the template's util package does not have); 5d310aca only reworded a comment. NOT ported: a05e8797 and b17b0504 (module-boundary allow entries for jest.aliases.ts and jest.coverage.ts, files the template does not have); 84a513e0 (bans on the legacy Langfuse client's trace calls, observeOpenAI and @langfuse/*: upstream's privacy rule for its redacting tracer; the template's llm package wraps OpenAI with observeOpenAI by design, so the rule would need that tracer first); 3308c7fd (bans next-intl's useLocale/getLocale because upstream's locale ids differ from language tags; the template's are the same). With storybook/no-renderer-packages on, the template's ui stories import Meta/StoryObj from @storybook/react-vite."
     },
     {
       "template": "templates/nx/jest.preset.cjs",
