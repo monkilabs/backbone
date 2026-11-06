@@ -467,6 +467,14 @@ function buildRichReadme(projectName: string, options: CliOptions): string {
         ]
       : []),
     '```',
+    // convex/stripe.ts keeps the plan while a renewal is past due, so only
+    // Stripe giving up ends it; the account's default can leave it past due.
+    ...(payments === 'stripe'
+      ? [
+          '',
+          'In Stripe, set what happens after the last retry of a failed payment to cancel the subscription or mark it unpaid. A past-due subscription keeps its plan while Stripe retries; left past due, it keeps the plan for good.',
+        ]
+      : []),
     '',
     '## Helpful Commands',
     '',
