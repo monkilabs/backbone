@@ -63,7 +63,10 @@ function runBash(script: string, env: Record<string, string>): Promise<Run> {
 
 describe('deploy-convex: the credentials belong to this plane', () => {
   const script = stepScript('ci/actions/deploy-convex/action.yml', 'Check the credentials belong to this plane');
-  const check = (env: Record<string, string>) => runBash(script, env);
+  // The image is normally built against the backend the functions deploy to,
+  // so a case that does not name the image's URL uses the deploy URL.
+  const check = (env: Record<string, string>) =>
+    runBash(script, { IMAGE_URL: env['CONVEX_SELF_HOSTED_URL'] ?? '', ...env });
   const SECRET = 'c2VjcmV0LXZhbHVl';
 
   it('accepts the staging key for the staging backend', async () => {
@@ -121,7 +124,7 @@ describe('deploy-convex: the credentials belong to this plane', () => {
   });
 
   it('refuses a plane with no Convex credentials instead of skipping the deploy', async () => {
-    const r = await check({ PLANE: 'staging' });
+    const r = await check({ PLANE: 'staging', IMAGE_URL: 'https://db-staging.example.com' });
     expect(r.code).toBe(1);
     expect(r.out).toContain('No Convex credentials');
   });
@@ -132,10 +135,16 @@ describe('deploy-convex: the credentials belong to this plane', () => {
   });
 
   it('accepts a Convex Cloud deploy key alone, and refuses it beside a self-hosted pair', async () => {
-    expect((await check({ PLANE: 'production', CONVEX_DEPLOY_KEY: `prod:x|${SECRET}` })).code).toBe(0);
+    const alone = await check({
+      PLANE: 'production',
+      IMAGE_URL: 'https://happy-otter-123.convex.cloud',
+      CONVEX_DEPLOY_KEY: `prod:happy-otter-123|${SECRET}`,
+    });
+    expect(alone.code, alone.out).toBe(0);
     const both = await check({
       PLANE: 'production',
-      CONVEX_DEPLOY_KEY: `prod:x|${SECRET}`,
+      IMAGE_URL: 'https://db.example.com',
+      CONVEX_DEPLOY_KEY: `prod:happy-otter-123|${SECRET}`,
       CONVEX_SELF_HOSTED_URL: 'https://db.example.com',
       CONVEX_SELF_HOSTED_ADMIN_KEY: `example-prod|${SECRET}`,
     });
@@ -159,6 +168,90 @@ describe('deploy-convex: the credentials belong to this plane', () => {
   it('refuses an unknown plane name', async () => {
     const r = await check({ PLANE: 'prod', CONVEX_DEPLOY_KEY: 'x' });
     expect(r.code).toBe(1);
+  });
+
+  // A repo-level Cloud deploy key reaches every environment just as an admin
+  // key does; the deployment it names must be the one the image talks to.
+  it("refuses a Convex Cloud key for another deployment than the image's, naming only the deployment", async () => {
+    const r = await check({
+      PLANE: 'staging',
+      IMAGE_URL: 'https://quiet-fox-456.convex.cloud',
+      CONVEX_DEPLOY_KEY: `prod:happy-otter-123|${SECRET}`,
+    });
+    expect(r.code).toBe(1);
+    expect(r.out).toContain("deployment 'happy-otter-123'");
+    expect(r.out).not.toContain(SECRET);
+  });
+
+  it('reads the deployment name from a regional Convex Cloud URL', async () => {
+    const r = await check({
+      PLANE: 'production',
+      IMAGE_URL: 'https://happy-otter-123.eu-west-1.convex.cloud/',
+      CONVEX_DEPLOY_KEY: `prod:happy-otter-123|${SECRET}`,
+    });
+    expect(r.code, r.out).toBe(0);
+  });
+
+  // Convex's own parser: these name no single deployment.
+  it.each([
+    ['a preview deploy key', `preview:team:project|${SECRET}`],
+    ['a project key', `project:team:project|${SECRET}`],
+    ['a legacy key without a prefix', `${SECRET}|${SECRET}`],
+    ['a key without a secret half', `prod:happy-otter-123`],
+  ])('refuses %s without printing it', async (_, key) => {
+    const r = await check({ PLANE: 'production', IMAGE_URL: 'https://happy-otter-123.convex.cloud', CONVEX_DEPLOY_KEY: key });
+    expect(r.code).toBe(1);
+    expect(r.out).not.toContain(SECRET);
+  });
+
+  it('needs CONVEX_INSTANCE_NAME for a Cloud deployment behind a custom domain, and then compares with it', async () => {
+    const base = { PLANE: 'production', IMAGE_URL: 'https://api.example.com', CONVEX_DEPLOY_KEY: `prod:happy-otter-123|${SECRET}` };
+    const bare = await check(base);
+    expect(bare.code).toBe(1);
+    expect(bare.out).toContain('CONVEX_INSTANCE_NAME');
+    expect((await check({ ...base, INSTANCE_NAME: 'happy-otter-123' })).code).toBe(0);
+    expect((await check({ ...base, INSTANCE_NAME: 'quiet-fox-456' })).code).toBe(1);
+  });
+
+  // The image is already pushed and is what the flip ships.
+  it('refuses when the image talks to another backend than the functions deploy to', async () => {
+    const r = await check({
+      PLANE: 'staging',
+      IMAGE_URL: 'https://db.example.com',
+      CONVEX_SELF_HOSTED_URL: 'https://db-staging.example.com',
+      CONVEX_SELF_HOSTED_ADMIN_KEY: `example-staging|${SECRET}`,
+    });
+    expect(r.code).toBe(1);
+    expect(r.out).toContain('image talks to db.example.com');
+  });
+
+  it('refuses an empty image URL', async () => {
+    const r = await check({
+      PLANE: 'staging',
+      IMAGE_URL: '',
+      CONVEX_SELF_HOSTED_URL: 'https://db-staging.example.com',
+      CONVEX_SELF_HOSTED_ADMIN_KEY: `example-staging|${SECRET}`,
+    });
+    expect(r.code).toBe(1);
+  });
+
+  // The override replaces the derived instance name, not the plane rule.
+  it('still applies the plane rule to a db.<zone> URL when CONVEX_INSTANCE_NAME is set', async () => {
+    const r = await check({
+      PLANE: 'staging',
+      CONVEX_SELF_HOSTED_URL: 'https://db.example.com',
+      CONVEX_SELF_HOSTED_ADMIN_KEY: `custom-name|${SECRET}`,
+      INSTANCE_NAME: 'custom-name',
+    });
+    expect(r.code).toBe(1);
+    expect(r.out).toContain('which is the production backend');
+    const own = await check({
+      PLANE: 'staging',
+      CONVEX_SELF_HOSTED_URL: 'https://db-staging.example.com',
+      CONVEX_SELF_HOSTED_ADMIN_KEY: `custom-name|${SECRET}`,
+      INSTANCE_NAME: 'custom-name',
+    });
+    expect(own.code, own.out).toBe(0);
   });
 });
 

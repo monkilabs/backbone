@@ -145,6 +145,8 @@ jobs:
         uses: ./.github/actions/deploy-convex
         with:
           plane: staging
+          # The URL the image was built with: the deploy must target it.
+          convex-url: ${{ vars.NEXT_PUBLIC_CONVEX_URL }}
           convex-deploy-key: ${{ secrets.CONVEX_DEPLOY_KEY }}
           convex-self-hosted-url: ${{ vars.CONVEX_SELF_HOSTED_URL }}
           convex-self-hosted-admin-key: ${{ secrets.CONVEX_SELF_HOSTED_ADMIN_KEY }}
