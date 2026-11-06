@@ -29,6 +29,17 @@ jobs:
           - name: monkilabs-lean
             args: '--preset monkilabs --mobile none --payments none'
             convex: true
+          # Its typecheck target is `astro check`, which nothing else here runs.
+          # Off the rich-CI path: no workflow-YAML guard, no features package.
+          - name: nx-astro
+            args: '--monorepo nx --framework astro --backend supabase --cms none --testing playwright --deployment none --mobile none --packages none --payments none --observability none'
+            simple-ci: true
+            no-features: true
+          # Compiles the Supabase auth pages, and the Dokku seam's Supabase
+          # blocks, which the Convex entries strip. Has no features package.
+          - name: nx-next-supabase-dokku
+            args: '--monorepo nx --framework nextjs --backend supabase --cms none --testing playwright --deployment dokku --mobile none --packages ui --payments none --observability none'
+            no-features: true
           # Legacy à-la-carte path: scaffold-only for now (its output predates
           # the alignment work and is not yet install-verified).
           - name: turbo-astro-scaffold-only
@@ -85,24 +96,30 @@ jobs:
       - name: Verify generated workflows
         if: ${{ !matrix.scaffold-only }}
         working-directory: ${{ runner.temp }}/smoke-app
+        env:
+          # Only the rich CI (Nx + Next.js + Playwright) ships the YAML guard.
+          SIMPLE_CI: ${{ matrix.simple-ci }}
         run: |
           npm run verify:workflow-shells
-          npm run verify:workflow-yaml
+          if [ "$SIMPLE_CI" != true ]; then npm run verify:workflow-yaml; fi
 
       - name: Build generated project
         if: ${{ !matrix.scaffold-only }}
         working-directory: ${{ runner.temp }}/smoke-app
         env:
-          # Placeholder — the Convex provider needs a URL at module init;
-          # no backend is contacted during the build.
+          # Placeholders — the Convex provider needs a URL at module init, and
+          # the Supabase auth pages read theirs; no backend is contacted during
+          # the build.
           NEXT_PUBLIC_CONVEX_URL: https://placeholder.convex.cloud
+          NEXT_PUBLIC_SUPABASE_URL: https://placeholder.supabase.co
+          NEXT_PUBLIC_SUPABASE_ANON_KEY: placeholder
         run: npm run build
 
       - name: Boundary enforcement check (negative lint)
         # The phase-1 acceptance criterion, codified: a banned platform import
         # inside a scope:shared package MUST fail lint. Guards the
         # module-boundary config against silent erosion.
-        if: ${{ !matrix.scaffold-only }}
+        if: ${{ !matrix.scaffold-only && !matrix.no-features }}
         working-directory: ${{ runner.temp }}/smoke-app
         run: |
           echo "import Link from 'next/link'; export const Bad = Link;" > packages/features/src/bad-import.ts
