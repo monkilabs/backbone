@@ -1,3 +1,5 @@
+import { coverageFrom } from '../../jest.coverage.cjs';
+
 export default {
   displayName: 'domain',
   preset: '../../jest.preset.cjs',
@@ -10,4 +12,5 @@ export default {
     '^{{scope}}/i18n$': '<rootDir>/../i18n/src/index.ts',
   },
   coverageDirectory: '../../coverage/packages/domain',
+  collectCoverageFrom: coverageFrom(['src/**/*.{ts,tsx}']),
 };

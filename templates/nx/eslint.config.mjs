@@ -134,6 +134,10 @@ export default [
             // resolve tsconfig path aliases, so `@email` can't be used there.
             // The dep direction is still legal (type:backend → type:util).
             '.*packages/email/src.*',
+            // Every project's jest.config.ts takes its coverage scope from the
+            // root jest.coverage.cjs: one list of exclusions, each with its
+            // reason, instead of a copy per project.
+            '.*jest\\.coverage.*',
           ],
           depConstraints: [
             // Apps compose everything.

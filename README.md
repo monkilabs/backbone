@@ -197,6 +197,7 @@ the scaffold — a fresh repo is inert until they exist.
 | | `DOKKU_SSH_KNOWN_HOSTS` | Pinned host key line(s). The deploy **refuses to run** if empty — an unauthenticated channel to production is MITM-able |
 | | `DOKKU_ACCESS_CLIENT_ID` | Cloudflare Access service token ID |
 | | `NEXT_PUBLIC_CONVEX_URL`, `NEXT_PUBLIC_SITE_URL`, `CONVEX_SELF_HOSTED_URL` | Per-environment URLs. Self-hosted, `NEXT_PUBLIC_CONVEX_URL` and `CONVEX_SELF_HOSTED_URL` must be the same backend, named `db.<zone>` on production and `db-staging.<zone>` on staging unless `CONVEX_INSTANCE_NAME` is set. On Convex Cloud, `NEXT_PUBLIC_CONVEX_URL` is the deployment's `https://<deployment>.convex.cloud`. The smoke check needs the site to answer `/` publicly, without redirecting to another host |
+| | `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Supabase backend only: the plane's project URL and anon key (Dashboard → Settings → API). Both are inlined into the image at build time, and the deploy refuses a plane missing one. The anon key ships to every browser, so it is a variable, not a secret; RLS guards the data |
 | | `CONVEX_INSTANCE_NAME` | Optional: the instance (self-hosted) or deployment (Convex Cloud behind a custom domain) the key must belong to, when the URL does not name it. It replaces the name derived from the URL, so outside the `db.` / `db-staging.` naming nothing tells staging from production any more: set it per environment, never at repo level |
 | | `VITE_CONVEX_URL` | Optional, repo level: the backend `mobile-v*` builds use |
 
@@ -205,9 +206,22 @@ exactly one of `CONVEX_DEPLOY_KEY` or the self-hosted URL + admin key pair, or
 `deploy-convex` stops the release before Dokku flips.
 
 `coverage-baseline.yml` pushes the new baseline to `main` with `GITHUB_TOKEN`: if
-`main` is protected, let GitHub Actions bypass the rule, or the run fails. It
-runs only on `main`; a manual run started from another branch is skipped, so
-the bypass cannot carry that branch's commits onto `main`.
+`main` is protected, let GitHub Actions bypass the rule, or the run fails.
+Its job runs only when the run's ref is `main`, but that guard protects only
+the copy of the workflow on `main`. A run uses the workflow file from the
+ref it runs on: a manual run started from another branch runs that branch's
+copy, and a push runs workflows that are not merged into the default branch
+([events that trigger workflows][gh-events]; `GITHUB_WORKFLOW_REF` names the
+ref the file came from, [variables][gh-vars]). The bypass belongs to GitHub
+Actions, not to this workflow, so it covers every run in the repository. A
+branch that drops the guard, or adds an `on: push` workflow with
+`contents: write`, can push to `main` past the rule. So grant the bypass only
+if everyone who can push a branch may also change `main` without review.
+[`.opencastle/KNOWN-ISSUES.md`](.opencastle/KNOWN-ISSUES.md) records a way to
+narrow it.
+
+[gh-events]: https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows
+[gh-vars]: https://docs.github.com/en/actions/reference/workflows-and-actions/variables
 
 The factory's `cosign verify` runs `--certificate-identity-regexp` against the
 repo that built the image; the generated workflows pass

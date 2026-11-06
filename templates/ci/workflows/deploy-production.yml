@@ -109,6 +109,11 @@ jobs:
           # >>> convex-deploy
           CONVEX_URL: ${{ vars.NEXT_PUBLIC_CONVEX_URL }}
           # <<< convex-deploy
+          # >>> supabase-deploy
+          # Both are public (inlined into the client bundle), so variables.
+          SUPABASE_URL: ${{ vars.NEXT_PUBLIC_SUPABASE_URL }}
+          SUPABASE_ANON_KEY: ${{ vars.NEXT_PUBLIC_SUPABASE_ANON_KEY }}
+          # <<< supabase-deploy
           SITE_URL: ${{ vars.NEXT_PUBLIC_SITE_URL }}
           DOKKU_APP: ${{ vars.DOKKU_APP }}
           DOKKU_HOST: ${{ vars.DOKKU_HOST }}
@@ -119,6 +124,9 @@ jobs:
           # >>> convex-deploy
           required+=(CONVEX_URL)
           # <<< convex-deploy
+          # >>> supabase-deploy
+          required+=(SUPABASE_URL SUPABASE_ANON_KEY)
+          # <<< supabase-deploy
           missing=()
           for v in "${required[@]}"; do
             [ -n "${!v:-}" ] || missing+=("$v")
@@ -132,6 +140,9 @@ jobs:
           # >>> convex-deploy
           echo "production backend: $CONVEX_URL"
           # <<< convex-deploy
+          # >>> supabase-deploy
+          echo "production backend: $SUPABASE_URL"
+          # <<< supabase-deploy
 
   build:
     name: Build + sign
@@ -167,6 +178,10 @@ jobs:
           # >>> convex-deploy
           next-public-convex-url: ${{ vars.NEXT_PUBLIC_CONVEX_URL }}
           # <<< convex-deploy
+          # >>> supabase-deploy
+          next-public-supabase-url: ${{ vars.NEXT_PUBLIC_SUPABASE_URL }}
+          next-public-supabase-anon-key: ${{ vars.NEXT_PUBLIC_SUPABASE_ANON_KEY }}
+          # <<< supabase-deploy
           next-public-site-url: ${{ vars.NEXT_PUBLIC_SITE_URL }}
 
   # >>> convex-deploy

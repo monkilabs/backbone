@@ -47,26 +47,32 @@ function simpleWorkflows(): Array<[string, string]> {
 }
 
 /**
- * The body of every `run:` in a workflow or action: an inline value, or the
- * indented block under `run: |`.
+ * A YAML block-scalar header: `|` or `>`, then an indentation indicator (1-9)
+ * and a chomping indicator (`+` or `-`) in either order, each optional, then
+ * an optional comment (YAML 1.2, 8.1.1).
+ */
+const BLOCK_SCALAR_HEADER = /^[|>](?:[1-9][+-]?|[+-][1-9]?)?(?:\s+#.*)?$/;
+
+/**
+ * The body of every `run:` in a workflow or action: the block under a
+ * block-scalar header, or an inline value with any more-indented lines that
+ * continue it (a plain or quoted scalar may span lines).
  */
 function runBodies(content: string): string[] {
   const lines = content.split('\n');
   const bodies: string[] = [];
   lines.forEach((line, i) => {
-    const m = line.match(/^(\s*)(-\s+)?run:\s*(.*)$/);
+    const m = line.match(/^(\s*)(-\s+)?run:(.*)$/);
     if (!m) return;
     const indent = m[1].length + (m[2]?.length ?? 0);
-    if (m[3] !== '|' && m[3] !== '>') {
-      bodies.push(m[3]);
-      return;
-    }
-    const body: string[] = [];
+    const value = m[3].trim();
+    const rest: string[] = [];
     for (const next of lines.slice(i + 1)) {
       if (next.trim() !== '' && next.length - next.trimStart().length <= indent) break;
-      body.push(next);
+      rest.push(next);
     }
-    bodies.push(body.join('\n'));
+    while (rest.length > 0 && rest[rest.length - 1].trim() === '') rest.pop();
+    bodies.push(BLOCK_SCALAR_HEADER.test(value) ? rest.join('\n') : [value, ...rest].join('\n'));
   });
   return bodies;
 }
@@ -318,6 +324,23 @@ describe('templates/ci token permissions and the coverage ratchet', () => {
   // GitHub substitutes an expression into the script text before bash reads
   // it, so a value with a quote, `;` or `$(` in it changes what runs. Values
   // reach a script through `env:`.
+  // A header the reader took for a one-line value would hide its whole block
+  // from the check below.
+  it.each([
+    ['|'], ['>'], ['|-'], ['|+'], ['>-'], ['>+'], ['|2'], ['>1'], ['|2-'], ['|-2'], ['>+3'], ['|  '],
+    ['| # the script'], ['>- # folded'],
+  ])('reads the block under `run: %s` as the body', (header) => {
+    const yaml = ['steps:', `  - run: ${header}`, '      echo "${{ github.ref }}"', '    env: {}'].join('\n');
+    expect(runBodies(yaml)).toEqual(['      echo "${{ github.ref }}"']);
+  });
+
+  it('reads a value continued on more-indented lines as part of the body', () => {
+    const plain = ['steps:', '  - run: echo one', '      "${{ github.ref }}"', '  - run: echo two'].join('\n');
+    expect(runBodies(plain)).toEqual(['echo one\n      "${{ github.ref }}"', 'echo two']);
+    const below = ['steps:', '  - run:', '      echo "${{ github.ref }}"'].join('\n');
+    expect(runBodies(below).join('\n')).toContain('${{ github.ref }}');
+  });
+
   it('never pastes an expression into a run: body', () => {
     const files: Array<[string, string]> = [
       ...ciYamlFiles().map((f): [string, string] => [f, read(f)]),

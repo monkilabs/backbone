@@ -18,9 +18,19 @@ COPY . .
 # runtime values supplied by the deploy platform — keep both in sync.
 ARG NEXT_PUBLIC_CONVEX_URL
 ARG NEXT_PUBLIC_SITE_URL
+# >>> supabase-deploy
+# The Supabase client reads both in the browser, so without them every auth
+# page throws. The anon key is public by design (RLS guards the data).
+ARG NEXT_PUBLIC_SUPABASE_URL
+ARG NEXT_PUBLIC_SUPABASE_ANON_KEY
+# <<< supabase-deploy
 
 ENV NEXT_PUBLIC_CONVEX_URL=$NEXT_PUBLIC_CONVEX_URL
 ENV NEXT_PUBLIC_SITE_URL=$NEXT_PUBLIC_SITE_URL
+# >>> supabase-deploy
+ENV NEXT_PUBLIC_SUPABASE_URL=$NEXT_PUBLIC_SUPABASE_URL
+ENV NEXT_PUBLIC_SUPABASE_ANON_KEY=$NEXT_PUBLIC_SUPABASE_ANON_KEY
+# <<< supabase-deploy
 ENV NX_DAEMON=false
 
 RUN npx nx run web:build

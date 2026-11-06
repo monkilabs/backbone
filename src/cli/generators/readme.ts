@@ -243,6 +243,16 @@ function buildReadme(projectName: string, options: CliOptions): string {
       'Repository **variables** (not secrets): `DOKKU_APP`, `DOKKU_HOST`,',
       '`DOKKU_SSH_KNOWN_HOSTS`, `DOKKU_ACCESS_CLIENT_ID`.',
     );
+    if (backend === 'supabase' && monorepo === 'nx' && framework === 'nextjs') {
+      lines.push(
+        '',
+        'On each of the `staging` and `production` environments, set the variables',
+        '`NEXT_PUBLIC_SITE_URL`, `NEXT_PUBLIC_SUPABASE_URL` and',
+        '`NEXT_PUBLIC_SUPABASE_ANON_KEY` for that plane. They are inlined into',
+        'the image at build time, and the deploy refuses a plane missing one.',
+        'The anon key ships to every browser, so it is a variable, not a secret.',
+      );
+    }
   }
 
   lines.push(
@@ -501,7 +511,11 @@ function buildRichReadme(projectName: string, options: CliOptions): string {
     '- `ci.yml` — PRs run `nx affected` lint → typecheck → test-coverage → build, plus',
     '  Playwright e2e, with a read-only token.',
     '- `coverage-baseline.yml` — after a merge, raises `coverage-baseline.json` on `main`',
-    '  (if `main` is protected, let GitHub Actions bypass the rule).',
+    '  (if `main` is protected, let GitHub Actions bypass the rule). The bypass covers',
+    '  every workflow run, and a run uses the workflow file of the branch it runs on:',
+    '  a branch that edits this workflow, or adds one with `contents: write`, can then',
+    '  push to `main` unreviewed. Grant it only if everyone who can push a branch may',
+    '  change `main` without review.',
     '- `secret-scan.yml` — PRs, pushes to `main` and a weekly run are scanned for committed secrets.',
     ...(deployment === 'dokku'
       ? [

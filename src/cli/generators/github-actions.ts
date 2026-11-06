@@ -59,6 +59,31 @@ export function stripMarkedBlock(content: string, marker: string): string {
   return out.join('\n');
 }
 
+/**
+ * Keeps a `# >>> <marker>` … `# <<< <marker>` block's content and drops only
+ * the marker lines. A marker inside a YAML block scalar (build-args) is text,
+ * not a comment, so a block that stays must lose its markers.
+ */
+export function unwrapMarkedBlock(content: string, marker: string): string {
+  return content
+    .split('\n')
+    .filter((line) => !line.includes(`# >>> ${marker}`) && !line.includes(`# <<< ${marker}`))
+    .join('\n');
+}
+
+/**
+ * The Dokku seam's backend-specific blocks: `convex-deploy` stays only on a
+ * Convex backend (markers and all, as before), `supabase-deploy` only on a
+ * Supabase one, without its markers. Shared with the Dokku generator, which
+ * writes the Dockerfile those blocks pass build args to.
+ */
+export function forDeployBackend(content: string, backend: CliOptions['backend']): string {
+  const convex = backend === 'convex' ? content : stripMarkedBlock(content, 'convex-deploy');
+  return backend === 'supabase'
+    ? unwrapMarkedBlock(convex, 'supabase-deploy')
+    : stripMarkedBlock(convex, 'supabase-deploy');
+}
+
 // Note: the `if: ${{ secrets.X != '' }}` guards below are STEP-level
 // conditions, where the secrets context is available (it's only job-level
 // `if:` that can't read secrets). Verified against the GitHub Actions
@@ -319,20 +344,20 @@ export async function generateGithubActions(
     // On a non-Convex backend there is nothing to deploy to Convex, so the
     // deploy-convex job, the deploy job's wait on it and the smoke check's
     // Convex probe come out of the workflows, and the action is not written:
-    // a job calling an action that does not exist fails at load time.
-    const stripConvexDeploy = stripConvex
-      ? (content: string) => stripMarkedBlock(content, 'convex-deploy')
-      : undefined;
+    // a job calling an action that does not exist fails at load time. A
+    // Supabase backend instead gets its URL and anon key checked and baked
+    // into the image.
+    const forBackend = (content: string) => forDeployBackend(content, options.backend);
 
     await copyTemplate(
       join(CI_TEMPLATE_DIR, 'workflows', 'deploy.yml'),
       join(workflowsDir, 'deploy.yml'),
-      stripConvexDeploy,
+      forBackend,
     );
     await copyTemplate(
       join(CI_TEMPLATE_DIR, 'workflows', 'deploy-production.yml'),
       join(workflowsDir, 'deploy-production.yml'),
-      stripConvexDeploy,
+      forBackend,
     );
     // The release seam, in pipeline order: build + sign, deploy the backend
     // once the image exists, flip Dokku, then prove the plane serves.
@@ -351,6 +376,7 @@ export async function generateGithubActions(
       await copyTemplate(
         join(CI_TEMPLATE_DIR, 'actions', action, 'action.yml'),
         join(actionDir, 'action.yml'),
+        forBackend,
       );
     }
   } else {

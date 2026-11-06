@@ -1,7 +1,8 @@
-import { copyFile, mkdir, stat, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, stat, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { CliOptions } from '../types.js';
+import { forDeployBackend } from './github-actions.js';
 
 const CI_TEMPLATE_DIR = join(
   dirname(fileURLToPath(import.meta.url)),
@@ -25,7 +26,9 @@ export async function generateDokku(
       throw new Error(`[Dokku] Dockerfile template not found: ${dockerfileTemplate}`);
     }
     await mkdir(join(outDir, 'apps', 'web'), { recursive: true });
-    await copyFile(dockerfileTemplate, join(outDir, 'apps', 'web', 'Dockerfile'));
+    // Its supabase-deploy build args match the ones build-web-image passes.
+    const dockerfile = forDeployBackend(await readFile(dockerfileTemplate, 'utf8'), options.backend);
+    await writeFile(join(outDir, 'apps', 'web', 'Dockerfile'), dockerfile, 'utf8');
     return;
   }
 
