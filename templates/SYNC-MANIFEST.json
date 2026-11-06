@@ -31,7 +31,12 @@
     {
       "template": "templates/nx/scripts/check-coverage.ts",
       "source": "scripts/check-coverage.ts",
-      "notes": "convention-based path resolution instead of the hardcoded COVERAGE_PATHS map"
+      "notes": "thin CLI over coverage-ratchet.ts, as upstream since 8537c97b. Since the anchor: ba3a839f (atomic baseline write) and 8537c97b (delete-tests guard, logic split out) ported into coverage-ratchet.ts; a05e8797 (a `scripts` entry in COVERAGE_PATHS) not ported: the template resolves summaries by convention and has no scripts project."
+    },
+    {
+      "template": "templates/nx/scripts/coverage-ratchet.ts",
+      "source": "scripts/coverage-ratchet.ts",
+      "notes": "ported from 8537c97b: the delete-tests guard (with --project, a project whose baseline records coverage fails when its run writes no summary, or one with no numeric metrics, which is what passWithNoTests writes once every test is gone), the atomic baseline write, convention-based summary paths. Comments name no upstream repo or issue. NOT ported: b17b0504's optional coverage-policy.json (a coverage target with per-metric exemptions), a new feature rather than a ratchet fix; copy readPolicy from upstream to adopt it. Upstream's scripts/__tests__/coverage-ratchet.test.ts is not shipped, because generated repos have no Nx project for scripts/; backbone runs the same cases against this file in src/__tests__/coverage-ratchet.test.ts. The template keeps test-coverage at --parallel=1 (package.json, .githooks/pre-push): the rename makes a concurrent read safe, but two concurrent writers still lose one project's update."
     },
     {
       "template": "templates/nx/scripts/sync-env-local.sh",
