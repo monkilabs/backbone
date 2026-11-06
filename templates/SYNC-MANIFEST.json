@@ -154,7 +154,7 @@
     {
       "template": "templates/backend/convex/auth.ts",
       "source": "convex/auth.ts",
-      "notes": "bare convexAuth with the Password provider (verify + reset): no profile normaliser, no afterUserCreatedOrUpdated callback (block-until-verified, invite codes, referrals, Telegram, analytics) and no recordSignIn. NOT ported, and older than the anchor so the drift check never lists it: upstream wraps Password so a wrong password and an unknown email throw the same opaque ConvexError, with no stack trace sent to the client (b4ff670, MON-201)."
+      "notes": "convexAuth with the Password provider (verify + reset): no profile normaliser, no afterUserCreatedOrUpdated callback (block-until-verified, invite codes, referrals, Telegram, analytics) and no recordSignIn. Ports upstream's safe-errors wrapper (b4ff670, MON-201) as passwordWithSafeErrors: InvalidAccountId, InvalidSecret and 'Invalid credentials' leave as ConvexError({ code: 'InvalidCredentials' }), and here TooManyFailedAttempts does too (upstream lets it through), because only an existing account can be locked. Not ported: the InvalidCode translation, the throwaway-email refusal and sign-up proof (MON-687), the admin-block check (MON-587). Unlike upstream, building the provider throws if options.authorize is missing."
     },
     {
       "template": "templates/backend/convex/ResendOTP.ts",
@@ -174,7 +174,7 @@
     {
       "template": "templates/backend/convex/emailLocale.ts",
       "source": "convex/emailLocale.ts",
-      "notes": "SUPPORTED_LOCALES is ['en'], a placeholder for the project's own list; otherwise identical to upstream at the anchor. MON-695 ports the 254-character email cap and sweepStaleLocales (run hourly from crons.ts)."
+      "notes": "SUPPORTED_LOCALES is ['en'], a placeholder for the project's own list. Ports the 254-character email cap and sweepStaleLocales (MON-586), run hourly from crons.ts; here the sweep also schedules itself again after a full batch of 500, where upstream waits for the next hour."
     },
     {
       "template": "templates/backend/convex/http.ts",
@@ -207,12 +207,77 @@
     {
       "template": "templates/backend/convex/project.json",
       "source": "convex/project.json",
-      "notes": "upstream's dev, deploy and test-coverage targets dropped; the `//` comment says why Nx carries the project at all (Convex deploys with `npx convex deploy`)."
+      "notes": "test, test-coverage and lint only: upstream's dev, deploy, coverage and typecheck targets dropped. The `//` comment says why Nx carries the project at all (Convex deploys with `npx convex deploy`)."
+    },
+    {
+      "template": "templates/backend/convex/crons.ts",
+      "source": "convex/crons.ts",
+      "notes": "only the hourly sweepStaleEmailLocales job; upstream's product crons (referrals, digests, Stripe reminders, cleanup of its own tables) are out of scope."
+    },
+    {
+      "template": "templates/backend/convex-nx/jest.config.ts",
+      "source": "convex/jest.config.ts",
+      "notes": "laid over convex/ in Nx scaffolds only (Turborepo's Vitest would run Jest suites). No workspace aliases or accountGate mock: the template's functions import neither. coverageFrom inlined as collectCoverageFrom."
+    },
+    {
+      "template": "templates/backend/convex-nx/tsconfig.spec.json",
+      "source": "convex/tsconfig.spec.json",
+      "notes": "extends tsconfig.base.json directly (the template has no convex/tsconfig.json) and keeps its bundler resolution: @convex-dev/auth 0.0.80's providers/Password stub points at a .d.ts that does not exist, so node resolution fails. Upstream sets module commonjs, which plain tsc rejects with bundler (TS5095)."
+    },
+    {
+      "template": "templates/backend/convex-nx/__tests__/fakeConvex.ts",
+      "source": "convex/__tests__/fakeConvex.ts",
+      "notes": "verbatim apart from comments that named upstream modules and suites."
+    },
+    {
+      "template": "templates/backend/convex-nx/__tests__/testUtils.ts",
+      "source": "convex/__tests__/testUtils.ts",
+      "notes": "verbatim."
+    },
+    {
+      "template": "templates/backend/convex-nx/__tests__/convex.config.ts",
+      "source": "convex/__tests__/convex.config.ts",
+      "notes": "verbatim: keeps the Convex bundler out of __tests__."
+    },
+    {
+      "template": "templates/backend/convex-nx/__tests__/mocks/generated_server.ts",
+      "source": "convex/__tests__/mocks/generated_server.ts",
+      "notes": "the function-kind symbol is named convex.test.functionKind; otherwise verbatim."
+    },
+    {
+      "template": "templates/backend/convex-nx/__tests__/mocks/generated_api.ts",
+      "source": "convex/__tests__/mocks/generated_api.ts",
+      "notes": "header comment shortened to the template's own modules; the proxy is verbatim."
+    },
+    {
+      "template": "templates/backend/convex-nx/__tests__/mocks/auth_server.ts",
+      "source": "convex/__tests__/mocks/auth_server.ts",
+      "notes": "authTables checked against @convex-dev/auth 0.0.80, the version the template pins (identical to upstream's 0.0.96 copy)."
+    },
+    {
+      "template": "templates/backend/convex-nx/__tests__/plans.test.ts",
+      "source": "convex/__tests__/plans.test.ts",
+      "notes": "cancelPlan only, on the fake backend with a neighbour's Stripe plan; upstream also covers tiers, quotas, gifts and the waitlist month the template doesn't have."
+    },
+    {
+      "template": "templates/backend/convex-nx/__tests__/emailLocale.test.ts",
+      "source": "convex/__tests__/emailLocale.test.ts",
+      "notes": "written for the template: the cap on both sides of 254, the sweep's bound, batch and reschedule."
+    },
+    {
+      "template": "templates/backend/convex-nx/__tests__/crons.test.ts",
+      "source": "convex/__tests__/crons.test.ts",
+      "notes": "the one sweep job only."
+    },
+    {
+      "template": "templates/backend/convex-nx/__tests__/auth.test.ts",
+      "source": "convex/__tests__/auth.test.ts",
+      "notes": "the safe-errors wrapper only, with the Password provider mocked in 0.0.80's shape; upstream's account callback, invite, referral and blocking suites don't apply."
     },
     {
       "template": "templates/packages/features/src/auth/useAuth.ts",
       "source": "packages/features/src/auth/useAuth.ts",
-      "notes": "{{scope}} imports; no recordSignIn analytics, invite code or reset-context fetch; upstream's resetPasswordVerify is confirmPasswordReset here. MON-695 ports the reset that no longer reveals unknown emails and the generic error messages (no raw server text reaches the screens). NOT ported, and older than the anchor so the drift check never lists it: signUp signing out again when the sign-up matched an existing account, so the form cannot act as a sign-in (25159cb, MON-185)."
+      "notes": "{{scope}} imports; no recordSignIn analytics, invite code or reset-context fetch; upstream's resetPasswordVerify is confirmPasswordReset here. Ports the reset that answers an unknown email like a sent code (MON-587), recognising convex/auth.ts's ConvexError first as upstream does, with the message test as the fallback. Returns fixed English messages where upstream returns error codes for useAuthErrorMessage to translate (MON-595); no raw server text reaches the screens. NOT ported, and older than the anchor so the drift check never lists it: signUp signing out again when the sign-up matched an existing account, so the form cannot act as a sign-in (25159cb, MON-185)."
     },
     {
       "template": "templates/packages/features/src/auth/SignInScreen.tsx",
@@ -233,6 +298,16 @@
       "template": "templates/packages/features/src/auth/__tests__/SignInScreen.test.tsx",
       "source": "packages/features/src/auth/__tests__/SignInScreen.test.tsx",
       "notes": "rewritten, not ported: renders through the real I18nProvider and PlatformProvider and mocks only useAuth, where upstream also mocks i18n, platform and @ui. Upstream changes here mostly follow SignInScreen behaviour: port the behaviour into this test, not the file."
+    },
+    {
+      "template": "templates/packages/features/src/auth/__tests__/useAuth.test.tsx",
+      "source": "packages/features/src/auth/__tests__/useAuth.test.ts",
+      "notes": "written for the template's message-returning useAuth: ConvexError, production-redacted and dev-shaped rejections for every flow. Upstream asserts error codes instead."
+    },
+    {
+      "template": "templates/packages/features/src/auth/__tests__/ForgotPasswordScreen.test.tsx",
+      "source": "packages/features/src/auth/__tests__/ForgotPasswordScreen.test.tsx",
+      "notes": "runs the real useAuth with Convex mocked at the boundary, for a known email, an unknown one and an outage; the request step only, as in the screen."
     }
   ],
   "templateOnly": []
