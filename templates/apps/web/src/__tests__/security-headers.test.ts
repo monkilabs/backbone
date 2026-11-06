@@ -1,0 +1,55 @@
+/** @jest-environment node */
+import { contentSecurityPolicy, securityHeaders } from '../security-headers';
+
+const directive = (csp: string, name: string) =>
+  csp
+    .split(';')
+    .map((part) => part.trim())
+    .find((part) => part.startsWith(`${name} `)) ?? '';
+
+describe('the Content-Security-Policy', () => {
+  it.each([
+    ['Convex Cloud', { NEXT_PUBLIC_CONVEX_URL: 'https://happy-otter-123.convex.cloud' }, 'happy-otter-123.convex.cloud'],
+    ['a self-hosted Convex', { NEXT_PUBLIC_CONVEX_URL: 'https://convex.example.com' }, 'convex.example.com'],
+    ['Supabase', { NEXT_PUBLIC_SUPABASE_URL: 'https://abcdefgh.supabase.co' }, 'abcdefgh.supabase.co'],
+  ])('lets the browser reach %s, over HTTPS and its WebSocket', (_backend, env, host) => {
+    const connect = directive(contentSecurityPolicy(env), 'connect-src');
+
+    expect(connect.split(' ')).toEqual(["connect-src", "'self'", `https://${host}`, `wss://${host}`]);
+    expect(directive(contentSecurityPolicy(env), 'img-src')).toContain(`https://${host}`);
+  });
+
+  it('allows only the app itself when the build has no backend URL', () => {
+    expect(directive(contentSecurityPolicy({}), 'connect-src')).toBe("connect-src 'self'");
+  });
+
+  it('allows the origin only, never a path or credentials in the URL', () => {
+    const csp = contentSecurityPolicy({ NEXT_PUBLIC_CONVEX_URL: 'https://user:secret@convex.example.com/some/path' });
+
+    expect(directive(csp, 'connect-src')).toBe("connect-src 'self' https://convex.example.com wss://convex.example.com");
+    expect(csp).not.toContain('secret');
+  });
+
+  it.each([
+    ['not a URL', 'convex.example.com'],
+    ['not http(s)', 'javascript:alert(1)'],
+  ])('fails the build for a backend URL that is %s', (_case, value) => {
+    expect(() => contentSecurityPolicy({ NEXT_PUBLIC_CONVEX_URL: value })).toThrow('NEXT_PUBLIC_CONVEX_URL');
+  });
+
+  it('keeps the rest of the policy and the other headers', () => {
+    const headers = securityHeaders({ NEXT_PUBLIC_CONVEX_URL: 'https://happy-otter-123.convex.cloud' });
+    const csp = headers.find((header) => header.key === 'Content-Security-Policy')?.value ?? '';
+
+    expect(csp).toContain("frame-ancestors 'none'");
+    expect(csp).toContain("object-src 'none'");
+    expect(headers.map((header) => header.key)).toEqual([
+      'X-Frame-Options',
+      'X-Content-Type-Options',
+      'Referrer-Policy',
+      'Permissions-Policy',
+      'Strict-Transport-Security',
+      'Content-Security-Policy',
+    ]);
+  });
+});
