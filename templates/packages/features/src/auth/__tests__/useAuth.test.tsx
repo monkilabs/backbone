@@ -109,12 +109,48 @@ describe('signIn', () => {
   });
 });
 
-describe('the other flows', () => {
-  it('tells a sign-up that the account already exists', async () => {
-    convexSignIn.mockRejectedValue(devError('Account ada@example.com already exists'));
+describe('signUp', () => {
+  const signUp = () => auth().signUp('ada@example.com', 'hunter2hunter2', 'Ada', 'Lovelace');
 
-    await expect(auth().signUp('ada@example.com', 'hunter2hunter2', 'Ada', 'Lovelace')).resolves.toEqual({
-      error: 'An account with this email already exists',
+  it.each([
+    ['convex/auth.ts refuses an existing address', new ConvexError({ code: 'AccountExists' })],
+    ['a dev deployment reports a racing sign-up', devError('Account ada@example.com already exists')],
+  ])('says the account already exists when %s', async (_case, error) => {
+    convexSignIn.mockRejectedValue(error);
+
+    await expect(signUp()).resolves.toEqual({ error: 'An account with this email already exists' });
+  });
+
+  it('signs straight out again if a sign-up signed an existing account in, so the form is never a sign-in', async () => {
+    // What the library does for an existing address and its right password,
+    // on a backend without convex/auth.ts's refusal.
+    convexSignIn.mockResolvedValue({ signingIn: true });
+
+    await expect(signUp()).resolves.toEqual({ error: 'An account with this email already exists' });
+    expect(convexSignOut).toHaveBeenCalledTimes(1);
+  });
+
+  it('succeeds for a new account, which waits for its verification code', async () => {
+    convexSignIn.mockResolvedValue({ signingIn: false });
+
+    await expect(signUp()).resolves.toEqual({ error: null });
+    expect(convexSignOut).not.toHaveBeenCalled();
+  });
+
+  it('says to wait when the address has had too many codes', async () => {
+    convexSignIn.mockRejectedValue(new ConvexError({ code: 'RateLimited', message: 'Too many attempts. Please try again later.' }));
+
+    await expect(signUp()).resolves.toEqual({ error: 'Too many attempts. Please try again later.' });
+  });
+});
+
+describe('the other flows', () => {
+  it('says to wait when sign-in hits the code-email limit', async () => {
+    convexSignIn.mockRejectedValue(new ConvexError({ code: 'RateLimited', message: 'Too many attempts. Please try again later.' }));
+
+    await expect(auth().signIn('ada@example.com', 'hunter2hunter2')).resolves.toEqual({
+      error: 'Too many attempts. Please try again later.',
+      signingIn: false,
     });
   });
 

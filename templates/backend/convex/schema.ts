@@ -38,4 +38,17 @@ export default defineSchema({
     stripeCustomerId: v.optional(v.string()),
     stripeSubscriptionId: v.optional(v.string()),
   }).index('by_user', ['userId']),
+
+  /**
+   * Rate-limit counters (rateLimitUtils.ts): how many code emails an address
+   * has been sent, how many password-change codes a user has guessed. A row is
+   * reused per window; crons.ts deletes rows a day past their window.
+   */
+  rateLimitAttempts: defineTable({
+    identifier: v.string(),
+    windowStart: v.number(),
+    count: v.number(),
+  })
+    .index('by_identifier', ['identifier'])
+    .index('by_window_start', ['windowStart']),
 });

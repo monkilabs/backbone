@@ -17,6 +17,8 @@ import type * as emailLocale from "../emailLocale.js";
 import type * as http from "../http.js";
 import type * as passwordChange from "../passwordChange.js";
 import type * as plans from "../plans.js";
+import type * as rateLimit from "../rateLimit.js";
+import type * as rateLimitUtils from "../rateLimitUtils.js";
 import type * as stripe from "../stripe.js";
 import type * as userSettings from "../userSettings.js";
 
@@ -36,6 +38,8 @@ declare const fullApi: ApiFromModules<{
   http: typeof http;
   passwordChange: typeof passwordChange;
   plans: typeof plans;
+  rateLimit: typeof rateLimit;
+  rateLimitUtils: typeof rateLimitUtils;
   stripe: typeof stripe;
   userSettings: typeof userSettings;
 }>;

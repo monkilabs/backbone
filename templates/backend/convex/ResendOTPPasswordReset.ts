@@ -21,9 +21,18 @@ export const ResendOTPPasswordReset = {
   ) {
     let locale = 'en';
     if (ctx) {
+      // At most 3 reset emails a day per address. convex/auth.ts answers the refusal
+      // like a sent code, so the limit doesn't reveal that the account exists.
+      await ctx.runMutation(internal.rateLimit.guard, {
+        identifier: `otp-reset:${email.trim().toLowerCase()}`,
+        maxAttempts: 3,
+        windowMs: 24 * 60 * 60 * 1000,
+      });
+
       locale = (await ctx.runQuery(internal.emailLocale.getLocale, { email })) as string;
-      // Fire-and-forget cleanup — locale record is no longer needed after retrieval.
-      void ctx.runMutation(internal.emailLocale.deleteLocale, { email });
+      // The row holds the address and is no longer needed. Awaited: a promise
+      // still pending when the action returns may never run.
+      await ctx.runMutation(internal.emailLocale.deleteLocale, { email });
     }
     const { subject, html } = passwordResetEmail(token, locale);
     await sendEmail({

@@ -4,6 +4,7 @@ import { v } from 'convex/values';
 export const getAuthUserId = jest.fn();
 export const modifyAccountCredentials = jest.fn(async () => undefined);
 export const createAccount = jest.fn();
+export const retrieveAccount = jest.fn();
 export const convexAuth = jest.fn(() => ({ auth: {}, signIn: {}, signOut: {}, store: {} }));
 
 /**
