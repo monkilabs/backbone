@@ -57,8 +57,17 @@ export function createCatalogAdapter(
     }
     return typeof node === 'string' ? node : key;
   };
+  // The `{name}` placeholders next-intl fills in on web, so a message that
+  // names an address reads the same on mobile. Only plain names: plurals and
+  // other ICU syntax need a real i18n runtime.
+  const fill = (message: string, values?: Record<string, string | number | Date>): string =>
+    values
+      ? message.replace(/\{(\w+)\}/g, (placeholder, name: string) =>
+          name in values ? String(values[name]) : placeholder,
+        )
+      : message;
   return {
-    useTranslations: (namespace) => (key) => resolve(namespace, key),
+    useTranslations: (namespace) => (key, values) => fill(resolve(namespace, key), values),
     useLocale: () => locale,
   };
 }
