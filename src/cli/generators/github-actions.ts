@@ -190,8 +190,9 @@ async function copyTemplate(
 
 /**
  * Rich path (Nx + Next.js + Playwright): the full pipeline —
- * `ci.yml` (nx affected lint/test-coverage/build + e2e with browser caching
- * and baseline auto-commit), `tag.yml` (semver + draft release), Dependabot
+ * `ci.yml` (read-only: nx affected lint/typecheck/test-coverage/build + e2e
+ * with browser caching), `coverage-baseline.yml` (the ratchet, committed on
+ * main after the merge), `tag.yml` (semver + draft release), Dependabot
  * config, and — with Dokku — the staging/production deploy split built on the
  * `prepare-web-build` → `build-web-image` → `deploy-dokku` composite actions
  * (convex deploy, then a native image pushed by digest, cosign-signed, and
@@ -220,6 +221,13 @@ export async function generateGithubActions(
   const stripConvex = options.backend !== 'convex';
 
   await copyTemplate(join(CI_TEMPLATE_DIR, 'workflows', 'ci.yml'), join(workflowsDir, 'ci.yml'));
+  // ci.yml is read-only, so the coverage ratchet it no longer commits has to
+  // land somewhere: this runs it on main after every merge. One without the
+  // other leaves the baseline frozen at whatever the scaffold shipped.
+  await copyTemplate(
+    join(CI_TEMPLATE_DIR, 'workflows', 'coverage-baseline.yml'),
+    join(workflowsDir, 'coverage-baseline.yml'),
+  );
   await copyTemplate(join(CI_TEMPLATE_DIR, 'workflows', 'tag.yml'), join(workflowsDir, 'tag.yml'));
   await copyTemplate(
     join(CI_TEMPLATE_DIR, 'dependabot.yml'),

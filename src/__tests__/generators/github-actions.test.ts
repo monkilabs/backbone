@@ -200,6 +200,7 @@ describe('generateGithubActions', () => {
       vol.fromJSON({
         [realJoin(ciRoot, 'workflows/ci.yml')]:
           'name: CI\n# nx affected pipeline\n  - run: npm run verify:workflow-shells\n',
+        [realJoin(ciRoot, 'workflows/coverage-baseline.yml')]: 'name: Coverage Baseline\n',
         [realJoin(ciRoot, 'workflows/tag.yml')]: 'name: Create Release Tag\n',
         [realJoin(ciRoot, 'workflows/deploy.yml')]:
           'name: Deploy Staging\n  - name: Verify the staging plane is configured\n    env: DOKKU_SSH_KNOWN_HOSTS\n  - uses: ./.github/actions/prepare-web-build\n        # >>> convex-deploy\n        with:\n          convex-deploy-key: x\n          # <<< convex-deploy\n',
@@ -230,6 +231,17 @@ describe('generateGithubActions', () => {
       expect(vol.existsSync(join(OUT_DIR, '.github/dependabot.yml'))).toBe(true);
       expect(vol.existsSync(join(OUT_DIR, 'renovate.json'))).toBe(false);
       expect(vol.existsSync(join(OUT_DIR, '.github/actions/setup-ci/action.yml'))).toBe(true);
+    });
+
+    // ci.yml no longer commits the baseline, so without this workflow the
+    // ratchet would never move again.
+    it('emits the post-merge coverage-baseline workflow beside ci.yml', async () => {
+      await seedCiTemplates();
+      const { generateGithubActions } = await import('../../cli/generators/github-actions.js');
+      await generateGithubActions('my-project', OUT_DIR, richOptions({ deployment: 'vercel', mobile: 'none' }));
+
+      const workflow = vol.readFileSync(join(OUT_DIR, '.github/workflows/coverage-baseline.yml'), 'utf8') as string;
+      expect(workflow).toContain('Coverage Baseline');
     });
 
     it('keeps the convex-verify block for convex backends', async () => {

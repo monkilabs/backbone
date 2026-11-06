@@ -89,7 +89,12 @@
     {
       "template": "templates/ci/workflows/ci.yml",
       "source": ".github/workflows/ci.yml",
-      "notes": "Langfuse/Unleash/Turnstile/Umami steps stripped; ubuntu-latest instead of ARM runners; runs the workflow-shell guard, as upstream does. Both `Save Nx cache` steps list setup-ci's restore paths verbatim — actions/cache versions an entry by its path list, and templates.test.ts fails if they differ. That is #845's save half, ported ahead of the anchor with the setup-ci set (MON-545); the other upstream ci.yml commits the drift check lists are NOT ported."
+      "notes": "Langfuse/Unleash/Turnstile/Umami steps stripped; ubuntu-latest instead of ARM runners; runs the workflow-shell guard, as upstream does. Both `Save Nx cache` steps list setup-ci's restore paths verbatim — actions/cache versions an entry by its path list, and templates.test.ts fails if they differ. That is #845's save half (7aad48a0), ported ahead of the anchor with the setup-ci set (MON-545). Ported in MON-695: d462b3af (the Test job is read-only, with no baseline commit and no forwarded status — the ratchet moved to coverage-baseline.yml — plus the typecheck step; every job is scoped to `contents: read`), 3bc576d5 (the Playwright cache key carries runner.arch; its share-from-main half needs upstream's cache-maintenance warm job and is NOT ported), d48d70c6 (`paths` with carve-outs for app Markdown instead of `paths-ignore`; its E2E gate script encodes tinybear's lanes and is NOT ported), 4c9b982e (a loopback Convex URL in every CI build, the e2e job included; the throwaway backend and seeded accounts are NOT ported, because the scaffold's specs need no backend). NOT ported: d462b3af's E2E-credentials assertion (the scaffold has no authenticated specs); ba3a839f's --parallel=2, which is only safe with check-coverage.ts's atomic write in templates/nx, so --parallel=1 stays until that lands; 059643bf (tinybear's orphaned-export scanner); b1f3c440 (architecture-doc gate; generated repos have no doc generator); 06a0501c (Unleash); e843cf72, a7cf89de, 91bb41fd, db564323 (tinybear's own E2E suites); 61124c74 (the reusable e2e.yml + nightly, built around tinybear's throwaway backend, fixtures and fake Stripe)."
+    },
+    {
+      "template": "templates/ci/workflows/coverage-baseline.yml",
+      "source": ".github/workflows/coverage-baseline.yml",
+      "notes": "Added in MON-695 from d462b3af, with upstream's later refinements: --skip-nx-cache (d48d70c6) and the push loop that skips when main moved. ubuntu-latest instead of ARM; the Langfuse inputs dropped from the setup-ci call; `paths` drops jest.coverage.ts and coverage-policy.json, MON-600 files generated repos do not have (add them back if templates/nx gains them); the final error names the protected-main bypass. The push uses GITHUB_TOKEN, so a protected main needs a bypass for GitHub Actions."
     },
     {
       "template": "templates/ci/workflows/tag.yml",
@@ -109,7 +114,7 @@
     {
       "template": "templates/ci/workflows/mobile-build.yml",
       "source": ".github/workflows/mobile-build.yml",
-      "notes": "trimmed to web bundle + unsigned Android debug; signing left per-project — so upstream's `shell: bash` fixes to the keystore/Xcode/profile steps, and its android-actions/setup-android pin, have no counterpart here"
+      "notes": "trimmed to web bundle + unsigned Android debug; signing left per-project — so upstream's `shell: bash` fixes to the keystore/Xcode/profile steps, and its android-actions/setup-android pin, have no counterpart here. MON-695: workflow-level `permissions: contents: read` (the template had none, so the repository's default token applied), and VITE_CONVEX_URL comes from vars.VITE_CONVEX_URL with a loopback default instead of the repo-level NEXT_PUBLIC_CONVEX_URL or a made-up convex.cloud name (4c9b982e's reasoning in ci.yml). NOT ported: routine SHA bumps (f62e8285, 2c84c314, bbdda706; the generated repo's Dependabot actions group takes them); d462b3af's setup-android `packages` pin (no setup-android here); 1ce04d19, cd9f34ae, 43d57f49, f94ed4c7 (version stamping, committed native projects, RevenueCat, iOS signing: product-specific); d48d70c6's native-only PR filter and `changes` job (the template regenerates the native projects with `cap add`, so there is no native tree to filter on)."
     },
     {
       "template": "templates/ci/actions/setup-ci/action.yml",

@@ -23,8 +23,19 @@ concurrency:
   group: mobile-build-${{ github.ref }}
   cancel-in-progress: true
 
+# Nothing here writes to the repository; artifacts upload with the runner's own
+# token, not GITHUB_TOKEN.
+permissions:
+  contents: read
+
 env:
-  VITE_CONVEX_URL: ${{ vars.NEXT_PUBLIC_CONVEX_URL || 'https://placeholder.convex.cloud' }}
+  # Inlined into the bundle at build time. Set the VITE_CONVEX_URL repository
+  # variable to the backend a `mobile-v*` build should talk to. Unset, the
+  # bundle points at loopback, which reaches nothing: NEXT_PUBLIC_CONVEX_URL is
+  # deliberately not reused, because outside a GitHub environment it resolves
+  # to a repo-level value that can name any plane, and a made-up cloud
+  # deployment name could be claimed by someone else.
+  VITE_CONVEX_URL: ${{ vars.VITE_CONVEX_URL || 'http://127.0.0.1:3210' }}
 
 jobs:
   web-bundle:
