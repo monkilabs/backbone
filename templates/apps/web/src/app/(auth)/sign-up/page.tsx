@@ -133,7 +133,10 @@ export default function SignUpPage() {
 
   if (step === 'verify') {
     return (
+      // Keyed apart from the form's card: without it React reuses the code
+      // field as the email field on the way back, which lost the address.
       <AuthCard
+        key="verify"
         title="Verify Email"
         description={`Enter the code we sent to ${email}.`}
       >
@@ -168,6 +171,7 @@ export default function SignUpPage() {
 
   return (
     <AuthCard
+      key="form"
       title="Sign Up"
       description="Create your account to get started."
     >
