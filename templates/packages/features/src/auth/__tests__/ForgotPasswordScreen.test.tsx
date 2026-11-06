@@ -20,14 +20,13 @@ import { ForgotPasswordScreen } from '../ForgotPasswordScreen';
 const messages = {
   auth: {
     resetPassword: 'Reset password',
-    forgotPasswordDescription: 'Enter your email to receive a password reset link.',
+    forgotPasswordDescription: 'Enter your email to receive a password reset code.',
     email: 'Email',
     sending: 'Sending…',
-    emailSent: 'Email sent!',
-    sendResetLink: 'Send reset link',
+    sendResetCode: 'Send reset code',
     rememberPassword: 'Remember your password?',
     signIn: 'Sign in',
-    resetLinkSent: 'Reset link sent! Please check your inbox.',
+    resetCodeSent: 'If an account uses {email}, a reset code is on its way.',
     errors: { resetFailed: 'Password reset failed. Please try again.' },
     // Not the English the schema once hard-coded, so a pass proves the
     // screen reads the catalog.
@@ -67,7 +66,7 @@ async function requestReset(email: string) {
   const user = userEvent.setup();
   renderScreen();
   await user.type(screen.getByLabelText(/Email/), email);
-  await user.click(screen.getByRole('button', { name: 'Send reset link' }));
+  await user.click(screen.getByRole('button', { name: 'Send reset code' }));
 }
 
 describe('ForgotPasswordScreen', () => {
@@ -80,21 +79,21 @@ describe('ForgotPasswordScreen', () => {
     jest.mocked(console.error).mockRestore();
   });
 
-  it('confirms the reset for an email that has an account', async () => {
+  it('answers an email that has an account without claiming the code went out', async () => {
     convexSignIn.mockResolvedValue({ signingIn: false });
 
     await requestReset('ada@example.com');
 
-    expect(await screen.findByText('Reset link sent! Please check your inbox.')).toBeInTheDocument();
+    expect(await screen.findByText('If an account uses ada@example.com, a reset code is on its way.')).toBeInTheDocument();
     expect(convexSignIn).toHaveBeenCalledWith('password', { email: 'ada@example.com', flow: 'reset' });
   });
 
-  it('confirms the reset the same way for an email without an account', async () => {
+  it('answers an email without an account in the same words', async () => {
     convexSignIn.mockRejectedValue(NO_ACCOUNT);
 
     await requestReset('nobody@example.com');
 
-    expect(await screen.findByText('Reset link sent! Please check your inbox.')).toBeInTheDocument();
+    expect(await screen.findByText('If an account uses nobody@example.com, a reset code is on its way.')).toBeInTheDocument();
     expect(screen.queryByText(/InvalidCredentials/)).not.toBeInTheDocument();
   });
 
@@ -102,11 +101,11 @@ describe('ForgotPasswordScreen', () => {
     const user = userEvent.setup();
     renderScreen();
 
-    await user.click(screen.getByRole('button', { name: 'Send reset link' }));
+    await user.click(screen.getByRole('button', { name: 'Send reset code' }));
     expect(await screen.findByText('Zadejte e-mail')).toBeInTheDocument();
 
     await user.type(screen.getByLabelText(/Email/), 'ada.example.com');
-    await user.click(screen.getByRole('button', { name: 'Send reset link' }));
+    await user.click(screen.getByRole('button', { name: 'Send reset code' }));
     expect(await screen.findByText('Tohle není e-mailová adresa')).toBeInTheDocument();
     expect(convexSignIn).not.toHaveBeenCalled();
   });
@@ -118,6 +117,6 @@ describe('ForgotPasswordScreen', () => {
 
     expect(await screen.findByText('Password reset failed. Please try again.')).toBeInTheDocument();
     expect(screen.queryByText(/Server Error|Request ID/)).not.toBeInTheDocument();
-    expect(screen.queryByText('Reset link sent! Please check your inbox.')).not.toBeInTheDocument();
+    expect(screen.queryByText(/a reset code is on its way/)).not.toBeInTheDocument();
   });
 });

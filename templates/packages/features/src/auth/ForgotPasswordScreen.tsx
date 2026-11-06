@@ -27,7 +27,8 @@ export function ForgotPasswordScreen() {
   const schema = useMemo(() => forgotPasswordSchema(t), [t]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
-  const [success, setSuccess] = useState(false);
+  // The address the answer names, once a reset was asked for.
+  const [sentTo, setSentTo] = useState('');
 
   const {
     register,
@@ -46,7 +47,7 @@ export function ForgotPasswordScreen() {
       setError(result.error);
       setLoading(false);
     } else {
-      setSuccess(true);
+      setSentTo(data.email);
       setLoading(false);
     }
   }
@@ -55,7 +56,9 @@ export function ForgotPasswordScreen() {
     <AuthCard title={t('resetPassword')} description={t('forgotPasswordDescription')}>
       <form noValidate onSubmit={handleSubmit(onSubmit)}>
         {error && <FormAlert type="error" message={authError(error)} />}
-        {success && <FormAlert type="success" message={t('resetLinkSent')} />}
+        {/* The same words whether or not the address has an account, and no
+            claim that a code went out: the form must not tell who has one. */}
+        {sentTo && <FormAlert type="success" message={t('resetCodeSent', { email: sentTo })} />}
         <Input
           label={t('email')}
           type="email"
@@ -63,8 +66,8 @@ export function ForgotPasswordScreen() {
           required
           {...register('email')}
         />
-        <Button type="submit" disabled={loading || success}>
-          {loading ? t('sending') : success ? t('emailSent') : t('sendResetLink')}
+        <Button type="submit" disabled={loading || Boolean(sentTo)}>
+          {loading ? t('sending') : t('sendResetCode')}
         </Button>
         <p>
           {t('rememberPassword')} <Link href="/sign-in">{t('signIn')}</Link>

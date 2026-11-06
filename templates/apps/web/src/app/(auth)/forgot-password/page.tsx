@@ -21,7 +21,8 @@ export default function ForgotPasswordPage() {
   const { resetPassword } = useAuth();
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
-  const [success, setSuccess] = useState(false);
+  // The address the answer names, once a reset was asked for.
+  const [sentTo, setSentTo] = useState('');
 
   const {
     register,
@@ -40,7 +41,7 @@ export default function ForgotPasswordPage() {
       setError(result.error);
       setLoading(false);
     } else {
-      setSuccess(true);
+      setSentTo(data.email);
       setLoading(false);
     }
   }
@@ -48,14 +49,16 @@ export default function ForgotPasswordPage() {
   return (
     <AuthCard
       title="Forgot Password"
-      description="Enter your email to receive a password reset link."
+      description="Enter your email to receive a password reset code."
     >
       <form noValidate onSubmit={handleSubmit(onSubmit)}>
         {error && <FormAlert type="error" message={error} />}
-        {success && (
+        {/* The same words whether or not the address has an account, and no
+            claim that a code went out: the form must not tell who has one. */}
+        {sentTo && (
           <FormAlert
             type="success"
-            message="Reset link sent! Please check your inbox."
+            message={`If an account uses ${sentTo}, a reset code is on its way.`}
           />
         )}
         <Input
@@ -67,9 +70,9 @@ export default function ForgotPasswordPage() {
         />
         <Button
           type="submit"
-          disabled={loading || success}
+          disabled={loading || Boolean(sentTo)}
         >
-          {loading ? 'Sending…' : success ? 'Email sent!' : 'Send reset link'}
+          {loading ? 'Sending…' : 'Send reset code'}
         </Button>
         <p>
           Remember your password?{' '}
