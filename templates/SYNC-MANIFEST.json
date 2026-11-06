@@ -104,17 +104,17 @@
     {
       "template": "templates/ci/workflows/tag.yml",
       "source": ".github/workflows/tag.yml",
-      "notes": "generic ticket-id regex instead of MON-*; carries the same `# no-pipefail:` opt-out as upstream (grep -q SIGPIPEs its writer, so pipefail would make a BREAKING CHANGE cut a patch release)"
+      "notes": "generic ticket-id regex instead of MON-*; carries the same `# no-pipefail:` opt-out as upstream (grep -q SIGPIPEs its writer, so pipefail would make a BREAKING CHANGE cut a patch release). MON-695: d48d70c6's paths (package-lock.json, .npmrc, nx.json, tsconfig.base.json), kept in step with deploy.yml so a lockfile-only merge cuts a release. Upstream's Langfuse/Unleash script paths have no counterpart; `apps/**` stays broader than deploy.yml's `apps/web/**`, so a mobile-only merge cuts a release too."
     },
     {
       "template": "templates/ci/workflows/deploy.yml",
       "source": ".github/workflows/deploy.yml",
-      "notes": "Dokku seam ported from the 4-job tinybear pipeline, collapsed to 3: single native amd64 build (the MonkiLabs app nodes are x86; tinybear's arm64 leg served a retired VPS), so there is no manifest-merge job and the per-arch digest is signed directly. Langfuse/Unleash prepare steps stripped; convex inputs behind strip markers."
+      "notes": "Dokku seam with upstream's four jobs since 2fbdd2ac: prepare → build+sign → deploy-convex → deploy (+ smoke check), one native amd64 build signed by digest. Langfuse/Unleash stripped, so `prepare` holds only the fail-closed plane check (template-only; upstream has none) and the prepare-web-build composite is gone. The deploy-convex job, the deploy job's wait on it and the smoke check's Convex probe sit behind convex-deploy strip markers. Ported in MON-695: 3064c2d4 (the admin-key plane assertion, moved into the deploy-convex composite and made generic: see its note), 2fbdd2ac (the Convex deploy after build + sign, and the smoke check), 5d310aca (smoke-check's convex-query input), d48d70c6 (the lockfile, .npmrc, nx.json and tsconfig.base.json paths). Deliberate differences: the deploy job drops upstream's unused `packages: read` (the signature is read with GHCR_READ_TOKEN); prepare runs with `permissions: {}`; the Convex job reads CONVEX_SELF_HOSTED_URL rather than NEXT_PUBLIC_CONVEX_URL; the smoke check probes `/` and the template's public `userSettings:getSettings` query, where upstream uses /api/public-health (generated apps have none) and its Langfuse label query. NOT ported: b5a69f25 (the prompt-fallbacks artifact, Langfuse-only); f2a0c97e and 2c84c314 (they touch a setup-node step in the Convex job; here that lives in the composite, written without an npm cache from the start); b1f42c8d's cache-scope input (pending with build-web-image)."
     },
     {
       "template": "templates/ci/workflows/deploy-production.yml",
       "source": ".github/workflows/deploy-production.yml",
-      "notes": "as deploy.yml — 3 jobs instead of 4. Keeps the main-ancestry gate verbatim."
+      "notes": "as deploy.yml: the same four jobs and deviations. Keeps the main-ancestry gate, and since MON-695 (2fbdd2ac) reads full history for it: fetch-depth 0 and an unshallowed fetch of main, so redeploying an older tag, the usual rollback, is no longer refused as off-main. deploy-convex checks out the gated SHA, so a rollback rolls the functions back with the image. Ported: 3064c2d4, 2fbdd2ac, 5d310aca as in deploy.yml. NOT ported: 60908467, with its d462b3af `shell: bash` fix and the e350ea93 cleanup: production's admin key fetched from Infisical over OIDC hardcodes tinybear's Infisical project id, secret name and EU domain, and a generic opt-in form would still grant every generated repo's Convex job `id-token: write` whether or not it uses Infisical. Generated repos keep the production environment secret, which the plane assertion now defends. b5a69f25, f2a0c97e, 2c84c314 and b1f42c8d as in deploy.yml."
     },
     {
       "template": "templates/ci/workflows/mobile-build.yml",
@@ -132,14 +132,19 @@
       "notes": "BYTE-IDENTICAL to tinybear except the example app name and a comment naming the repos — it is fully input-driven and is meant to stay identical across every repo carrying it. Port upstream changes verbatim."
     },
     {
+      "template": "templates/ci/actions/smoke-check/action.yml",
+      "source": ".github/actions/smoke-check/action.yml",
+      "notes": "Added in MON-695 (2fbdd2ac, 5d310aca). Generic: it probes `path` (default `/`) for a 2xx, following redirects only while they stay on the site's host, because generated apps have no /api/public-health and a redirect to an off-host login page answers 200 too. The Convex probe is optional (convex-url and convex-query together), so a non-Convex backend keeps the web probe. `set +e` added: under the composite's `bash -eo pipefail`, upstream's bare `body=\"$(curl …)\"` in the Convex loop ends the script on the first failed request instead of retrying. SMOKE_ATTEMPTS and SMOKE_INTERVAL override the 6 x 10 s for src/__tests__/ci-step-scripts.test.ts, which runs this script."
+    },
+    {
       "template": "templates/ci/actions/build-web-image/action.yml",
       "source": ".github/actions/build-web-image/action.yml",
       "notes": "single-arch: no per-arch digest artifact (nothing to merge), so cosign signing moved in here from tinybear's merge job. The architecture assertion handles BOTH manifest shapes and warns rather than failing when it cannot determine one — a single-arch push is a plain image manifest whose architecture lives in the config blob, which broke every build when it was first written against the index shape. App-specific NEXT_PUBLIC args and the generated-input download (Langfuse/Unleash) dropped, so the unleash-bootstrap gate upstream has no counterpart here."
     },
     {
-      "template": "templates/ci/actions/prepare-web-build/action.yml",
-      "source": ".github/actions/prepare-web-build/action.yml",
-      "notes": "Langfuse prompt-fallback + Unleash bootstrap sync stripped, which leaves install + the convex deploy retry loop; no artifact upload (nothing generated to hand to the build). Upstream's MON-515 best-effort Unleash handling and its two-artifact split therefore have nothing to port. Convex behind strip markers."
+      "template": "templates/ci/actions/deploy-convex/action.yml",
+      "source": ".github/actions/deploy-convex/action.yml",
+      "notes": "Added in MON-695 (2fbdd2ac, 3064c2d4). Generic: both auth styles the template's old prepare-web-build took (a Convex Cloud deploy key, or the self-hosted URL + admin key), but neither is now an error rather than a skip. It installs dependencies itself, with setup-ci's node_modules key and no npm cache (f2a0c97e's point), because no earlier job does here. The admin-key plane assertion lives here rather than in the workflows, so it checks the exact value the deploy uses: the instance comes from the infra's db./db-staging. naming or from convex-instance-name; the URL's plane must be the workflow's own (an addition: upstream compares key and URL only, which two repo-level values pass together); a key not in instance|secret form is refused without being printed. Stripped: the prompt-fallbacks restore and the Langfuse prompt-label gate (b5a69f25, and the label half of 2fbdd2ac). It also replaces upstream's .github/actions/prepare-web-build, which has no template since MON-695: with Langfuse and Unleash stripped, all the template's copy held was the install and the Convex deploy, so later changes there are Langfuse/Unleash-only unless they touch the install."
     },
     {
       "template": "templates/ci/dependabot.yml",

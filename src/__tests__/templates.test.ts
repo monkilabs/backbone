@@ -100,16 +100,93 @@ describe('templates/ci deploy seam', () => {
     }
   });
 
-  it('gates each plane on a fail-closed check before prepare runs', () => {
+  it('gates each plane on a fail-closed check before anything is built', () => {
     for (const [wf, plane] of [
       ['ci/workflows/deploy.yml', 'staging'],
       ['ci/workflows/deploy-production.yml', 'production'],
     ] as const) {
       const content = read(wf);
       expect(content).toContain(`Verify the ${plane} plane is configured`);
+      expect(jobs(content).get('prepare'), wf).toContain(`Verify the ${plane} plane is configured`);
       expect(content.indexOf('plane is configured')).toBeLessThan(
-        content.indexOf('actions/prepare-web-build'),
+        content.indexOf('actions/build-web-image'),
       );
+    }
+  });
+
+  // The backend deploy is the one step that cannot be retried for free. Run
+  // before the build, a failed build left the backend ahead of a frontend that
+  // never shipped.
+  it('deploys Convex only once the image is built and signed, and flips Dokku after it', () => {
+    for (const [wf, plane] of [
+      ['ci/workflows/deploy.yml', 'staging'],
+      ['ci/workflows/deploy-production.yml', 'production'],
+    ] as const) {
+      const found = jobs(read(wf));
+      const convex = found.get('deploy-convex') ?? '';
+      expect(convex, `${wf} has no deploy-convex job`).toContain('uses: ./.github/actions/deploy-convex');
+      expect(convex, wf).toMatch(/needs: (build|\[prepare, build\])\n/);
+      expect(convex, wf).toContain(`plane: ${plane}`);
+      expect(found.get('deploy'), wf).toMatch(/needs:\n\s+- build\n(.*\n)*?\s+- deploy-convex\n/);
+      expect(found.get('prepare'), wf).not.toMatch(/convex deploy|deploy-convex/);
+      expect(found.get('build'), wf).not.toMatch(/convex deploy|deploy-convex/);
+    }
+    // A rollback to an older tag must roll the functions back with the image.
+    expect(jobs(read('ci/workflows/deploy-production.yml')).get('deploy-convex')).toContain(
+      'ref: ${{ needs.prepare.outputs.sha }}',
+    );
+  });
+
+  // Redeploying an older tag is the usual rollback; a 100-commit window
+  // refused it as "not on main history".
+  it('reads full history for the production ancestry gate', () => {
+    const prepare = (jobs(read('ci/workflows/deploy-production.yml')).get('prepare') ?? '')
+      .split('\n')
+      .filter((l) => !l.trim().startsWith('#'))
+      .join('\n');
+    expect(prepare).toContain('fetch-depth: 0');
+    expect(prepare).toContain('git fetch --force origin main:refs/remotes/origin/main');
+    expect(prepare).toContain('git merge-base --is-ancestor HEAD refs/remotes/origin/main');
+    expect(prepare).not.toMatch(/fetch-depth: [1-9]|--depth/);
+  });
+
+  // `npm audit fix` changes only the lockfile, and it is in the image.
+  it('deploys staging and cuts a release for a lockfile-only change', () => {
+    for (const wf of ['ci/workflows/deploy.yml', 'ci/workflows/tag.yml']) {
+      const content = read(wf);
+      for (const path of ['package-lock.json', '.npmrc', 'nx.json', 'tsconfig.base.json']) {
+        expect(content, `${wf} does not trigger on ${path}`).toContain(`      - '${path}'`);
+      }
+    }
+  });
+
+  // The flip reports success once the container accepts a connection.
+  it('smoke-checks each plane after the flip', () => {
+    for (const wf of ['ci/workflows/deploy.yml', 'ci/workflows/deploy-production.yml']) {
+      const deploy = jobs(read(wf)).get('deploy') ?? '';
+      expect(deploy.indexOf('uses: ./.github/actions/smoke-check'), wf).toBeGreaterThan(
+        deploy.indexOf('uses: ./.github/actions/deploy-dokku'),
+      );
+      expect(deploy.indexOf('uses: ./.github/actions/deploy-dokku'), wf).toBeGreaterThan(-1);
+      expect(deploy, wf).toContain('convex-query: userSettings:getSettings');
+    }
+  });
+
+  // The smoke check names a query in another template: it must stay public,
+  // argument-free and answer without a session, or every deploy goes red.
+  it('smoke-checks a Convex query that exists in the backend template', () => {
+    const settings = read('backend/convex/userSettings.ts');
+    expect(settings).toMatch(/export const getSettings = query\(\{\s*args: \{\},/);
+    expect(settings).toMatch(/getSettings = query\(\{[^]*?if \(userId === null\) return null;/);
+  });
+
+  // The signature is read with GHCR_READ_TOKEN, so the token needs no packages scope.
+  it('gives the deploy and Convex jobs nothing beyond a checkout', () => {
+    for (const wf of ['ci/workflows/deploy.yml', 'ci/workflows/deploy-production.yml']) {
+      const found = jobs(read(wf));
+      for (const id of ['deploy', 'deploy-convex']) {
+        expect(permissionsAt(found.get(id) ?? '', 4), `${wf} job '${id}'`).toEqual(['contents: read']);
+      }
     }
   });
 

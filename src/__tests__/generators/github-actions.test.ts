@@ -193,6 +193,31 @@ describe('generateGithubActions', () => {
   });
 
   describe('rich CI pipeline (nx + nextjs + playwright)', () => {
+    // The deploy workflows' shape, reduced to what the generator acts on: the
+    // plane check, the build, and the convex-deploy blocks it strips.
+    const deployFixture = (name: string, plane: string) =>
+      [
+        `name: ${name}`,
+        `  - name: Verify the ${plane} plane is configured`,
+        '    env: DOKKU_SSH_KNOWN_HOSTS',
+        '  - uses: ./.github/actions/build-web-image',
+        '  # >>> convex-deploy',
+        '  deploy-convex:',
+        '      - uses: ./.github/actions/deploy-convex',
+        '        with:',
+        '          convex-deploy-key: x',
+        '  # <<< convex-deploy',
+        '  deploy:',
+        '    needs:',
+        '      - build',
+        '      # >>> convex-deploy',
+        '      - deploy-convex',
+        '      # <<< convex-deploy',
+        '      - uses: ./.github/actions/deploy-dokku',
+        '      - uses: ./.github/actions/smoke-check',
+        '',
+      ].join('\n');
+
     const seedCiTemplates = async () => {
       const { join: realJoin, dirname: realDirname, resolve: realResolve } = await import('node:path');
       const { fileURLToPath } = await import('node:url');
@@ -202,16 +227,14 @@ describe('generateGithubActions', () => {
           'name: CI\n# nx affected pipeline\n  - run: npm run verify:workflow-shells\n',
         [realJoin(ciRoot, 'workflows/coverage-baseline.yml')]: 'name: Coverage Baseline\n',
         [realJoin(ciRoot, 'workflows/tag.yml')]: 'name: Create Release Tag\n',
-        [realJoin(ciRoot, 'workflows/deploy.yml')]:
-          'name: Deploy Staging\n  - name: Verify the staging plane is configured\n    env: DOKKU_SSH_KNOWN_HOSTS\n  - uses: ./.github/actions/prepare-web-build\n        # >>> convex-deploy\n        with:\n          convex-deploy-key: x\n          # <<< convex-deploy\n',
-        [realJoin(ciRoot, 'workflows/deploy-production.yml')]:
-          'name: Deploy Production\n  - name: Verify the production plane is configured\n    env: DOKKU_SSH_KNOWN_HOSTS\n  - uses: ./.github/actions/prepare-web-build\n        # >>> convex-deploy\n        with:\n          convex-deploy-key: x\n          # <<< convex-deploy\n',
+        [realJoin(ciRoot, 'workflows/deploy.yml')]: deployFixture('Deploy Staging', 'staging'),
+        [realJoin(ciRoot, 'workflows/deploy-production.yml')]: deployFixture('Deploy Production', 'production'),
         [realJoin(ciRoot, 'workflows/mobile-build.yml')]: 'name: Mobile Build\n',
         [realJoin(ciRoot, 'dependabot.yml')]: 'version: 2\nupdates: []\n',
         [realJoin(ciRoot, 'actions/setup-ci/action.yml')]:
           'name: Setup CI environment\nsteps:\n  - run: npm ci\n  # >>> convex-verify\n  - run: test -f convex/_generated/api.d.ts\n  # <<< convex-verify\n',
-        [realJoin(ciRoot, 'actions/prepare-web-build/action.yml')]:
-          'name: Prepare web build\nsteps:\n  - run: npm ci\n  # >>> convex-deploy\n  - run: npx convex deploy\n  # <<< convex-deploy\n',
+        [realJoin(ciRoot, 'actions/deploy-convex/action.yml')]: 'name: Deploy Convex functions\n',
+        [realJoin(ciRoot, 'actions/smoke-check/action.yml')]: 'name: Post-deploy smoke check\n',
         [realJoin(ciRoot, 'actions/build-web-image/action.yml')]:
           'name: Build web image\nsteps:\n  - name: Verify the pushed architecture\n',
         [realJoin(ciRoot, 'actions/deploy-dokku/action.yml')]: 'name: Deploy app (Dokku)\n',
@@ -306,7 +329,7 @@ describe('generateGithubActions', () => {
       expect(action).toContain('npm ci');
     });
 
-    it('emits the dokku deploy split + the three seam actions when deployment is dokku', async () => {
+    it('emits the dokku deploy split and its seam actions when deployment is dokku', async () => {
       await seedCiTemplates();
       const { generateGithubActions } = await import('../../cli/generators/github-actions.js');
       await generateGithubActions('my-project', OUT_DIR, richOptions({ deployment: 'dokku' }));
@@ -314,44 +337,48 @@ describe('generateGithubActions', () => {
       const staging = vol.readFileSync(join(OUT_DIR, '.github/workflows/deploy.yml'), 'utf8') as string;
       expect(staging).toContain('Deploy Staging');
       expect(vol.existsSync(join(OUT_DIR, '.github/workflows/deploy-production.yml'))).toBe(true);
-      expect(vol.existsSync(join(OUT_DIR, '.github/actions/prepare-web-build/action.yml'))).toBe(true);
-      expect(vol.existsSync(join(OUT_DIR, '.github/actions/build-web-image/action.yml'))).toBe(true);
-      expect(vol.existsSync(join(OUT_DIR, '.github/actions/deploy-dokku/action.yml'))).toBe(true);
+      for (const action of ['build-web-image', 'deploy-convex', 'deploy-dokku', 'smoke-check']) {
+        expect(vol.existsSync(join(OUT_DIR, `.github/actions/${action}/action.yml`)), action).toBe(true);
+      }
+      // Its install + Convex deploy moved to deploy-convex, after the build.
+      expect(vol.existsSync(join(OUT_DIR, '.github/actions/prepare-web-build/action.yml'))).toBe(false);
       expect(vol.existsSync(join(OUT_DIR, '.github/actions/deploy-app/action.yml'))).toBe(false);
     });
 
-    // A stripped action must not be handed inputs it no longer declares, so the
-    // workflows lose the same block.
-    it('strips the convex-deploy block from the action AND the workflows on a non-convex backend', async () => {
+    // A job calling an action that is not there fails when the workflow loads,
+    // so the workflows lose the Convex job, and the deploy job its wait on it.
+    it('drops the Convex deploy from the actions AND the workflows on a non-convex backend', async () => {
       await seedCiTemplates();
       const { generateGithubActions } = await import('../../cli/generators/github-actions.js');
       await generateGithubActions('my-project', OUT_DIR, richOptions({ deployment: 'dokku', backend: 'supabase' }));
 
-      const action = vol.readFileSync(join(OUT_DIR, '.github/actions/prepare-web-build/action.yml'), 'utf8') as string;
-      expect(action).not.toContain('convex deploy');
-      expect(action).toContain('npm ci');
-
+      expect(vol.existsSync(join(OUT_DIR, '.github/actions/deploy-convex/action.yml'))).toBe(false);
+      expect(vol.existsSync(join(OUT_DIR, '.github/actions/smoke-check/action.yml'))).toBe(true);
       for (const wf of ['deploy.yml', 'deploy-production.yml']) {
         const content = vol.readFileSync(join(OUT_DIR, '.github/workflows/', wf), 'utf8') as string;
-        expect(content).not.toContain('convex-deploy-key');
-        expect(content).not.toContain('convex-deploy');
+        expect(content, wf).not.toContain('deploy-convex');
+        expect(content, wf).not.toContain('convex-deploy');
+        expect(content, wf).toContain('      - build\n');
+        expect(content, wf).toContain('actions/smoke-check');
       }
     });
 
-    it('keeps the convex-deploy block on a convex backend', async () => {
+    it('keeps the Convex deploy job on a convex backend', async () => {
       await seedCiTemplates();
       const { generateGithubActions } = await import('../../cli/generators/github-actions.js');
       await generateGithubActions('my-project', OUT_DIR, richOptions({ deployment: 'dokku', backend: 'convex' }));
 
-      const action = vol.readFileSync(join(OUT_DIR, '.github/actions/prepare-web-build/action.yml'), 'utf8') as string;
-      expect(action).toContain('convex deploy');
-      const staging = vol.readFileSync(join(OUT_DIR, '.github/workflows/deploy.yml'), 'utf8') as string;
-      expect(staging).toContain('convex-deploy-key');
+      expect(vol.existsSync(join(OUT_DIR, '.github/actions/deploy-convex/action.yml'))).toBe(true);
+      for (const wf of ['deploy.yml', 'deploy-production.yml']) {
+        const content = vol.readFileSync(join(OUT_DIR, '.github/workflows/', wf), 'utf8') as string;
+        expect(content, wf).toContain('uses: ./.github/actions/deploy-convex');
+        expect(content, wf).toContain('      - deploy-convex\n');
+      }
     });
 
     // NEXT_PUBLIC_* is inlined at build time, so an unset var bakes an empty
     // backend URL into the image and fails in the browser, not in CI.
-    it('gates both deploy planes on a fail-closed plane check before prepare', async () => {
+    it('gates both deploy planes on a fail-closed plane check before the build', async () => {
       await seedCiTemplates();
       const { generateGithubActions } = await import('../../cli/generators/github-actions.js');
       await generateGithubActions('my-project', OUT_DIR, richOptions({ deployment: 'dokku' }));
@@ -362,7 +389,7 @@ describe('generateGithubActions', () => {
         expect(content).toContain('DOKKU_SSH_KNOWN_HOSTS');
         // The check is worthless if it runs after the thing it guards.
         expect(content.indexOf('plane is configured')).toBeLessThan(
-          content.indexOf('actions/prepare-web-build'),
+          content.indexOf('actions/build-web-image'),
         );
       }
     });

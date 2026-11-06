@@ -230,9 +230,10 @@ async function addWorkflowYamlGuard(outDir: string): Promise<void> {
  * with browser caching), `coverage-baseline.yml` (the ratchet, committed on
  * main after the merge), `tag.yml` (semver + draft release), Dependabot
  * config, and — with Dokku — the staging/production deploy split built on the
- * `prepare-web-build` → `build-web-image` → `deploy-dokku` composite actions
- * (convex deploy, then a native image pushed by digest, cosign-signed, and
- * deployed by that digest). `mobile-build.yml` is added when Ionic is selected.
+ * `build-web-image` → `deploy-convex` → `deploy-dokku` → `smoke-check`
+ * composite actions (a native image pushed by digest and cosign-signed, then
+ * the Convex deploy, then that digest deployed and probed).
+ * `mobile-build.yml` is added when Ionic is selected.
  *
  * Every other combination keeps the original single `deploy.yml`.
  */
@@ -287,9 +288,10 @@ export async function generateGithubActions(
   }
 
   if (options.deployment === 'dokku') {
-    // On a non-Convex backend the `prepare` job has nothing to deploy, so the
-    // Convex inputs come out of the workflows as well as out of the action —
-    // otherwise they'd be passed to an action that no longer declares them.
+    // On a non-Convex backend there is nothing to deploy to Convex, so the
+    // deploy-convex job, the deploy job's wait on it and the smoke check's
+    // Convex probe come out of the workflows, and the action is not written:
+    // a job calling an action that does not exist fails at load time.
     const stripConvexDeploy = stripConvex
       ? (content: string) => stripMarkedBlock(content, 'convex-deploy')
       : undefined;
@@ -304,16 +306,23 @@ export async function generateGithubActions(
       join(workflowsDir, 'deploy-production.yml'),
       stripConvexDeploy,
     );
-    // The release seam, in pipeline order. `deploy-dokku` is deliberately
-    // byte-identical across every MonkiLabs repo that carries it — don't
-    // customise it here; it is driven entirely by its inputs.
-    for (const action of ['prepare-web-build', 'build-web-image', 'deploy-dokku']) {
+    // The release seam, in pipeline order: build + sign, deploy the backend
+    // once the image exists, flip Dokku, then prove the plane serves.
+    // `deploy-dokku` is deliberately byte-identical across every MonkiLabs
+    // repo that carries it — don't customise it here; it is driven entirely by
+    // its inputs.
+    const seam = [
+      'build-web-image',
+      ...(stripConvex ? [] : ['deploy-convex']),
+      'deploy-dokku',
+      'smoke-check',
+    ];
+    for (const action of seam) {
       const actionDir = join(outDir, '.github', 'actions', action);
       await mkdir(actionDir, { recursive: true });
       await copyTemplate(
         join(CI_TEMPLATE_DIR, 'actions', action, 'action.yml'),
         join(actionDir, 'action.yml'),
-        action === 'prepare-web-build' ? stripConvexDeploy : undefined,
       );
     }
   } else {
