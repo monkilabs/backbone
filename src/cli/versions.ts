@@ -15,6 +15,7 @@ export const TEMPLATE_VERSIONS = {
   authCore: '^0.37.0',
   astro: '^5.0.0',
   astrojsNode: '^9.0.0',
+  astrojsCheck: '^0.9.0',
   vitest: '^4.0.0',
   typescript: '^5.0.0',
   turbo: '^2.0.0',

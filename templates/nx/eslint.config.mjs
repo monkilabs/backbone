@@ -71,9 +71,16 @@ export default [
       'react-hooks/exhaustive-deps': 'warn',
     },
   },
-  // Scoped by the plugin to story files and .storybook/main, so every package
-  // that grows stories is covered without opting in.
+  // Scoped by the plugin to story files anywhere, so every package that grows
+  // stories is covered without opting in.
   ...storybook.configs['flat/recommended'],
+  {
+    // The plugin checks only the ROOT .storybook/main; a package's Storybook
+    // (packages/ui/.storybook) needs this to have its addons checked too.
+    files: ['**/.storybook/main.@(js|cjs|mjs|ts)'],
+    plugins: { storybook },
+    rules: { 'storybook/no-uninstalled-addons': 'error' },
+  },
   {
     // Test code gets two of those rules relaxed, and only these two.
     //

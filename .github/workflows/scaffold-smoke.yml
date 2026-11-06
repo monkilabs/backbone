@@ -63,10 +63,31 @@ jobs:
         working-directory: ${{ runner.temp }}/smoke-app
         run: npm run lint
 
+      - name: Type-check generated project
+        # The generated CI and pre-push run it; a project whose typecheck target
+        # breaks would otherwise pass this workflow.
+        if: ${{ !matrix.scaffold-only }}
+        working-directory: ${{ runner.temp }}/smoke-app
+        run: npx nx run-many -t typecheck
+
       - name: Test generated project
         if: ${{ !matrix.scaffold-only }}
         working-directory: ${{ runner.temp }}/smoke-app
         run: npm test
+
+      - name: Coverage ratchet on the generated project
+        # The generated CI's own gate. One at a time: the ratchet rewrites
+        # coverage-baseline.json, and parallel writers lose updates.
+        if: ${{ !matrix.scaffold-only }}
+        working-directory: ${{ runner.temp }}/smoke-app
+        run: npx nx run-many -t test-coverage --parallel=1
+
+      - name: Verify generated workflows
+        if: ${{ !matrix.scaffold-only }}
+        working-directory: ${{ runner.temp }}/smoke-app
+        run: |
+          npm run verify:workflow-shells
+          npm run verify:workflow-yaml
 
       - name: Build generated project
         if: ${{ !matrix.scaffold-only }}

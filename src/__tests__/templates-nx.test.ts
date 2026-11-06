@@ -72,11 +72,20 @@ describe('templates/nx/nx.json inputs', () => {
     );
   });
 
-  // typecheck is a run-commands target: Nx does not hash the typescript
-  // version it runs unless the inputs name it.
-  it('caches typecheck against the typescript version', () => {
+  // Naming externalDependencies narrows the hash to those packages: listing only
+  // typescript let an @types/* bump that no import names (tsconfig `types`)
+  // replay a stale typecheck. With none named, Nx hashes every installed package.
+  it('caches typecheck against every installed package, @types included', () => {
     expect(nx.targetDefaults.typecheck?.cache).toBe(true);
-    expect(inputsOf('typecheck')).toContainEqual({ externalDependencies: ['typescript'] });
+    expect(inputsOf('typecheck').filter((input) => typeof input !== 'string')).toEqual([]);
+  });
+
+  // @nx/eslint:lint doesn't hash the plugins whose rules it runs.
+  it('reruns lint when ESLint or one of its plugins changes', () => {
+    const external = inputsOf('lint').find((input): input is { externalDependencies: string[] } => typeof input !== 'string');
+    expect(external?.externalDependencies).toEqual(
+      expect.arrayContaining(['eslint', '@typescript-eslint/eslint-plugin', 'eslint-plugin-react-hooks', 'eslint-plugin-storybook']),
+    );
   });
 
   it('never replays the coverage ratchet from cache', () => {

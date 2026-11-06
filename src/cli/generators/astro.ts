@@ -25,6 +25,8 @@ export async function generateAstroApp(
           dev: 'astro dev',
           build: 'astro build',
           preview: 'astro preview',
+          // tsc can't read .astro files; astro check type-checks them and the TS.
+          typecheck: 'astro check',
         },
         dependencies: {
           astro: TEMPLATE_VERSIONS.astro,
@@ -32,6 +34,7 @@ export async function generateAstroApp(
         },
         devDependencies: {
           typescript: TEMPLATE_VERSIONS.typescript,
+          '@astrojs/check': TEMPLATE_VERSIONS.astrojsCheck,
         },
       },
       null,
@@ -110,6 +113,15 @@ const title = '${projectName}';
               executor: 'nx:run-commands',
               options: {
                 command: 'astro dev',
+                cwd: 'apps/web',
+              },
+            },
+            // CI runs `nx affected -t typecheck`; a project without the target
+            // is skipped silently.
+            typecheck: {
+              executor: 'nx:run-commands',
+              options: {
+                command: 'astro check',
                 cwd: 'apps/web',
               },
             },

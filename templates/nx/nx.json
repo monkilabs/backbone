@@ -2,7 +2,7 @@
   "$schema": "./node_modules/nx/schemas/nx-schema.json",
   "//": [
     "Inputs. Without namedInputs every cached target hashes Nx's implicit default: every file of the project and of each dependency, and almost nothing at the workspace root. So a spec edit in a library invalidates an app's build, and a jest.preset.cjs or eslint.config.mjs change can be answered from a stale cache entry.",
-    "`production` is what a CONSUMER can observe of a project (no tests, stories, jest config, READMEs). `default` is what a project's OWN tools read. Each target also lists the root files and the npm tools it runs: a run-commands target such as typecheck is not hashed against typescript's version unless told to.",
+    "`production` is what a CONSUMER can observe of a project (no tests, stories, jest config, READMEs). `default` is what a project's OWN tools read. Lint also names the root config and the ESLint packages: a plugin bump changes its rules, and @nx/eslint:lint does not hash it on its own. Typecheck names no externalDependencies, so Nx hashes every installed package for it: an @types/* bump that no import names (tsconfig `types`) still reruns it.",
     "`test-coverage` stays uncached: it rewrites coverage-baseline.json, so a cache replay would skip the ratchet."
   ],
   "defaultBase": "main",
@@ -35,11 +35,25 @@
     },
     "lint": {
       "cache": true,
-      "inputs": ["default", "^production", "{workspaceRoot}/eslint.config.mjs"]
+      "inputs": [
+        "default",
+        "^production",
+        "{workspaceRoot}/eslint.config.mjs",
+        {
+          "externalDependencies": [
+            "eslint",
+            "@nx/eslint-plugin",
+            "@typescript-eslint/parser",
+            "@typescript-eslint/eslint-plugin",
+            "eslint-plugin-react-hooks",
+            "eslint-plugin-storybook"
+          ]
+        }
+      ]
     },
     "typecheck": {
       "cache": true,
-      "inputs": ["default", "^production", { "externalDependencies": ["typescript"] }]
+      "inputs": ["default", "^production"]
     },
     "e2e": {
       "cache": true
