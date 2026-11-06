@@ -11,7 +11,7 @@ export function isSupportedLocale(locale: string): boolean {
 }
 
 // RFC 5321's limit on a forward path; anything longer can't receive the email.
-const MAX_EMAIL_LENGTH = 254;
+export const MAX_EMAIL_LENGTH = 254;
 // The row is read by the OTP send that follows within seconds; anything older
 // belongs to an abandoned sign-in and only holds an email address.
 const LOCALE_TTL_MS = 60 * 60 * 1000;

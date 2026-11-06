@@ -321,6 +321,35 @@ describe('password reset', () => {
 
     expect(providerAuthorize).not.toHaveBeenCalled();
   });
+
+  // An address longer than any that can receive mail (RFC 5321) has no
+  // account; counting it would let a caller store any text in rateLimitAttempts.
+  it('neither counts nor asks the library about an address over 254 characters, and answers at the same time', async () => {
+    jest.useFakeTimers();
+    const authorize = authorizeWith(async () => null);
+    const t = fakeConvex({ functions: { rateLimit } });
+    const email = `${'a'.repeat(255 - '@example.com'.length)}@example.com`;
+
+    const { answer, elapsed } = await timedReset(authorize, t.actionContext(), { ...reset, email });
+
+    expect(t.rows('rateLimitAttempts')).toEqual([]);
+    expect(providerAuthorize).not.toHaveBeenCalled();
+    expect(answer).toBeNull();
+    expect(elapsed).toBe(RESET_MIN_DURATION_MS);
+    expect(console.error).not.toHaveBeenCalled();
+  });
+
+  it('still counts an address of 254 characters, the longest that can receive mail', async () => {
+    jest.useFakeTimers();
+    const authorize = authorizeWith(async () => null);
+    const t = fakeConvex({ functions: { rateLimit } });
+    const email = `${'a'.repeat(254 - '@example.com'.length)}@example.com`;
+
+    await timedReset(authorize, t.actionContext(), { ...reset, email });
+
+    expect(t.rows('rateLimitAttempts')).toHaveLength(1);
+    expect(providerAuthorize).toHaveBeenCalledTimes(1);
+  });
 });
 
 describe('the wrapper', () => {
