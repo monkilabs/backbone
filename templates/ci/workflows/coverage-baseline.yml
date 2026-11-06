@@ -18,7 +18,11 @@ name: Coverage Baseline
 #
 # The push goes straight to main with GITHUB_TOKEN. If main is protected, let
 # GitHub Actions bypass the rule that blocks it; otherwise this run fails after
-# three attempts and says so.
+# three attempts and says so. That bypass belongs to GitHub Actions, not to this
+# workflow: any run in the repository can use it, and a run uses the workflow
+# file from its own ref. A branch that edits this file, or adds an `on: push`
+# workflow with `contents: write`, can push to main past the rule. Grant it only
+# if everyone who can push a branch may change main without review.
 
 on:
   push:
@@ -51,6 +55,8 @@ jobs:
     # push below is `HEAD:main`: from a branch that descends from main, that
     # fast-forwards every unreviewed commit on it onto main. Branch protection
     # cannot stop it either, because this job is the one the bypass is for.
+    # This guard binds only this copy of the file: a dispatch from a branch
+    # runs that branch's copy (see the note at the top).
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 20

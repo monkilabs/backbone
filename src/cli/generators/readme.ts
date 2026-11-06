@@ -511,7 +511,11 @@ function buildRichReadme(projectName: string, options: CliOptions): string {
     '- `ci.yml` — PRs run `nx affected` lint → typecheck → test-coverage → build, plus',
     '  Playwright e2e, with a read-only token.',
     '- `coverage-baseline.yml` — after a merge, raises `coverage-baseline.json` on `main`',
-    '  (if `main` is protected, let GitHub Actions bypass the rule).',
+    '  (if `main` is protected, let GitHub Actions bypass the rule). The bypass covers',
+    '  every workflow run, and a run uses the workflow file of the branch it runs on:',
+    '  a branch that edits this workflow, or adds one with `contents: write`, can then',
+    '  push to `main` unreviewed. Grant it only if everyone who can push a branch may',
+    '  change `main` without review.',
     '- `secret-scan.yml` — PRs, pushes to `main` and a weekly run are scanned for committed secrets.',
     ...(deployment === 'dokku'
       ? [
