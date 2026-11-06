@@ -1,0 +1,103 @@
+/** @jest-environment jsdom */
+import { render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import '@testing-library/jest-dom';
+import { ConvexError } from 'convex/values';
+
+// The real useAuth runs; only Convex is mocked, at the boundary, so the test
+// covers what reaches the screen for an address with and without an account.
+const convexSignIn = jest.fn();
+jest.mock('@convex-dev/auth/react', () => ({
+  useAuthActions: () => ({ signIn: convexSignIn, signOut: jest.fn() }),
+}));
+const storeLocale = jest.fn();
+jest.mock('convex/react', () => ({ useMutation: () => storeLocale }));
+
+import { I18nProvider, createCatalogAdapter } from '{{scope}}/i18n';
+import { PlatformProvider, type PlatformAdapter } from '{{scope}}/platform';
+import { ForgotPasswordScreen } from '../ForgotPasswordScreen';
+
+const messages = {
+  auth: {
+    resetPassword: 'Reset password',
+    forgotPasswordDescription: 'Enter your email to receive a password reset link.',
+    email: 'Email',
+    sending: 'Sending…',
+    emailSent: 'Email sent!',
+    sendResetLink: 'Send reset link',
+    rememberPassword: 'Remember your password?',
+    signIn: 'Sign in',
+    resetLinkSent: 'Reset link sent! Please check your inbox.',
+  },
+};
+
+// What convex/auth.ts sends when the auth library finds no account.
+const NO_ACCOUNT = new ConvexError({ code: 'InvalidCredentials' });
+// Any other error a function throws, as a production deployment delivers it.
+const OUTAGE = new Error('[CONVEX A(auth:signIn)] [Request ID: 5f3a] Server Error\n  Called by client');
+
+function renderScreen() {
+  const platform: PlatformAdapter = {
+    Link: ({ href, children }) => <a href={href}>{children}</a>,
+    Image: ({ alt }) => <img alt={alt} />,
+    usePathname: () => '/forgot-password',
+    useRouter: () => ({ push: jest.fn(), replace: jest.fn(), back: jest.fn() }),
+    useSearchParams: () => ({ get: () => null }),
+    useParams: () => ({}),
+    track: jest.fn(),
+    replaceUrl: jest.fn(),
+  };
+  return render(
+    <PlatformProvider adapter={platform}>
+      <I18nProvider adapter={createCatalogAdapter(messages)}>
+        <ForgotPasswordScreen />
+      </I18nProvider>
+    </PlatformProvider>,
+  );
+}
+
+async function requestReset(email: string) {
+  const user = userEvent.setup();
+  renderScreen();
+  await user.type(screen.getByLabelText(/Email/), email);
+  await user.click(screen.getByRole('button', { name: 'Send reset link' }));
+}
+
+describe('ForgotPasswordScreen', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    storeLocale.mockResolvedValue(null);
+    jest.spyOn(console, 'error').mockImplementation(() => undefined);
+  });
+  afterEach(() => {
+    jest.mocked(console.error).mockRestore();
+  });
+
+  it('confirms the reset for an email that has an account', async () => {
+    convexSignIn.mockResolvedValue({ signingIn: false });
+
+    await requestReset('ada@example.com');
+
+    expect(await screen.findByText('Reset link sent! Please check your inbox.')).toBeInTheDocument();
+    expect(convexSignIn).toHaveBeenCalledWith('password', { email: 'ada@example.com', flow: 'reset' });
+  });
+
+  it('confirms the reset the same way for an email without an account', async () => {
+    convexSignIn.mockRejectedValue(NO_ACCOUNT);
+
+    await requestReset('nobody@example.com');
+
+    expect(await screen.findByText('Reset link sent! Please check your inbox.')).toBeInTheDocument();
+    expect(screen.queryByText(/InvalidCredentials/)).not.toBeInTheDocument();
+  });
+
+  it('shows a plain message, not the server text, when the request itself fails', async () => {
+    convexSignIn.mockRejectedValue(OUTAGE);
+
+    await requestReset('ada@example.com');
+
+    expect(await screen.findByText('Password reset failed. Please try again.')).toBeInTheDocument();
+    expect(screen.queryByText(/Server Error|Request ID/)).not.toBeInTheDocument();
+    expect(screen.queryByText('Reset link sent! Please check your inbox.')).not.toBeInTheDocument();
+  });
+});

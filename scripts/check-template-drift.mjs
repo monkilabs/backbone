@@ -7,7 +7,8 @@
 //   node scripts/check-template-drift.mjs --tinybear ../tinybear
 //   node scripts/check-template-drift.mjs --tinybear ../tinybear --update
 //
-// Exit codes: 0 = in sync, 1 = drift found (or usage error). --update rewrites
+// Exit codes: 0 = in sync, 1 = drift found (or a usage error, an unknown
+// lastSyncedCommit, or a mapped source that tinybear never had). --update rewrites
 // lastSyncedCommit to the upstream HEAD — run it only after porting (or
 // consciously skipping) the reported changes.
 
@@ -63,6 +64,29 @@ try {
   git(tinybearDir, ['cat-file', '-e', `${since}^{commit}`]);
 } catch {
   console.error(`lastSyncedCommit ${since} not found in ${tinybearDir} — fetch full history first.`);
+  process.exit(1);
+}
+
+// A source path that exists in neither the anchor nor HEAD (a typo, or a file
+// that never existed upstream) has an empty log forever, which would read as
+// "in sync". A source deleted upstream since the anchor still passes here: its
+// deletion commit shows up in the log below.
+const sourceExists = (rev, path) => {
+  try {
+    // stdio ignored: a path absent at one of the two revisions is expected
+    // (added or deleted upstream since the anchor), not worth git's "fatal:".
+    execFileSync('git', ['-C', tinybearDir, 'cat-file', '-e', `${rev}:${path}`], { stdio: 'ignore' });
+    return true;
+  } catch {
+    return false;
+  }
+};
+const missing = manifest.mappings
+  .map(({ source }) => source)
+  .filter((source) => !sourceExists(since, source) && !sourceExists('HEAD', source));
+if (missing.length > 0) {
+  console.error(`Mapped source(s) not found in tinybear at ${since.slice(0, 7)} or HEAD — fix the manifest:`);
+  for (const source of missing) console.error(`  ${source}`);
   process.exit(1);
 }
 

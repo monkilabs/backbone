@@ -162,4 +162,43 @@ describe('generateConvex', () => {
       '[Convex] backend template directory not found',
     );
   });
+
+  describe('the Convex test harness', () => {
+    const NX_TEST_DIR = resolve(TEMPLATE_DIR, '../convex-nx');
+    const HARNESS_FILES = {
+      [join(NX_TEST_DIR, 'jest.config.ts')]: "export default { displayName: 'convex' };",
+      [join(NX_TEST_DIR, '__tests__', 'fakeConvex.ts')]: '// fake backend for {{projectName}}',
+    };
+
+    it('lays the Jest harness over convex/ in an Nx repo', async () => {
+      vol.fromJSON({ ...TEMPLATE_FILES, ...HARNESS_FILES, [join(OUT_DIR, 'package.json')]: INITIAL_ROOT_PKG });
+      const { generateConvex } = await import('../../cli/generators/convex.js');
+      await generateConvex('my-project', OUT_DIR, { ...DEFAULT_OPTIONS, monorepo: 'nx' as const });
+
+      expect(vol.existsSync(join(OUT_DIR, 'convex', 'jest.config.ts'))).toBe(true);
+      expect(vol.readFileSync(join(OUT_DIR, 'convex', '__tests__', 'fakeConvex.ts'), 'utf8')).toBe(
+        '// fake backend for my-project',
+      );
+      // The backend's own files are still there.
+      expect(vol.existsSync(join(OUT_DIR, 'convex', 'schema.ts'))).toBe(true);
+    });
+
+    it("leaves it out of a Turborepo repo, whose Vitest would run its Jest suites", async () => {
+      vol.fromJSON({ ...TEMPLATE_FILES, ...HARNESS_FILES, [join(OUT_DIR, 'package.json')]: INITIAL_ROOT_PKG });
+      const { generateConvex } = await import('../../cli/generators/convex.js');
+      await generateConvex('my-project', OUT_DIR, DEFAULT_OPTIONS);
+
+      expect(vol.existsSync(join(OUT_DIR, 'convex', 'jest.config.ts'))).toBe(false);
+      expect(vol.existsSync(join(OUT_DIR, 'convex', '__tests__'))).toBe(false);
+    });
+
+    it('throws for an Nx repo when the harness template is missing', async () => {
+      vol.fromJSON({ ...TEMPLATE_FILES, [join(OUT_DIR, 'package.json')]: INITIAL_ROOT_PKG });
+      const { generateConvex } = await import('../../cli/generators/convex.js');
+
+      await expect(
+        generateConvex('my-project', OUT_DIR, { ...DEFAULT_OPTIONS, monorepo: 'nx' as const }),
+      ).rejects.toThrow('[Convex] test harness template directory not found');
+    });
+  });
 });

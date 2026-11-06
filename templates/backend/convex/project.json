@@ -6,6 +6,22 @@
   "tags": ["scope:shared", "type:backend"],
   "//": "Backend functions, schema, and server-side orchestration. Deployed with `npx convex deploy`, not built by Nx — the project exists so the module-boundary tags and `nx affected` cover backend changes.",
   "targets": {
+    "test": {
+      "executor": "@nx/jest:jest",
+      "options": { "jestConfig": "convex/jest.config.ts" }
+    },
+    "test-coverage": {
+      "executor": "nx:run-commands",
+      "options": {
+        "commands": [
+          "npx jest --config=convex/jest.config.ts --coverage",
+          "npx tsx scripts/check-coverage.ts --project convex"
+        ],
+        "parallel": false,
+        "env": { "NODE_OPTIONS": "--max-old-space-size=4096" }
+      },
+      "outputs": ["{workspaceRoot}/coverage/convex"]
+    },
     "lint": {
       "executor": "@nx/eslint:lint",
       "options": { "lintFilePatterns": ["convex/**/*.ts"] }

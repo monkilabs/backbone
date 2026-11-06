@@ -1,12 +1,24 @@
 import { mutation, internalQuery, internalMutation } from './_generated/server';
-import { v } from 'convex/values';
+import { internal } from './_generated/api';
+import { v, ConvexError } from 'convex/values';
 
 // Add your supported locales here, e.g.: ['en', 'es', 'fr']
 const SUPPORTED_LOCALES = ['en'] as const;
 
+// RFC 5321's limit on a forward path; anything longer can't receive the email.
+const MAX_EMAIL_LENGTH = 254;
+// The row is read by the OTP send that follows within seconds; anything older
+// belongs to an abandoned sign-in and only holds an email address.
+const LOCALE_TTL_MS = 60 * 60 * 1000;
+// Rows deleted per sweep transaction, well inside Convex's per-mutation limits.
+const SWEEP_BATCH = 500;
+
+// Public because it runs before sign-in, when there is no identity to check.
+// The hourly sweep in crons.ts bounds what an anonymous caller can leave behind.
 export const storeLocale = mutation({
   args: { email: v.string(), locale: v.string() },
   handler: async (ctx, { email, locale }) => {
+    if (email.length > MAX_EMAIL_LENGTH) throw new ConvexError('Invalid email');
     const validLocale = (SUPPORTED_LOCALES as readonly string[]).includes(locale) ? locale : 'en';
     const existing = await ctx.db
       .query('emailLocales')
@@ -40,5 +52,26 @@ export const deleteLocale = internalMutation({
     if (record) {
       await ctx.db.delete(record._id);
     }
+  },
+});
+
+/** Deletes rows older than an hour, a batch at a time; crons.ts runs it hourly. */
+export const sweepStaleLocales = internalMutation({
+  args: {},
+  handler: async (ctx): Promise<{ deleted: number }> => {
+    const cutoff = Date.now() - LOCALE_TTL_MS;
+    const stale = await ctx.db
+      .query('emailLocales')
+      .withIndex('by_createdAt', (q) => q.lt('createdAt', cutoff))
+      .take(SWEEP_BATCH);
+    for (const row of stale) {
+      await ctx.db.delete(row._id);
+    }
+    // A full batch may have left more behind. Carry on now rather than in an
+    // hour, so a caller storing more than a batch an hour can't outpace it.
+    if (stale.length === SWEEP_BATCH) {
+      await ctx.scheduler.runAfter(0, internal.emailLocale.sweepStaleLocales, {});
+    }
+    return { deleted: stale.length };
   },
 });

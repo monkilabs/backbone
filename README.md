@@ -120,8 +120,9 @@ my-app/
 │   ├── email/          # @email           — Resend templates
 │   ├── llm/            # @llm             — OpenAI + Langfuse utilities
 │   └── stripe/         # Stripe client + webhook handler
-├── convex/             # Convex backend (auth, plans, Stripe webhooks)
-│   └── _generated/     # Committed codegen output (regenerate via npx convex dev)
+├── convex/             # Convex backend (auth, plans, Stripe webhooks, crons)
+│   ├── _generated/     # Committed codegen output (regenerate via npx convex dev)
+│   └── __tests__/      # Jest suites on an in-memory Convex (fakeConvex.ts), Nx only
 ├── docs/               # HLD/LLD skeletons, env-vars guide, architecture ADR
 ├── .github/
 │   ├── workflows/      # ci.yml (nx affected + e2e), deploy.yml (staging),
