@@ -91,7 +91,7 @@
     {
       "template": "templates/apps/web-e2e/playwright.config.ts",
       "source": "apps/web-e2e/playwright.config.ts",
-      "notes": "analytics env plumbing stripped; navigationTimeout raised for dev-server first-compile"
+      "notes": "analytics env plumbing stripped; navigationTimeout raised for dev-server first-compile. Ported: a7cf89de (the HTML report and test results under dist/.playwright/apps/web-e2e, the e2e target's output and the folder CI uploads on failure; before, they landed at the workspace root and the upload was empty). NOT ported: 01665468 (a telemetry salt for upstream's gallery journey), 61124c74 (E2E_BROWSER=webkit through a plain-HTTP shim for upstream's nightly WebKit run; the template runs Chromium only) and 61921aa7 (reducedMotion for upstream's smooth-scrolling CSS under WebKit)."
     },
     {
       "template": "templates/apps/web-e2e/tsconfig.json",

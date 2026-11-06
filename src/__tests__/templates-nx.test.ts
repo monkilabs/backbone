@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
-import { dirname, join, relative, resolve } from 'node:path';
+import { dirname, join, posix, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 /**
@@ -140,6 +140,29 @@ describe('templates/nx/.githooks/pre-push', () => {
   it('only calls npm scripts the workspace defines', () => {
     const called = [...hook.matchAll(/npm run (?:--silent )?([\w:-]+)/g)].map((m) => m[1]);
     for (const script of called) expect(pkg.scripts[script], `npm run ${script}`).toBeDefined();
+  });
+});
+
+describe('templates/apps/web-e2e/playwright.config.ts', () => {
+  const config = read('apps/web-e2e/playwright.config.ts');
+  const project = JSON.parse(read('apps/web-e2e/project.json')) as {
+    targets: { e2e: { outputs: string[] } };
+  };
+  const constant = (name: string) => config.match(new RegExp(`const ${name} = '([^']+)';`))?.[1];
+
+  // Playwright's defaults land outside the e2e target's output, which is the
+  // folder CI uploads when the job fails: the upload came back empty.
+  it.each(['REPORT_DIR', 'RESULTS_DIR'])('writes %s inside the e2e target output', (name) => {
+    const dir = constant(name);
+    expect(dir, `${name} is not defined`).toBeDefined();
+    const fromRoot = posix.normalize(posix.join('apps/web-e2e', dir ?? ''));
+    const outputs = project.targets.e2e.outputs.map((o) => o.replace('{workspaceRoot}/', ''));
+    expect(outputs.some((out) => fromRoot.startsWith(`${out}/`)), `${fromRoot} is outside ${outputs}`).toBe(true);
+  });
+
+  it('sends the HTML report and the test results there, locally and in CI', () => {
+    expect(config.match(/'html', \{[^}]*outputFolder: REPORT_DIR[^}]*\}/g)).toHaveLength(2);
+    expect(config).toContain('outputDir: RESULTS_DIR,');
   });
 });
 
