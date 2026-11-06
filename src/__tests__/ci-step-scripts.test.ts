@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { execFile } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -238,5 +238,90 @@ describe('smoke-check: the plane actually serves', () => {
   it('refuses a Convex URL without a query, and an empty site URL', async () => {
     expect((await smoke({ SITE_URL: base, CONVEX_URL: base })).code).toBe(1);
     expect((await smoke({ SITE_URL: '' })).code).toBe(1);
+  });
+});
+
+describe('deploy-dokku: the release survives a quiet SSH session and the pull race', () => {
+  const script = stepScript('ci/actions/deploy-dokku/action.yml', 'Deploy by digest');
+  const RACE =
+    'Failed to pull image\nfailed commit on ref "layer-sha256:abc": commit failed: rename /ingest/abc/data /blobs/sha256/abc: no such file or directory';
+
+  /**
+   * A fake `ssh` that answers each call from a scripted list of
+   * `exit-code|output`, and a fake `sleep` that only records, so the retry
+   * waits cost nothing.
+   */
+  async function deploy(answers: string[]) {
+    const dir = mkdtempSync(join(scratch, 'dokku-'));
+    const bin = join(dir, 'bin');
+    mkdirSync(bin);
+    mkdirSync(join(dir, 'dokku-ssh'));
+    writeFileSync(join(dir, 'answers'), answers.join('\n') + '\n');
+    writeFileSync(
+      join(bin, 'ssh'),
+      [
+        '#!/usr/bin/env bash',
+        `n=$(( $(cat "${dir}/calls" 2>/dev/null || echo 0) + 1 )); echo "$n" > "${dir}/calls"`,
+        `echo "$*" >> "${dir}/argv"`,
+        `line=$(sed -n "\${n}p" "${dir}/answers")`,
+        'printf "%b\\n" "${line#*|}"',
+        'exit "${line%%|*}"',
+        '',
+      ].join('\n'),
+    );
+    writeFileSync(join(bin, 'sleep'), `#!/usr/bin/env bash\necho "$1" >> "${dir}/sleeps"\n`);
+    chmodSync(join(bin, 'ssh'), 0o755);
+    chmodSync(join(bin, 'sleep'), 0o755);
+    const r = await runBash(script, {
+      PATH: `${bin}:${process.env['PATH'] ?? ''}`,
+      RUNNER_TEMP: dir,
+      IMAGE: 'ghcr.io/owner/repo@sha256:0123',
+      APP: 'myapp-web',
+      HOST: 'app-node.example.com',
+      ACCESS_ID: '',
+      ACCESS_SECRET: '',
+    });
+    const read = (f: string) => (existsSync(join(dir, f)) ? readFileSync(join(dir, f), 'utf8') : '');
+    return {
+      ...r,
+      calls: Number(read('calls') || 0),
+      sleeps: read('sleeps').trim().split('\n').filter(Boolean),
+      config: read('dokku-ssh/config'),
+    };
+  }
+
+  // cloudflared and Cloudflare Access drop a connection that looks idle, and
+  // git:from-image is quiet for minutes while dokku releases.
+  it('keeps the SSH channel alive from inside the session', async () => {
+    const r = await deploy(['0|deployed']);
+    expect(r.code, r.out).toBe(0);
+    expect(r.config).toContain('  ServerAliveInterval 15\n');
+    expect(r.config).toContain('  ServerAliveCountMax 8\n');
+  });
+
+  it('retries the concurrent-pull race, then deploys', async () => {
+    const r = await deploy([`1|${RACE.replace(/\n/g, '\\n')}`, '0|deployed']);
+    expect(r.code, r.out).toBe(0);
+    expect(r.calls).toBe(2);
+    expect(r.sleeps).toEqual(['20']);
+    expect(r.out).toContain('concurrent-pull race');
+  });
+
+  it('gives up on the race after three attempts', async () => {
+    const race = `1|${RACE.replace(/\n/g, '\\n')}`;
+    const r = await deploy([race, race, race]);
+    expect(r.code).not.toBe(0);
+    expect(r.calls).toBe(3);
+    expect(r.sleeps).toEqual(['20', '40']);
+  });
+
+  // A pull the node is not allowed to make must fail at once, and must not
+  // fall back to redeploying whatever is already committed.
+  it('fails an unauthorized pull at once, without a retry or a rebuild', async () => {
+    const r = await deploy(['1|Failed to pull image\\nunauthorized: authentication required']);
+    expect(r.code).toBe(1);
+    expect(r.calls).toBe(1);
+    expect(r.sleeps).toEqual([]);
+    expect(r.out).toContain('Refusing to ps:rebuild');
   });
 });
