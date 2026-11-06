@@ -34,26 +34,31 @@ function failure(label: string, e: unknown, code: AuthErrorCode): AuthErrorCode 
   return code;
 }
 
+/** What each flow reports: a code for the screen to put into words, or none. */
+type AuthResult = { error: AuthErrorCode | null };
+/** A flow that either signs the account in or leaves it waiting for an emailed code. */
+type SigningInResult = AuthResult & { signingIn: boolean };
+
 export function useAuth() {
   const { signIn: convexSignIn, signOut: convexSignOut } = useAuthActions();
   const storeLocaleForEmail = useMutation(api.emailLocale.storeLocale);
   const locale = useLocale();
 
-  async function signIn(email: string, password: string) {
+  async function signIn(email: string, password: string): Promise<SigningInResult> {
     try {
       await storeLocaleForEmail({ email, locale });
       const result = await convexSignIn('password', { email, password, flow: 'signIn' });
-      return { error: null as AuthErrorCode | null, signingIn: result.signingIn };
+      return { error: null, signingIn: result.signingIn };
     } catch (e) {
       // One message for an unknown email and a wrong password, so sign-in
       // doesn't reveal who has an account.
-      if (isInvalidCredentials(e)) return { error: 'invalidCredentials' as AuthErrorCode, signingIn: false };
-      if (errorCode(e) === 'RateLimited') return { error: 'rateLimited' as AuthErrorCode, signingIn: false };
-      return { error: failure('signIn', e, 'signInFailed' as AuthErrorCode), signingIn: false };
+      if (isInvalidCredentials(e)) return { error: 'invalidCredentials', signingIn: false };
+      if (errorCode(e) === 'RateLimited') return { error: 'rateLimited', signingIn: false };
+      return { error: failure('signIn', e, 'signInFailed'), signingIn: false };
     }
   }
 
-  async function signUp(email: string, password: string, firstName: string, lastName: string) {
+  async function signUp(email: string, password: string, firstName: string, lastName: string): Promise<AuthResult> {
     try {
       await storeLocaleForEmail({ email, locale });
       const result = await convexSignIn('password', {
@@ -70,18 +75,18 @@ export function useAuth() {
         // verified; drop `verify` from convex/auth.ts and remove this too, or
         // every new account is signed straight out.
         await convexSignOut();
-        return { error: 'accountExists' as AuthErrorCode };
+        return { error: 'accountExists' };
       }
-      return { error: null as AuthErrorCode | null };
+      return { error: null };
     } catch (e) {
       const message = e instanceof Error ? e.message : String(e);
-      if (errorCode(e) === 'AccountExists' || /already exists/i.test(message)) return { error: 'accountExists' as AuthErrorCode };
-      if (errorCode(e) === 'RateLimited') return { error: 'rateLimited' as AuthErrorCode };
-      return { error: failure('signUp', e, 'signUpFailed' as AuthErrorCode) };
+      if (errorCode(e) === 'AccountExists' || /already exists/i.test(message)) return { error: 'accountExists' };
+      if (errorCode(e) === 'RateLimited') return { error: 'rateLimited' };
+      return { error: failure('signUp', e, 'signUpFailed') };
     }
   }
 
-  async function verifyEmail(email: string, code: string) {
+  async function verifyEmail(email: string, code: string): Promise<AuthResult> {
     try {
       await storeLocaleForEmail({ email, locale });
       await convexSignIn('password', {
@@ -89,45 +94,45 @@ export function useAuth() {
         code,
         flow: 'email-verification',
       });
-      return { error: null as AuthErrorCode | null };
+      return { error: null };
     } catch (e) {
       // A mistyped or expired code is the user's to fix, not a failure to log.
-      if (errorCode(e) === 'InvalidCode') return { error: 'invalidCode' as AuthErrorCode };
-      return { error: failure('verifyEmail', e, 'verifyFailed' as AuthErrorCode) };
+      if (errorCode(e) === 'InvalidCode') return { error: 'invalidCode' };
+      return { error: failure('verifyEmail', e, 'verifyFailed') };
     }
   }
 
-  async function resetPassword(email: string) {
+  async function resetPassword(email: string): Promise<AuthResult> {
     try {
       await storeLocaleForEmail({ email, locale });
       await convexSignIn('password', { email, flow: 'reset' });
-      return { error: null as AuthErrorCode | null };
+      return { error: null };
     } catch (e) {
       // No account for this address answers exactly like a sent code, so the
       // form can't be used to find out who has an account.
-      if (isInvalidCredentials(e)) return { error: null as AuthErrorCode | null };
-      return { error: failure('resetPassword', e, 'resetFailed' as AuthErrorCode) };
+      if (isInvalidCredentials(e)) return { error: null };
+      return { error: failure('resetPassword', e, 'resetFailed') };
     }
   }
 
-  async function confirmPasswordReset(email: string, code: string, newPassword: string) {
+  async function confirmPasswordReset(email: string, code: string, newPassword: string): Promise<SigningInResult> {
     try {
       // The library signs the account in with its new password; the screen
       // goes into the app then, or to sign-in on a backend that doesn't.
       const result = await convexSignIn('password', { email, code, newPassword, flow: 'reset-verification' });
-      return { error: null as AuthErrorCode | null, signingIn: result.signingIn };
+      return { error: null, signingIn: result.signingIn };
     } catch (e) {
-      if (errorCode(e) === 'InvalidCode') return { error: 'invalidCode' as AuthErrorCode, signingIn: false };
-      return { error: failure('confirmPasswordReset', e, 'resetConfirmFailed' as AuthErrorCode), signingIn: false };
+      if (errorCode(e) === 'InvalidCode') return { error: 'invalidCode', signingIn: false };
+      return { error: failure('confirmPasswordReset', e, 'resetConfirmFailed'), signingIn: false };
     }
   }
 
-  async function signOut() {
+  async function signOut(): Promise<AuthResult> {
     try {
       await convexSignOut();
-      return { error: null as AuthErrorCode | null };
+      return { error: null };
     } catch (e) {
-      return { error: failure('signOut', e, 'signOutFailed' as AuthErrorCode) };
+      return { error: failure('signOut', e, 'signOutFailed') };
     }
   }
 
