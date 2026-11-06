@@ -27,7 +27,8 @@
     },
     {
       "template": "templates/nx/.githooks/pre-push",
-      "source": ".githooks/pre-push"
+      "source": ".githooks/pre-push",
+      "notes": "ported: `unset NX_WORKSPACE_ROOT_PATH` before anything (d48d70c6), so a path leaked from a sibling checkout cannot make `nx affected` select nothing and pass; the typecheck step (d462b3af); `verify:workflow-shells`, which the generated CI also runs; test-coverage in place of a separate `test` step (it runs the same suites), and build last, in CI's order. NOT ported: verify:workflow-yaml, lint:orphans and the architecture-docs check, which upstream has scripts for and the template does not; --parallel=2 for test-coverage, kept at 1 (see the coverage-ratchet.ts note)."
     },
     {
       "template": "templates/nx/scripts/check-coverage.ts",

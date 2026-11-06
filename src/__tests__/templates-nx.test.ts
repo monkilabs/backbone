@@ -121,6 +121,28 @@ describe('templates/nx/eslint.config.mjs rules', () => {
   });
 });
 
+describe('templates/nx/.githooks/pre-push', () => {
+  const hook = read('nx/.githooks/pre-push');
+  const pkg = JSON.parse(read('nx/package.json')) as { scripts: Record<string, string> };
+
+  // A path leaked from a sibling checkout makes `nx affected` resolve that
+  // workspace, select nothing here, and pass every step vacuously.
+  it('unsets NX_WORKSPACE_ROOT_PATH before any Nx command', () => {
+    const unset = hook.indexOf('\nunset NX_WORKSPACE_ROOT_PATH\n');
+    expect(unset).toBeGreaterThan(-1);
+    expect(unset).toBeLessThan(hook.indexOf('npx nx'));
+  });
+
+  it('type-checks the affected projects', () => {
+    expect(hook).toContain('npx nx affected --target=typecheck --base="$BASE" --head="$HEAD"');
+  });
+
+  it('only calls npm scripts the workspace defines', () => {
+    const called = [...hook.matchAll(/npm run (?:--silent )?([\w:-]+)/g)].map((m) => m[1]);
+    for (const script of called) expect(pkg.scripts[script], `npm run ${script}`).toBeDefined();
+  });
+});
+
 describe('template project.json typecheck targets', () => {
   const projects = projectJsons();
 
