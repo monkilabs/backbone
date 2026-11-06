@@ -94,6 +94,14 @@ function buildReadme(projectName: string, options: CliOptions): string {
       '',
       '   Get your key from [resend.com/api-keys](https://resend.com/api-keys).',
       '',
+      ...(framework === 'nextjs'
+        ? [
+            '4. Send the sign-up code: the sign-up page asks for the code from the confirmation email,',
+            '   and Supabase\'s default "Confirm signup" email carries only a link. In the dashboard,',
+            '   Authentication → Email Templates → Confirm signup, add `{{ .Token }}` to the body.',
+            '',
+          ]
+        : []),
       '## Development',
       '',
       '```bash',
