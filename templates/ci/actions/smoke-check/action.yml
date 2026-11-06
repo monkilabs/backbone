@@ -57,7 +57,11 @@ runs:
         attempts="${SMOKE_ATTEMPTS:-6}"
         interval="${SMOKE_INTERVAL:-10}"
         fail=0
-        host_of() { local h="${1#*://}"; h="${h%%/*}"; printf '%s' "${h%%:*}"; }
+        # The authority ends at the first / ? or #; its host follows the last
+        # '@' (userinfo comes first, and curl keeps it in %{redirect_url}) and
+        # precedes the port. Hosts compare case-insensitively, as deploy-convex
+        # compares them.
+        host_of() { local h="${1#*://}"; h="${h%%[/?#]*}"; h="${h##*@}"; h="${h%%:*}"; printf '%s' "$h" | tr '[:upper:]' '[:lower:]'; }
 
         if [ -z "${SITE_URL:-}" ]; then
           echo "::error::site-url is empty: set NEXT_PUBLIC_SITE_URL on this environment."

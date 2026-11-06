@@ -287,6 +287,15 @@ describe('smoke-check: the plane actually serves', () => {
         // A login page on another host answers 200 too.
         res.writeHead(302, { Location: `http://localhost:${(server.address() as AddressInfo).port}/en` });
         res.end();
+      } else if (req.url === '/userinfo') {
+        // The site's host:port as userinfo: curl requests localhost, as user
+        // '127.0.0.1' with the port as password.
+        const port = (server.address() as AddressInfo).port;
+        res.writeHead(302, { Location: `http://127.0.0.1:${port}@localhost:${port}/en` });
+        res.end();
+      } else if (req.url === '/shouted') {
+        res.writeHead(302, { Location: `http://LOCALHOST:${(server.address() as AddressInfo).port}/en` });
+        res.end();
       } else {
         res.writeHead(404).end();
       }
@@ -325,6 +334,43 @@ describe('smoke-check: the plane actually serves', () => {
     const r = await smoke({ SITE_URL: base, PROBE_PATH: '/bounce' });
     expect(r.code).toBe(1);
     expect(r.out).toMatch(/-> http:\/\/localhost:\d+\/back \(off-host, not followed\)/);
+  });
+
+  // The authority's userinfo comes before the host, so the host is what
+  // follows the last '@', not what precedes the first ':'.
+  it('fails when a redirect names the site only as userinfo before another host', async () => {
+    const r = await smoke({ SITE_URL: base, PROBE_PATH: '/userinfo' });
+    expect(r.code, r.out).toBe(1);
+    expect(r.out).toMatch(/@localhost:\d+\/en \(off-host, not followed\)/);
+  });
+
+  // Hosts are case-insensitive (RFC 3986 3.2.2), and curl reports a
+  // Location's host as the server spelled it.
+  it('follows a redirect to its own host spelled in another case', async () => {
+    const port = (server.address() as AddressInfo).port;
+    const r = await smoke({ SITE_URL: `http://localhost:${port}`, PROBE_PATH: '/shouted' });
+    expect(r.code, r.out).toBe(0);
+    expect(r.out).toContain(`ok   web http://localhost:${port}/shouted: 200 from http://LOCALHOST:${port}/en`);
+  });
+
+  it('reads the host the way curl requests it', async () => {
+    const fn = script.split('\n').find((l) => l.startsWith('host_of() {'));
+    expect(fn, 'smoke-check defines host_of on one line').toBeDefined();
+    const cases: [string, string][] = [
+      ['https://site.example', 'site.example'],
+      ['https://Site.Example:8443/en', 'site.example'],
+      ['https://site.example:443@evil.example/', 'evil.example'],
+      ['https://user:pw@evil.example:8443/x', 'evil.example'],
+      // curl adds the '/' before a bare query or fragment; the cut should not
+      // depend on it.
+      ['https://evil.example?@site.example/', 'evil.example'],
+      ['https://evil.example#@site.example/', 'evil.example'],
+    ];
+    for (const [input, host] of cases) {
+      const r = await runBash(`${fn}\nhost_of "$IN"`, { IN: input });
+      expect(r.code, r.out).toBe(0);
+      expect(r.out, input).toBe(host);
+    }
   });
 
   it('fails on a redirect loop on the site itself', async () => {
