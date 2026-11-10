@@ -51,11 +51,21 @@ updates:
       # repository setting) and are grouped here so they land as a handful of
       # batched PRs rather than one per advisory.
       #
-      # ⚠️ CAVEAT: the blanket major ignore above applies to security updates
-      # too. If an advisory is only fixed in a new major, no PR will appear for
-      # it — the alert just sits open, and needs doing by hand.
+      # MINOR AND PATCH ONLY in this group. The major ignore above does NOT hold
+      # security updates back: `update-types` in `ignore` applies to version
+      # updates only (GitHub changelog, 2021-05-21), and a security update goes
+      # to the minimum patched version, major or not. With `update-types` here,
+      # a fix that needs a major falls outside the group and arrives as its own
+      # pull request, to be reviewed on its own or closed with
+      # `@dependabot ignore this major version` (a versions ignore, which does
+      # hold security updates back). Dependabot judges the group by a package's
+      # LATEST version, not the fix: a package whose latest release is a new
+      # major is left out of the group even when its fix is a patch.
       security:
         applies-to: security-updates
+        update-types:
+          - minor
+          - patch
         patterns:
           - '*'
       # Grouped because a partial upgrade across these sets is what breaks.
@@ -102,8 +112,13 @@ updates:
       - dependencies
       - ci
     groups:
+      # Minor and patch only, as npm's: a security fix that needs a new major
+      # arrives as its own pull request.
       security:
         applies-to: security-updates
+        update-types:
+          - minor
+          - patch
         patterns:
           - '*'
       actions:

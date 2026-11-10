@@ -2,8 +2,8 @@
   "$comment": "Maps template files to their tinybear sources. scripts/check-template-drift.mjs reports upstream commits touching mapped sources since lastSyncedCommit; after porting (or consciously skipping) the changes, re-run with --update. Notes record deliberate divergences so reviewers don't re-sync them away. templateOnly lists files, in the folders src/__tests__/template-sync.test.ts requires to be fully accounted for, that have no tinybear source ({ template, notes }).",
   "upstream": {
     "repo": "MonkiLabs/tinybear",
-    "lastSyncedCommit": "6406abca3887ca9845065bb1c9926d1c0bccc958",
-    "lastSyncedDate": "2026-11-06"
+    "lastSyncedCommit": "a6fd9e6016acdf1270e0122af98c882135c99c26",
+    "lastSyncedDate": "2026-11-10"
   },
   "mappings": [
     {
