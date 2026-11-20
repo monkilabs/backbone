@@ -16,9 +16,11 @@ export const TEMPLATE_VERSIONS = {
   convex: '^1.50.0',
   // A caret on 0.0.x allows this release only. convex/auth.ts wraps the
   // library's internals (Password's options.authorize, its error strings), so
-  // read the diff and run the auth tests before moving it.
-  convexDevAuth: '^0.0.96',
-  // The peer range @convex-dev/auth 0.0.96 asks for.
+  // read the diff and run the auth tests before moving it. 0.0.98 ties a code
+  // to the accountId or params.email it is used with, which codeMustBelongToEmail
+  // already required; Password, its errors and the auth tables are unchanged.
+  convexDevAuth: '^0.0.98',
+  // The peer range @convex-dev/auth 0.0.98 asks for (unchanged since 0.0.96).
   authCore: '^0.41.2',
   // The code senders import oslo/crypto. @convex-dev/auth brought it along
   // until 0.0.96 moved to @oslojs, so the generated app now declares it.
