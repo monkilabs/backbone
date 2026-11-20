@@ -326,7 +326,7 @@
     {
       "template": "templates/backend/convex-nx/__tests__/mocks/auth_server.ts",
       "source": "convex/__tests__/mocks/auth_server.ts",
-      "notes": "authTables checked against @convex-dev/auth 0.0.96, the version the template pins since MON-695 (identical to upstream's copy). Reviewed through 6406abc (6 Nov 2026, MON-695): the other upstream commits since 728956e that touch it carry nothing more for the template (TinyBear product changes, or changes ported above in substance): c91ba05a, 4c9b982e."
+      "notes": "authTables checked against @convex-dev/auth 0.0.96 (MON-695) and again against 0.0.98, the version the template pins since 20 Nov 2026, which changes no table (identical to upstream's copy). Reviewed through 6406abc (6 Nov 2026, MON-695): the other upstream commits since 728956e that touch it carry nothing more for the template (TinyBear product changes, or changes ported above in substance): c91ba05a, 4c9b982e."
     },
     {
       "template": "templates/backend/convex-nx/__tests__/plans.test.ts",
