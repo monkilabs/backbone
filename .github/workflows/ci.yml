@@ -1,11 +1,15 @@
 name: CI
 
+# Pull requests only. With a push trigger as well, every push to a PR branch
+# ran this twice, once per event, because the two events have different refs
+# and so different concurrency groups. Any base branch, so a stacked PR still
+# gets a run. main has no run here, as before: publish.yml type-checks and
+# tests every merge before it publishes.
 on:
-  push:
-    branches-ignore: [main]
   pull_request:
-    branches: [main]
 
+# github.ref is refs/pull/<n>/merge: a newer push to the same PR cancels the
+# run before it.
 concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true

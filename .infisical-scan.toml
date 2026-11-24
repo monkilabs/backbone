@@ -1,0 +1,30 @@
+# Secret-scan config for backbone itself (Infisical CLI, gitleaks rules). The
+# one scaffolded projects get is templates/ci/infisical-scan.toml.
+#
+# Two scans read this file, both from the shared workflow in monkilabs/.github
+# that .github/workflows/secret-scan.yml calls:
+#   * the PR gate scans only the commits a pull request adds, so a NEW secret
+#     fails the build without old history blocking unrelated work;
+#   * the full-history scan on every push to main and weekly keeps the whole
+#     repository clean against this allowlist, so any finding is unambiguous.
+#
+# backbone is published to npm, so a secret committed here becomes public with
+# the next release. This file is not in package.json `files` and never ships.
+#
+# Everything allowlisted below was read and classified on 2026-11-24. The full
+# history had one finding, from the generic-api-key rule: a made-up value in a
+# test. Keep each entry as narrow as the finding: a path pattern for test
+# fixtures, a line pattern for a value that is fake or public, a single commit
+# for a real leak that has been dealt with. Never allowlist by rule.
+title = "monkilabs/backbone"
+
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Known non-secrets"
+paths = [
+  # Test fixtures: src/__tests__/ci-step-scripts.test.ts feeds a made-up
+  # admin key (base64 of a word, not a key) to the deploy step it tests.
+  '''(^|/)__tests__/''',
+]
