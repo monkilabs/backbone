@@ -25,8 +25,11 @@ updates:
     commit-message:
       prefix: fix(deps)
       prefix-development: chore(deps-dev)
-    labels:
-      - dependencies
+    # No `labels:` here or below. Without the key, Dependabot labels each PR
+    # `dependencies` plus one label for its ecosystem (`javascript`,
+    # `github_actions`) and creates them on first use. A label named here that
+    # the repository lacks is dropped without a word, and this repository has
+    # neither `dependencies` nor `ci`.
     ignore:
       - dependency-name: '*'
         update-types:
@@ -55,9 +58,6 @@ updates:
     open-pull-requests-limit: 3
     commit-message:
       prefix: fix(ci)
-    labels:
-      - dependencies
-      - ci
     groups:
       security:
         applies-to: security-updates
