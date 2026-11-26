@@ -132,7 +132,7 @@ my-app/
 │   │                   # mobile-build.yml
 │   ├── actions/        # setup-ci + the deploy seam: build-web-image,
 │   │                   # deploy-convex, deploy-dokku, smoke-check
-│   └── dependabot.yml  # npm + actions + docker, majors ignored
+│   └── dependabot.yml  # npm + actions (+ docker with Dokku), majors ignored
 ├── .env.d/ + .env.local.example + .envrc + .mcp.json
 ├── .githooks/pre-push  # nx affected lint, workflow shells, typecheck, coverage, build
 ├── eslint.config.mjs   # typescript-eslint, react-hooks, storybook, module boundaries
@@ -140,6 +140,7 @@ my-app/
 ├── scripts/            # check-coverage + coverage-ratchet, verify-workflow-shells/-yaml
 ├── jest.preset.cjs
 ├── apps/web/Dockerfile # Multi-stage, non-root, NEXT_PUBLIC build args
+├── .dockerignore      # Keeps node_modules, env files, .git and build output out of the image build
 ├── nx.json · tsconfig.base.json · package.json
 ```
 

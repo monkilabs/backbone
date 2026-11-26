@@ -523,6 +523,111 @@ describe('templates/ci Dependabot', () => {
 });
 
 /**
+ * Whether `docker build` leaves `path` (relative to the context root) out of
+ * the context under `patterns`, the lines of a .dockerignore. Follows Docker's
+ * rules as far as these patterns need them: comments and blank lines skipped,
+ * a leading `/` dropped, `**` across directories, `*` and `?` within one, a
+ * pattern that matches a directory takes everything under it, and the last
+ * matching pattern wins, so a `!` line re-includes.
+ */
+function dockerIgnores(patterns: string[], path: string): boolean {
+  const toRegExp = (pattern: string) => {
+    let source = '';
+    for (let i = 0; i < pattern.length; i++) {
+      const c = pattern[i];
+      if (c === '*' && pattern[i + 1] === '*') {
+        const slash = pattern[i + 2] === '/';
+        source += slash ? '(?:.*/)?' : '.*';
+        i += slash ? 2 : 1;
+      } else if (c === '*') source += '[^/]*';
+      else if (c === '?') source += '[^/]';
+      else source += c.replace(/[.+^${}()|[\]\\]/g, '\\$&');
+    }
+    return new RegExp(`^${source}$`);
+  };
+  const segments = path.split('/');
+  const selfAndParents = segments.map((_, i) => segments.slice(0, i + 1).join('/'));
+  let ignored = false;
+  for (const raw of patterns) {
+    const line = raw.trim();
+    if (line === '' || line.startsWith('#')) continue;
+    const negated = line.startsWith('!');
+    const re = toRegExp((negated ? line.slice(1) : line).replace(/^\/+/, ''));
+    if (selfAndParents.some((p) => re.test(p))) ignored = !negated;
+  }
+  return ignored;
+}
+
+describe('templates/ci .dockerignore', () => {
+  const patterns = () => read('ci/dockerignore').split('\n');
+
+  it('reads patterns the way Docker does', () => {
+    expect(dockerIgnores(['**/node_modules'], 'node_modules/next/package.json')).toBe(true);
+    expect(dockerIgnores(['**/node_modules'], 'apps/web/node_modules/x')).toBe(true);
+    expect(dockerIgnores(['.git'], 'apps/web/.git')).toBe(false);
+    expect(dockerIgnores(['**/.env*', '!.env.example'], '.env.example')).toBe(false);
+    expect(dockerIgnores(['*.md'], 'docs/README.md')).toBe(false);
+  });
+
+  // The builder stage runs `COPY . .`: whatever is not ignored lands in it.
+  it.each([
+    '.env',
+    '.env.local',
+    '.env.production.local',
+    'apps/web/.env.local',
+    '.env.d/app-runtime.env',
+    '.envrc',
+    'node_modules/next/package.json',
+    'apps/web/node_modules/.bin/next',
+    '.git/config',
+    '.nx/cache/terminalOutputs/1',
+    '.nx/workspace-data/project-graph.json',
+    'dist/apps/web/.next/BUILD_ID',
+    'apps/web/dist/index.html',
+    'apps/web/.next/cache/fetch-cache/x',
+    'apps/web/out/index.html',
+    'coverage/apps/web/coverage-summary.json',
+    'apps/web/coverage/lcov.info',
+    'test-results/.last-run.json',
+    'apps/web-e2e/test-results/x.png',
+    'playwright-report/index.html',
+    '.turbo/cache/x',
+    'apps/mobile/ios/App/Podfile.lock',
+    'apps/mobile/android/app/build.gradle',
+  ])('keeps %s out of the build context', (path) => {
+    expect(dockerIgnores(patterns(), path)).toBe(true);
+  });
+
+  // Ignoring a file the build reads breaks the image, so check what the
+  // Dockerfile copies by name, and the source the web build compiles.
+  it('keeps every file the Dockerfile copies and the source the build reads', () => {
+    const named = read('ci/Dockerfile')
+      .split('\n')
+      .filter((line) => /^COPY\s/.test(line) && !/--from=/.test(line))
+      .flatMap((line) => line.trim().split(/\s+/).slice(1, -1))
+      .filter((src) => src !== '.');
+    expect(named).toEqual(['package.json', 'package-lock.json', '.npmrc']);
+
+    const source = [
+      'nx.json',
+      'tsconfig.base.json',
+      'apps/web/project.json',
+      'apps/web/next.config.ts',
+      'apps/web/src/app/layout.tsx',
+      'apps/web/public/.gitkeep',
+      'apps/web/messages/en.json',
+      'packages/ui/src/index.ts',
+      'packages/features/src/auth/useAuth.ts',
+      'convex/schema.ts',
+      'convex/_generated/api.js',
+      'apps/mobile/src/main.tsx',
+      'apps/web-e2e/project.json',
+    ];
+    expect([...named, ...source].filter((path) => dockerIgnores(patterns(), path))).toEqual([]);
+  });
+});
+
+/**
  * Every `path:` list that carries `.nx/cache`, as actions/cache reads it: one
  * entry per line, trimmed, blanks dropped. A text scan, like
  * scripts/verify-workflow-shells.mjs: there is no YAML parser here, and the

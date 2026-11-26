@@ -1,0 +1,34 @@
+# What `docker build` leaves out of the build context. Every image builds with
+# the repository root as its context, and the builder stage runs `COPY . .`, so
+# without this file a local build copies node_modules, every local env file,
+# .git and old build output into that stage. A registry layer cache exported
+# with mode=max keeps the builder stage's layers too.
+#
+# Patterns match from the context root; a leading `**/` matches at any depth.
+
+# Installed inside the image by `npm ci`. A host copy is built for the host's
+# OS and would overwrite the image's own.
+**/node_modules
+
+# Local env files hold real credentials (.env.local, .env.d/*.env, .envrc). The
+# build reads its public values from build args (NEXT_PUBLIC_*), never from a
+# file. If a committed env file must reach the build, add a `!<path>` line
+# below this one.
+**/.env*
+
+.git
+
+# Build output and caches, all rebuilt inside the image. A host .nx cache would
+# let `nx run web:build` replay a build made with other env values.
+.nx
+**/.turbo
+**/dist
+**/.next
+**/out
+**/coverage
+**/test-results
+**/playwright-report
+
+# Capacitor's native projects (`cap add`): the web build never reads them.
+apps/mobile/ios
+apps/mobile/android

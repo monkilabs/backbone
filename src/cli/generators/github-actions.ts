@@ -320,9 +320,16 @@ export async function generateGithubActions(
     join(outDir, '.infisical-scan.toml'),
     (content) => content.replaceAll('{{projectName}}', projectName),
   );
+  // The docker entry watches apps/web/Dockerfile, which only the Dokku
+  // generator writes. Without that file Dependabot's docker job finds nothing
+  // to update and fails on every scheduled run.
   await copyTemplate(
     join(CI_TEMPLATE_DIR, 'dependabot.yml'),
     join(outDir, '.github', 'dependabot.yml'),
+    (content) =>
+      options.deployment === 'dokku'
+        ? unwrapMarkedBlock(content, 'dockerfile')
+        : stripMarkedBlock(content, 'dockerfile'),
   );
 
   const setupCiDir = join(outDir, '.github', 'actions', 'setup-ci');

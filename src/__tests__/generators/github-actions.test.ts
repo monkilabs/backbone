@@ -232,7 +232,18 @@ describe('generateGithubActions', () => {
         [realJoin(ciRoot, 'workflows/deploy.yml')]: deployFixture('Deploy Staging', 'staging'),
         [realJoin(ciRoot, 'workflows/deploy-production.yml')]: deployFixture('Deploy Production', 'production'),
         [realJoin(ciRoot, 'workflows/mobile-build.yml')]: 'name: Mobile Build\n',
-        [realJoin(ciRoot, 'dependabot.yml')]: 'version: 2\nupdates: []\n',
+        [realJoin(ciRoot, 'dependabot.yml')]: [
+          'version: 2',
+          'updates:',
+          '  - package-ecosystem: npm',
+          '    directory: /',
+          '  # >>> dockerfile',
+          '',
+          '  - package-ecosystem: docker',
+          '    directory: /apps/web',
+          '  # <<< dockerfile',
+          '',
+        ].join('\n'),
         [realJoin(ciRoot, 'actions/setup-ci/action.yml')]:
           'name: Setup CI environment\nsteps:\n  - run: npm ci\n  # >>> convex-verify\n  - run: test -f convex/_generated/api.d.ts\n  # <<< convex-verify\n',
         [realJoin(ciRoot, 'actions/deploy-convex/action.yml')]: 'name: Deploy Convex functions\n',
@@ -427,6 +438,30 @@ describe('generateGithubActions', () => {
 
       const action = vol.readFileSync(join(OUT_DIR, '.github/actions/build-web-image/action.yml'), 'utf8') as string;
       expect(action).toContain('Verify the pushed architecture');
+    });
+
+    // Only the Dokku generator writes apps/web/Dockerfile. A docker entry with
+    // no Dockerfile behind it fails every scheduled Dependabot run.
+    it.each(['vercel', 'netlify', 'cloudflare', 'none'] as const)(
+      'writes no docker Dependabot entry for %s, which has no Dockerfile',
+      async (deployment) => {
+        await seedCiTemplates();
+        const { generateGithubActions } = await import('../../cli/generators/github-actions.js');
+        await generateGithubActions('my-project', OUT_DIR, richOptions({ deployment }));
+
+        const config = vol.readFileSync(join(OUT_DIR, '.github/dependabot.yml'), 'utf8') as string;
+        expect(config).toBe('version: 2\nupdates:\n  - package-ecosystem: npm\n    directory: /\n');
+      },
+    );
+
+    it('keeps the docker Dependabot entry, without its markers, for dokku', async () => {
+      await seedCiTemplates();
+      const { generateGithubActions } = await import('../../cli/generators/github-actions.js');
+      await generateGithubActions('my-project', OUT_DIR, richOptions({ deployment: 'dokku' }));
+
+      const config = vol.readFileSync(join(OUT_DIR, '.github/dependabot.yml'), 'utf8') as string;
+      expect(config).toContain('  - package-ecosystem: docker\n    directory: /apps/web\n');
+      expect(config).not.toContain('dockerfile');
     });
 
     it('keeps the simple deploy.yml for non-dokku deployments', async () => {
