@@ -31,10 +31,19 @@ function makeOptions(overrides: Partial<CliOptions> = {}): CliOptions {
   };
 }
 
+const DOCKERIGNORE = '**/node_modules\n**/.env*\n.git\n';
+
+async function ciTemplate(rel: string): Promise<string> {
+  const { dirname, resolve } = await import('node:path');
+  const { fileURLToPath } = await import('node:url');
+  return resolve(dirname(fileURLToPath(import.meta.url)), '../../../templates/ci', rel);
+}
+
 describe('generateDokku', () => {
-  beforeEach(() => {
+  beforeEach(async () => {
     vol.reset();
     vol.mkdirSync(OUT_DIR, { recursive: true });
+    vol.fromJSON({ [await ciTemplate('dockerignore')]: DOCKERIGNORE });
   });
 
   it('resolves without throwing', async () => {
@@ -65,6 +74,29 @@ describe('generateDokku', () => {
     const content = vol.readFileSync(join(OUT_DIR, 'apps/web/Dockerfile'), 'utf8') as string;
     expect(content).toContain('BUILDPLATFORM');
     expect(content).toContain('USER nextjs');
+  });
+
+  // Both Dockerfiles build from the repository root and `COPY . .`, so the
+  // ignore file belongs at the root, beside whichever one is written.
+  it.each([
+    ['nx + nextjs (apps/web/Dockerfile)', { monorepo: 'nx' as const }],
+    ['turborepo + nextjs (root Dockerfile)', { monorepo: 'turborepo' as const }],
+    ['turborepo + astro (root Dockerfile)', { framework: 'astro' as const }],
+  ])('writes .dockerignore at the context root for %s', async (_name, overrides) => {
+    vol.fromJSON({ [await ciTemplate('Dockerfile')]: 'FROM node:24-alpine AS deps\n' });
+    const { generateDokku } = await import('../../cli/generators/dokku.js');
+    await generateDokku('my-project', OUT_DIR, makeOptions(overrides));
+
+    expect(vol.readFileSync(join(OUT_DIR, '.dockerignore'), 'utf8')).toBe(DOCKERIGNORE);
+    expect(vol.existsSync(join(OUT_DIR, 'apps/web/.dockerignore'))).toBe(false);
+  });
+
+  it('fails visibly when the .dockerignore template is missing', async () => {
+    vol.unlinkSync(await ciTemplate('dockerignore'));
+    const { generateDokku } = await import('../../cli/generators/dokku.js');
+    await expect(generateDokku('my-project', OUT_DIR, makeOptions())).rejects.toThrow(
+      /\.dockerignore template not found/,
+    );
   });
 
   it('uses turbo build command for turborepo', async () => {

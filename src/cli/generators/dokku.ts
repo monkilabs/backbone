@@ -11,11 +11,26 @@ const CI_TEMPLATE_DIR = join(
   'ci',
 );
 
+/**
+ * Every Dockerfile this generator writes builds with the repository root as
+ * its context and copies all of it (`COPY . .`), so the ignore file ships with
+ * each of them, at the context root where `docker build` looks for it.
+ */
+async function writeDockerignore(outDir: string): Promise<void> {
+  const template = join(CI_TEMPLATE_DIR, 'dockerignore');
+  const content = await readFile(template, 'utf8').catch((err: unknown) => {
+    throw new Error(`[Dokku] .dockerignore template not found: ${template} (${String(err)})`);
+  });
+  await writeFile(join(outDir, '.dockerignore'), content, 'utf8');
+}
+
 export async function generateDokku(
   _projectName: string,
   outDir: string,
   options: CliOptions,
 ): Promise<void> {
+  await writeDockerignore(outDir);
+
   // Nx + Next.js gets the hardened Dockerfile (BUILDPLATFORM build stages,
   // non-root runner, NEXT_PUBLIC build args) at apps/web/Dockerfile — the
   // path the build-web-image composite action builds from.

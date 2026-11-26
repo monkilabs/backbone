@@ -124,6 +124,7 @@ updates:
       actions:
         patterns:
           - '*'
+  # >>> dockerfile
 
   # ── Docker ───────────────────────────────────────────────────────────────
   # The runtime base image for apps/web. Majors are ignored for the same reason
@@ -153,3 +154,4 @@ updates:
       - dependency-name: '*'
         update-types:
           - version-update:semver-major
+  # <<< dockerfile
