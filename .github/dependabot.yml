@@ -66,3 +66,25 @@ updates:
       actions:
         patterns:
           - '*'
+
+  # The base image the scaffold writes into apps/web/Dockerfile. Every FROM in
+  # templates/ci/Dockerfile is `node:24-alpine@sha256:<index digest>`, so a
+  # generated repository's own Dependabot can move it. Without this entry the
+  # template's digest would never move, and each new project would start on an
+  # older base image than the last. `fix(docker)` publishes a patch release,
+  # as any change to generated output should. A Node major is a runtime change
+  # for every generated app, so majors are held, as for npm.
+  - package-ecosystem: docker
+    directory: /templates/ci
+    schedule:
+      interval: weekly
+      day: monday
+      time: '06:00'
+      timezone: Europe/Prague
+    open-pull-requests-limit: 2
+    commit-message:
+      prefix: fix(docker)
+    ignore:
+      - dependency-name: '*'
+        update-types:
+          - version-update:semver-major

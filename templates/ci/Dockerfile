@@ -1,14 +1,20 @@
 # Build stages run on BUILDPLATFORM (the runner's native arch); the runner
 # stage inherits the target platform from `docker buildx --platforms`.
+#
+# Every FROM pins node:24-alpine by tag AND multi-arch index digest. The digest
+# is what lets Dependabot's docker entry see that the tag was rebuilt and open
+# a PR (see .github/dependabot.yml); on the tag alone it never opens one. The
+# digest is the one this file was generated with, so the first Dependabot run
+# may move it straight away. Keep the three FROM lines on the same digest.
 
 # --- Install dependencies ---
-FROM --platform=$BUILDPLATFORM node:24-alpine AS deps
+FROM --platform=$BUILDPLATFORM node:24-alpine@sha256:116b800c3754b440ee0aa3ed2f20f5bf3d99a554bfd9adeea09ea8017f6e85f5 AS deps
 WORKDIR /app
 COPY package.json package-lock.json .npmrc ./
 RUN npm ci
 
 # --- Build the Next.js app ---
-FROM --platform=$BUILDPLATFORM node:24-alpine AS builder
+FROM --platform=$BUILDPLATFORM node:24-alpine@sha256:116b800c3754b440ee0aa3ed2f20f5bf3d99a554bfd9adeea09ea8017f6e85f5 AS builder
 WORKDIR /app
 COPY --from=deps /app/node_modules ./node_modules
 COPY . .
@@ -36,7 +42,7 @@ ENV NX_DAEMON=false
 RUN npx nx run web:build
 
 # --- Production runner ---
-FROM node:24-alpine AS runner
+FROM node:24-alpine@sha256:116b800c3754b440ee0aa3ed2f20f5bf3d99a554bfd9adeea09ea8017f6e85f5 AS runner
 WORKDIR /app
 
 ENV NODE_ENV=production

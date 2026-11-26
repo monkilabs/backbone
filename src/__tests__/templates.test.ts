@@ -478,6 +478,50 @@ describe('templates/ci stays generic', () => {
   });
 });
 
+describe('templates/ci Dependabot', () => {
+  // On a one-number tag (node:24-alpine) with majors held, Dependabot has no
+  // newer tag it may propose, and without a digest it compares the tag alone,
+  // so the scaffold's docker entry would never open a PR. With tag + digest it
+  // moves the digest whenever the tag is rebuilt.
+  const DIGEST_REF = /^FROM\s+(?:--platform=\S+\s+)?([^\s@]+:[^\s@]+)@sha256:([0-9a-f]{64})(?:\s|$)/i;
+  const fromLines = () =>
+    read('ci/Dockerfile')
+      .split('\n')
+      .filter((line) => /^FROM\s/i.test(line));
+
+  it('pins every FROM in the Dockerfile by tag and digest', () => {
+    const lines = fromLines();
+    expect(lines.length).toBeGreaterThan(0);
+    expect(lines.filter((line) => !DIGEST_REF.test(line))).toEqual([]);
+  });
+
+  it('pins each image in the Dockerfile to one digest', () => {
+    const digests = new Map<string, Set<string>>();
+    for (const line of fromLines()) {
+      const [, image, digest] = line.match(DIGEST_REF) ?? [];
+      if (image) digests.set(image, (digests.get(image) ?? new Set()).add(digest));
+    }
+    expect([...digests].filter(([, set]) => set.size > 1)).toEqual([]);
+  });
+
+  it('points the docker entry at the directory the Dockerfile is written to', () => {
+    expect(read('ci/dependabot.yml')).toMatch(/package-ecosystem: docker\n\s+directory: \/apps\/web\n/);
+  });
+
+  it('names no labels, so Dependabot applies and creates its defaults', () => {
+    // A configured label the repository lacks is dropped without a word, and
+    // a new repository has neither `dependencies` nor `ci`.
+    expect(read('ci/dependabot.yml')).not.toMatch(/^\s*labels:/m);
+  });
+
+  it("has backbone's own Dependabot move the template's digest", () => {
+    // Nothing else updates templates/ci/Dockerfile, so without this entry each
+    // new project would start on an older base image than the last.
+    const own = readFileSync(join(TEMPLATES, '../.github/dependabot.yml'), 'utf8');
+    expect(own).toMatch(/package-ecosystem: docker\n\s+directory: \/templates\/ci\n/);
+  });
+});
+
 /**
  * Every `path:` list that carries `.nx/cache`, as actions/cache reads it: one
  * entry per line, trimmed, blanks dropped. A text scan, like
