@@ -39,8 +39,11 @@ updates:
       # dependency bump cut a MINOR release.
       prefix: fix(deps)
       prefix-development: chore(deps-dev)
-    labels:
-      - dependencies
+    # No `labels:` here or below. Without the key, Dependabot labels each PR
+    # `dependencies` plus one label for its ecosystem (`javascript`,
+    # `github_actions`, …) and creates them on first use. A label named here
+    # that the repository lacks is dropped without a word, and a new repository
+    # has neither `dependencies` nor `ci`.
     ignore:
       # See the header. This is the load-bearing rule.
       - dependency-name: '*'
@@ -108,9 +111,6 @@ updates:
     open-pull-requests-limit: 3
     commit-message:
       prefix: fix(ci)
-    labels:
-      - dependencies
-      - ci
     groups:
       # Minor and patch only, as npm's: a security fix that needs a new major
       # arrives as its own pull request.
@@ -129,6 +129,16 @@ updates:
   # The runtime base image for apps/web. Majors are ignored for the same reason
   # as npm, and more so: a Node major is a runtime change to verify by hand, not
   # something to take from a bot.
+  #
+  # ⚠️ THIS ENTRY ONLY WORKS BECAUSE THE DOCKERFILE PINS A DIGEST. Every FROM
+  # in apps/web/Dockerfile is `node:24-alpine@sha256:<index digest>`. For a tag
+  # with one version number, Dependabot only considers tags just as short
+  # (25-alpine, 26-alpine, …), and the major ignore below drops all of them.
+  # With no digest it then compares the tag alone and never opens a PR. With
+  # the digest it compares the pinned digest with the tag's current one and
+  # opens a PR that moves it whenever node:24-alpine is rebuilt, which is how
+  # Node 24 patches and Alpine fixes reach the image. Pin the multi-arch index
+  # digest, the one Dependabot writes, never one platform's manifest digest.
   - package-ecosystem: docker
     directory: /apps/web
     schedule:
@@ -139,8 +149,6 @@ updates:
     open-pull-requests-limit: 2
     commit-message:
       prefix: fix(docker)
-    labels:
-      - dependencies
     ignore:
       - dependency-name: '*'
         update-types:
