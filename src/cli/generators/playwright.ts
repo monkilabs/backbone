@@ -107,14 +107,19 @@ export default defineConfig({
     'utf8',
   );
 
+  // The project name is in the home page's <h1> on every framework (Astro's
+  // reads "Welcome to <name>"), and never in a 404 page's.
   await writeFile(
     join(e2eDir, 'home.spec.ts'),
     `import { test, expect } from '@playwright/test';
 
+// A 404 page has a title and an <h1> too, so the status and the home page's
+// own heading are what tell the two apart.
 test('home page loads', async ({ page }) => {
-  await page.goto('/');
-  await expect(page).toHaveTitle(/.+/);
-  await expect(page.locator('h1')).toBeVisible();
+  const response = await page.goto('/');
+  expect(response?.status(), 'status of /').toBe(200);
+  await expect(page.getByRole('heading', { level: 1, name: '${projectName}' })).toBeVisible();
+  await expect(page.getByText('This page could not be found')).toHaveCount(0);
 });
 `,
     'utf8',
