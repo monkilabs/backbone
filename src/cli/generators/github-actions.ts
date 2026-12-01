@@ -299,7 +299,12 @@ export async function generateGithubActions(
 
   const stripConvex = options.backend !== 'convex';
 
-  await copyTemplate(join(CI_TEMPLATE_DIR, 'workflows', 'ci.yml'), join(workflowsDir, 'ci.yml'));
+  // The E2E job's throwaway backend is Convex's (scripts/e2e-backend.sh).
+  await copyTemplate(
+    join(CI_TEMPLATE_DIR, 'workflows', 'ci.yml'),
+    join(workflowsDir, 'ci.yml'),
+    stripConvex ? (content) => stripMarkedBlock(content, 'convex-e2e') : undefined,
+  );
   // ci.yml is read-only, so the coverage ratchet it no longer commits has to
   // land somewhere: this runs it on main after every merge. One without the
   // other leaves the baseline frozen at whatever the scaffold shipped.

@@ -22,6 +22,20 @@ export function isLocalDeployment(url = process.env.CONVEX_CLOUD_URL): boolean {
   }
 }
 
+const RESEND_API_URL = 'https://api.resend.com';
+
+/**
+ * Where `sendEmail` posts. The throwaway E2E backend (scripts/e2e-backend.sh)
+ * points it at a local catcher (scripts/e2e-email-sink.mjs), so the specs can
+ * read the codes. Honoured only together with SEED_ALLOWED, on a local
+ * deployment, so a stray variable can't reroute real mail.
+ */
+export function emailApiUrl(): string {
+  const sink = process.env.E2E_EMAIL_SINK_URL;
+  if (sink && process.env.SEED_ALLOWED === 'true' && isLocalDeployment()) return sink.replace(/\/+$/, '');
+  return RESEND_API_URL;
+}
+
 /**
  * Local development needs the codes, not a Resend account: with
  * `EMAIL_LOG_ONLY=true` on a local deployment (`npm run db:setup` sets it),
@@ -68,7 +82,7 @@ export async function sendEmail({
   if (logInstead(to, subject, html)) return;
   const controller = new AbortController();
   const request = (async () => {
-    const res = await fetch('https://api.resend.com/emails', {
+    const res = await fetch(`${emailApiUrl()}/emails`, {
       method: 'POST',
       headers: {
         Authorization: `Bearer ${apiKey}`,

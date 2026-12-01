@@ -1,5 +1,5 @@
 /** @jest-environment node */
-import { DEFAULT_SEND_TIMEOUT_MS, isLocalDeployment, sendEmail } from '../resend';
+import { DEFAULT_SEND_TIMEOUT_MS, emailApiUrl, isLocalDeployment, sendEmail } from '../resend';
 
 const message = { to: 'ada@example.com', subject: 'Reset', html: '<p>24681357</p>', apiKey: 'test-key', from: 'noreply@example.com' };
 
@@ -163,5 +163,40 @@ describe('local development (EMAIL_LOG_ONLY)', () => {
     const fetchMock = jest.spyOn(globalThis, 'fetch').mockResolvedValue(new Response('{}', { status: 200 }));
     await sendEmail(message);
     expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('the E2E email catcher (E2E_EMAIL_SINK_URL)', () => {
+  const names = ['E2E_EMAIL_SINK_URL', 'SEED_ALLOWED', 'CONVEX_CLOUD_URL'] as const;
+  const saved = Object.fromEntries(names.map((name) => [name, process.env[name]]));
+  afterEach(() => {
+    for (const name of names) {
+      if (saved[name] === undefined) delete process.env[name];
+      else process.env[name] = saved[name];
+    }
+  });
+  const set = (sink: string | undefined, allowed: string | undefined, url: string | undefined) => {
+    for (const [name, value] of [['E2E_EMAIL_SINK_URL', sink], ['SEED_ALLOWED', allowed], ['CONVEX_CLOUD_URL', url]] as const) {
+      if (value === undefined) delete process.env[name];
+      else process.env[name] = value;
+    }
+  };
+
+  it('posts to the catcher on a local deployment that allows seeding', async () => {
+    set('http://127.0.0.1:3299/', 'true', 'http://127.0.0.1:3210');
+    expect(emailApiUrl()).toBe('http://127.0.0.1:3299');
+    const fetchMock = jest.spyOn(globalThis, 'fetch').mockResolvedValue(new Response('{}', { status: 200 }));
+    await sendEmail(message);
+    expect(fetchMock.mock.calls[0]?.[0]).toBe('http://127.0.0.1:3299/emails');
+  });
+
+  // A variable copied onto a real deployment must not reroute its mail.
+  it('posts to Resend otherwise', () => {
+    set('http://127.0.0.1:3299', undefined, 'http://127.0.0.1:3210');
+    expect(emailApiUrl()).toBe('https://api.resend.com');
+    set('http://127.0.0.1:3299', 'true', 'https://db.example.com');
+    expect(emailApiUrl()).toBe('https://api.resend.com');
+    set(undefined, 'true', 'http://127.0.0.1:3210');
+    expect(emailApiUrl()).toBe('https://api.resend.com');
   });
 });

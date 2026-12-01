@@ -53,6 +53,20 @@ optional `--admin`) runs `npm install` and then `db:setup` right after
 scaffolding. It is the one step of the CLI that goes to the network. The
 script is `templates/backend/convex-scripts/db-setup.mjs`.
 
+CI gets the same backend, thrown away after each run. In a Convex scaffold,
+the E2E job runs `bash scripts/e2e-backend.sh` (tinybear's, made generic).
+The script:
+
+- starts a local backend with sign-in keys;
+- points its email at a catcher, `scripts/e2e-email-sink.mjs`;
+- seeds a verified user, and exports its credentials to the later steps.
+
+`apps/web-e2e/src/auth/session.spec.ts` then signs that user in, and signs a
+new one up with the code from the caught email. Both specs ask the backend
+who the browser's session is. Without the backend, as in a local `nx e2e`,
+they skip. The `monkilabs-full` entry of backbone's scaffold smoke test runs
+the same script.
+
 ## Non-interactive usage
 
 Every prompt has a matching flag; any flag skips its prompt. `--preset` (or `--yes`) makes the run fully non-interactive — anything not set by a flag falls back to the `monkilabs` preset defaults, and when the resolved stack stays preset-shaped (Nx + Next.js + Convex) the full preset architecture is scaffolded. Run `npx @monkilabs/backbone --help` for the full list.

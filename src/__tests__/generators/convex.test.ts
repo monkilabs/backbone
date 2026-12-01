@@ -24,6 +24,8 @@ const TEMPLATE_FILES = {
     "import { defineSchema } from 'convex/server';\nexport default defineSchema({ /* {{projectName}} */ });",
   [join(TEMPLATE_DIR, '_generated', 'api.d.ts.tpl')]: '// generated for {{projectName}}',
   [resolve(TEMPLATE_DIR, '../convex-scripts/db-setup.mjs')]: '// db:setup for {{projectName}}',
+  [resolve(TEMPLATE_DIR, '../convex-scripts/e2e-backend.sh')]: '# e2e backend',
+  [resolve(TEMPLATE_DIR, '../convex-scripts/e2e-email-sink.mjs')]: '// e2e email sink',
 };
 
 /** Pre-existing root package.json that convex generator reads and mutates. */
@@ -171,6 +173,15 @@ describe('generateConvex', () => {
     // Copied as is: it is a script, with nothing to interpolate.
     expect(vol.readFileSync(join(OUT_DIR, 'scripts', 'db-setup.mjs'), 'utf8')).toBe('// db:setup for {{projectName}}');
     expect(vol.existsSync(join(OUT_DIR, 'convex', 'db-setup.mjs'))).toBe(false);
+  });
+
+  it("adds the throwaway E2E backend's script and email catcher beside it", async () => {
+    vol.fromJSON({ ...TEMPLATE_FILES, [join(OUT_DIR, 'package.json')]: INITIAL_ROOT_PKG });
+    const { generateConvex } = await import('../../cli/generators/convex.js');
+    await generateConvex('my-project', OUT_DIR, DEFAULT_OPTIONS);
+
+    expect(vol.readFileSync(join(OUT_DIR, 'scripts', 'e2e-backend.sh'), 'utf8')).toBe('# e2e backend');
+    expect(vol.readFileSync(join(OUT_DIR, 'scripts', 'e2e-email-sink.mjs'), 'utf8')).toBe('// e2e email sink');
   });
 
   it('throws when template directory does not exist', async () => {

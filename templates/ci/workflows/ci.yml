@@ -184,12 +184,45 @@ jobs:
         if: steps.playwright-cache.outputs.cache-hit == 'true'
         run: npx playwright install-deps chromium
 
+      # >>> convex-e2e
+      # The specs that sign in run against a throwaway Convex backend started
+      # in this job (scripts/e2e-backend.sh), never a shared deployment. The
+      # CLI downloads the backend on a cache miss; its version names the entry.
+      - name: Resolve the Convex local backend version
+        id: convex-backend
+        shell: bash
+        run: |
+          # pipefail (shell: bash) so a failed lookup is seen, then `|| true`:
+          # without a version the job runs uncached, it does not fail.
+          version=$(curl -fsS --max-time 20 --retry 3 https://version.convex.dev/v1/local_backend_version | jq -r '.version // empty' || true)
+          # The CLI's own pattern; anything else is not used as a cache key.
+          if ! printf '%s' "$version" | grep -qE '^precompiled-[0-9]{4}-[0-9]{2}-[0-9]{2}-[A-Za-z0-9._-]+$'; then
+            echo "::notice::No usable Convex backend version (got '${version}'); starting without the cache."
+            version=''
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      - name: Restore the Convex local backend
+        if: steps.convex-backend.outputs.version != ''
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: |
+            ~/.cache/convex/binaries/${{ steps.convex-backend.outputs.version }}
+            ~/.cache/convex/dashboard
+          # Native binaries: the architecture is part of the key.
+          key: convex-local-backend-${{ steps.convex-backend.outputs.version }}-${{ runner.os }}-${{ runner.arch }}
+
+      # Exports E2E_CONVEX_URL, E2E_SEEDED_EMAIL, E2E_SEEDED_PASSWORD (masked)
+      # and E2E_EMAIL_SINK_URL to the steps below.
+      - name: Start a throwaway Convex backend
+        run: bash scripts/e2e-backend.sh
+      # <<< convex-e2e
+
       - name: Build web app
         run: npx nx build web
         env:
-          # Loopback, as in the Test job's build. The specs that ship with the
-          # scaffold need no backend; a spec that does should start a throwaway
-          # one in this job, never sign in to a shared deployment.
+          # Loopback, as in the Test job's build: the throwaway backend's
+          # address, never a shared deployment's.
           NEXT_PUBLIC_CONVEX_URL: 'http://127.0.0.1:3210'
           NEXT_PUBLIC_SITE_URL: ${{ vars.NEXT_PUBLIC_SITE_URL || 'http://localhost:3000' }}
 
