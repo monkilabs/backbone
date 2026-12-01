@@ -217,7 +217,7 @@
     {
       "template": "templates/backend/convex/schema.ts",
       "source": "convex/schema.ts",
-      "notes": "authTables plus the template's five tables only (emailLocales, userSettings, plans, stripeEvents, rateLimitAttempts); upstream's product tables (stories, themes, gifts, referrals, …) are out of scope, so port only commits that touch these five. rateLimitAttempts is upstream's, with both its indexes (MON-304, MON-695). plans.plan is free|pro (upstream free|premium|family|admin) with no source, cost-cap, quota-reset or country fields; userSettings names the code expiry passwordChangeCodeExpiresAt (upstream passwordChangeExpiresAt) and has no notification flags. MON-695 ports the emailLocales by_createdAt index; the plans by_stripe_subscription and by_stripe_customer indexes (92d91c0e); and stripeEvents with by_event_id and by_processed_at and the inFlight claim flag (bbc6bd9, 92d91c0e, 993a8d18). Not upstream: plans.stripeSyncedAt, the time of the webhook's last read of the row's subscription, which every webhook write checks; and stripeEvents.processedAt doubles as the claim's token while in flight. NOT ported on plans: paymentFailingSince, stripePrice, firstStripeSubscriptionId, immediateStartConsent and storeAccess (see the plans.ts note), and f8e7283e's removal of trialEndsAt. MON-687's sign-up hardening is not ported, an open product decision: 49dbab03, c4d8fe38, c55571f5. Reviewed through 6406abc (6 Nov 2026, MON-695): the other upstream commits since 728956e that touch it carry nothing more for the template (TinyBear product changes, or changes ported above in substance): 252eba2a, a4598e66, d7dd96ac, 34644684, d24d2eca, 0a23162a, 4815e6e4, 6e38dba7, 387fb4c7, 681ce7d9, 7247ecc7, f5f495c3, 145dec57, 4affae26, e350ea93, f1726feb, 484263dd, c780e084, b21f197b, 27657b79, c581dd4e, 1f4a8038, 6386f173, cf376efa, c9cc5ad2, d775cf67, b97c56d2, 43abe6d5, 439563d8, abb44bb4, 4b4d93e1, 2ea4f812, e464e4c7, 6e1755ba, 89f5784c, c228133e."
+      "notes": "authTables plus the template's five tables only (emailLocales, userSettings, plans, stripeEvents, rateLimitAttempts); upstream's product tables (stories, themes, gifts, referrals, …) are out of scope, so port only commits that touch these five. rateLimitAttempts is upstream's, with both its indexes (MON-304, MON-695). plans.plan is free|pro (upstream free|premium|family|admin) with no source, cost-cap, quota-reset or country fields; userSettings names the code expiry passwordChangeCodeExpiresAt (upstream passwordChangeExpiresAt) and has no notification flags. MON-695 ports the emailLocales by_createdAt index; the plans by_stripe_subscription and by_stripe_customer indexes (92d91c0e); and stripeEvents with by_event_id and by_processed_at and the inFlight claim flag (bbc6bd9, 92d91c0e, 993a8d18). Not upstream: plans.stripeSyncedAt, the time of the webhook's last read of the row's subscription, which every webhook write checks; and stripeEvents.processedAt doubles as the claim's token while in flight. NOT ported on plans: paymentFailingSince, stripePrice, firstStripeSubscriptionId, immediateStartConsent and storeAccess (see the plans.ts note), and f8e7283e's removal of trialEndsAt. MON-687's sign-up hardening is not ported, an open product decision: 49dbab03, c4d8fe38, c55571f5. Reviewed through 6406abc (6 Nov 2026, MON-695): the other upstream commits since 728956e that touch it carry nothing more for the template (TinyBear product changes, or changes ported above in substance): 252eba2a, a4598e66, d7dd96ac, 34644684, d24d2eca, 0a23162a, 4815e6e4, 6e38dba7, 387fb4c7, 681ce7d9, 7247ecc7, f5f495c3, 145dec57, 4affae26, e350ea93, f1726feb, 484263dd, c780e084, b21f197b, 27657b79, c581dd4e, 1f4a8038, 6386f173, cf376efa, c9cc5ad2, d775cf67, b97c56d2, 43abe6d5, 439563d8, abb44bb4, 4b4d93e1, 2ea4f812, e464e4c7, 6e1755ba, 89f5784c, c228133e. Not upstream (MON-784): `users` is redefined with the library's fields plus `role` and a by_role index, and the schema exports ROLES and the `role` validator (access.ts, roles.ts); upstream adds isAdmin to its users instead."
     },
     {
       "template": "templates/backend/convex/auth.ts",
@@ -276,7 +276,7 @@
     {
       "template": "templates/backend/convex/project.json",
       "source": "convex/project.json",
-      "notes": "test, test-coverage, lint and typecheck: upstream's dev, deploy and coverage targets dropped (d48d70c6 split test-coverage into a cached `coverage` and the ratchet; not ported, see the nx.json note). typecheck (d462b3af) runs `tsc -p convex/tsconfig.spec.json --noEmit`, where upstream runs convex/tsconfig.json: upstream's convex/tsconfig.json has the same options and file set as the template's tsconfig.spec.json (jest and node types, every .ts but jest.config.ts). The template ships no convex/tsconfig.json because Convex's codegen writes its own there on the first `npx convex dev` (and keeps an existing one), and its CLI type-checks functions with that file before each push; shipping one would change that check, in Turborepo scaffolds too. tsconfig.spec.json is laid over convex/ in Nx scaffolds only, and Turborepo scaffolds drop this project.json. The `//` comment says why Nx carries the project at all (Convex deploys with `npx convex deploy`)."
+      "notes": "test, test-coverage, lint, typecheck, dev and codegen: upstream's deploy and coverage targets dropped. `dev` (MON-784) runs `npx convex dev` without upstream's `npx convex deployment select local &&`: a new scaffold has no Convex project to select a deployment from, and `convex dev`'s first run offers a local one without an account. `codegen` is not upstream (d48d70c6 split test-coverage into a cached `coverage` and the ratchet; not ported, see the nx.json note). typecheck (d462b3af) runs `tsc -p convex/tsconfig.spec.json --noEmit`, where upstream runs convex/tsconfig.json: upstream's convex/tsconfig.json has the same options and file set as the template's tsconfig.spec.json (jest and node types, every .ts but jest.config.ts). The template ships no convex/tsconfig.json because Convex's codegen writes its own there on the first `npx convex dev` (and keeps an existing one), and its CLI type-checks functions with that file before each push; shipping one would change that check, in Turborepo scaffolds too. tsconfig.spec.json is laid over convex/ in Nx scaffolds only, and Turborepo scaffolds drop this project.json. The `//` comment says why Nx carries the project at all (Convex deploys with `npx convex deploy`)."
     },
     {
       "template": "templates/backend/convex/crons.ts",
@@ -366,7 +366,7 @@
     {
       "template": "templates/backend/convex-nx/__tests__/authorizationGuard.test.ts",
       "source": "convex/__tests__/authorizationMatrix.test.ts",
-      "notes": "only the guard half of c91ba05a (MON-600): every public query, mutation or action whose args take a v.id() needs a row in AUTHORIZED (empty: no template function takes one yet), with a self-test of the nested-id search. The seeded world and e9e0d1f8's authorization suites are product-specific and not ported. Ported from upstream at 6406abc, which folds in c4d8fe38, bdafb3b1, 2b56e684, a4d743c0, f5f495c3, db564323."
+      "notes": "only the guard half of c91ba05a (MON-600): every public query, mutation or action whose args take a v.id() needs a row in AUTHORIZED (empty: no template function takes one yet), with a self-test of the nested-id search. The seeded world and e9e0d1f8's authorization suites are product-specific and not ported. Ported from upstream at 6406abc, which folds in c4d8fe38, bdafb3b1, 2b56e684, a4d743c0, f5f495c3, db564323. Not upstream (MON-784): AUTHORIZED has its first row, roles.setRole; GATES says who may call every public function (anybody, with its reason; user; admin), and fails on a public function it does not list; each admin-only one is called signed out and as a plain user and must be refused."
     },
     {
       "template": "templates/backend/convex-nx/__tests__/auth.test.ts",
@@ -458,6 +458,22 @@
     {
       "template": "templates/packages/features/src/auth/authErrors.ts",
       "notes": "the error codes, split out of useAuth.ts (upstream declares AuthErrorCode there) so a test that mocks useAuth still has them for useAuthErrorMessage."
+    },
+    {
+      "template": "templates/backend/convex/access.ts",
+      "notes": "New in the template (MON-784), from cityhex's convex/access.ts and profiles.ts (monkilabs/cityhex#33), generalised from cityhex's profile role to a role on `users`. tinybear gates its admin tools with users.isAdmin and requireAdminUser/requireAdminAction (convex/adminAccess.ts); this is the same gate, for any role. `viewer` tells the app the caller's role; refusals are ConvexError codes (NotSignedIn, NotAllowed) where upstream throws ConvexError strings."
+    },
+    {
+      "template": "templates/backend/convex/roles.ts",
+      "notes": "New in the template (MON-784), from cityhex's convex/access.ts and profiles.ts (monkilabs/cityhex#33), generalised from cityhex's profile role to a role on `users`. tinybear gates its admin tools with users.isAdmin and requireAdminUser/requireAdminAction (convex/adminAccess.ts); this is the same gate, for any role. setRole keeps one admin at least (cityhex's last-admin rule); makeAdmin is the first admin's command-line route, as tinybear sets isAdmin by hand."
+    },
+    {
+      "template": "templates/backend/convex-nx/__tests__/access.test.ts",
+      "notes": "Tests access.ts (MON-784) on the shared fake backend."
+    },
+    {
+      "template": "templates/backend/convex-nx/__tests__/roles.test.ts",
+      "notes": "Tests roles.ts (MON-784) on the shared fake backend."
     }
   ]
 }

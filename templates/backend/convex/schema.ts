@@ -2,8 +2,34 @@ import { defineSchema, defineTable } from 'convex/server';
 import { authTables } from '@convex-dev/auth/server';
 import { v } from 'convex/values';
 
+/**
+ * The roles a user can have (access.ts). To add one, such as a moderator,
+ * add it to both, then gate with `requireRole(ctx, 'moderator', 'admin')`.
+ */
+export const ROLES = ['user', 'admin'] as const;
+export const role = v.union(v.literal('user'), v.literal('admin'));
+
 export default defineSchema({
   ...authTables,
+
+  /**
+   * The auth library's users, as it defines them, plus each user's role
+   * (access.ts). Absent means `user`: sign-up writes no role.
+   */
+  users: defineTable({
+    name: v.optional(v.string()),
+    image: v.optional(v.string()),
+    email: v.optional(v.string()),
+    emailVerificationTime: v.optional(v.number()),
+    phone: v.optional(v.string()),
+    phoneVerificationTime: v.optional(v.number()),
+    isAnonymous: v.optional(v.boolean()),
+    role: v.optional(role),
+  })
+    .index('email', ['email'])
+    .index('phone', ['phone'])
+    // roles.ts counts the admins, so the last one is never demoted.
+    .index('by_role', ['role']),
 
   /** Stores the user's preferred locale temporarily during auth flows. */
   emailLocales: defineTable({

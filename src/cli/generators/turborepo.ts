@@ -106,6 +106,7 @@ export async function generateTurborepo(
       '.next/',
       '.env*.local',
       '.vercel',
+      '.convex/',
       '',
     ].join('\n'),
     'utf8',

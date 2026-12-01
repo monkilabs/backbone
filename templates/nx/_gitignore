@@ -7,6 +7,8 @@ out/
 *.log
 .env
 .env.local
+# A local Convex deployment's state and data (`npx convex dev`)
+.convex/
 # Scoped local credentials — only the README + .gitignore are tracked
 # (defense in depth; .env.d/.gitignore is the primary rule).
 .env.d/*.env

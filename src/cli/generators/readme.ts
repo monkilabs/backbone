@@ -2,6 +2,26 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { CliOptions } from '../types.js';
 
+/** How the generated Convex backend decides who may call what (convex/access.ts, roles.ts). */
+const rolesSection = (nx: boolean): string[] => [
+  '### Roles and access',
+  '',
+  'Every user has a role, `user` or `admin` (`convex/schema.ts`). A public Convex',
+  'function can be called by anyone who has the deployment URL, so each one checks',
+  'its caller first with `requireUser`, `requireRole` or `requireAdmin` from',
+  '`convex/access.ts`; an action uses `requireRoleInAction`. An admin changes roles',
+  'with `roles.setRole`, and the last admin cannot step down.',
+  '',
+  // The guard is part of the Jest harness, which only Nx scaffolds get.
+  ...(nx
+    ? [
+        '`convex/__tests__/authorizationGuard.test.ts` fails until a new public function',
+        'is in its `GATES` table, which says who may call it.',
+        '',
+      ]
+    : []),
+];
+
 function buildReadme(projectName: string, options: CliOptions): string {
   const { backend, framework, monorepo, mobile, packages, cms, deployment } = options;
   const devCmd = monorepo === 'nx' ? 'npx nx serve web' : 'npx turbo dev';
@@ -55,6 +75,13 @@ function buildReadme(projectName: string, options: CliOptions): string {
       '   Get your Resend API key from [resend.com/api-keys](https://resend.com/api-keys).  ',
       '   `AUTH_EMAIL_FROM` must be a verified sender address in Resend.',
       '',
+      '4. **Make yourself the first admin**, once you have signed up:',
+      '',
+      '   ```bash',
+      `   npx convex run roles:makeAdmin '{"email":"you@example.com"}'`,
+      '   ```',
+      '',
+      ...rolesSection(options.monorepo === 'nx'),
       '## Development',
       '',
       'Run in two terminals:',
@@ -497,6 +524,13 @@ function buildRichReadme(projectName: string, options: CliOptions): string {
         ]
       : []),
     '',
+    'Once you have signed up, make yourself the first admin:',
+    '',
+    '```bash',
+    `npx convex run roles:makeAdmin '{"email":"you@example.com"}'`,
+    '```',
+    '',
+    ...rolesSection(true),
     '## Helpful Commands',
     '',
     '- Run tests: `npx nx test features` (or any project)',

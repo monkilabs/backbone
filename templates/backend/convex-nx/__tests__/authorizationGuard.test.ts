@@ -11,11 +11,16 @@
  * So a new public function that takes an id cannot ship until someone has
  * written the test of who may call it, and named that test here.
  *
- * No template function takes an id today: they all act on the signed-in user.
+ * One template function takes an id: roles.setRole, which only an admin may
+ * call. The rest act on the signed-in user.
+ *
+ * It also holds GATES: who may call each public function at all.
  */
 import { readdirSync } from 'fs';
 import { join } from 'path';
 import { asObjectValidator, v } from 'convex/values';
+import * as access from '../access';
+import { fakeConvex } from './fakeConvex';
 import { FUNCTION_KIND, type FunctionKind } from './mocks/generated_server';
 
 // ESM-only packages this CommonJS Jest cannot load. Only their import-time
@@ -32,7 +37,37 @@ jest.mock('@convex-dev/auth/providers/Password', () => ({
  * another user refused, the owner allowed. A row without that test is the
  * hole this guard exists to close.
  */
-const AUTHORIZED: Record<string, string> = {};
+const AUTHORIZED: Record<string, string> = {
+  'roles.setRole': "roles.test.ts › setRole › refuses everybody but an admin",
+};
+
+/**
+ * Who may call each public function: `anybody`, a signed-in `user`, or only
+ * `admin`. A new public function cannot ship without a row here, so somebody
+ * decides who may call it; an `admin` one is also called below, signed out
+ * and as a plain user, and must be refused. `anybody` needs its reason.
+ */
+const GATES: Record<string, 'user' | 'admin' | { anybody: string }> = {
+  'access.viewer': { anybody: 'tells the caller only whether they are signed in, and their own role' },
+  'emailLocale.storeLocale': { anybody: 'runs before sign-up, to send its code in the right language' },
+  'passwordChange.cancelPasswordChange': 'user',
+  'passwordChange.confirmPasswordChange': 'user',
+  'passwordChange.requestPasswordChange': 'user',
+  'plans.cancelPlan': 'user',
+  'plans.getUserPlan': 'user',
+  'roles.setRole': 'admin',
+  'stripe.createCheckoutSession': 'user',
+  'stripe.createPortalSession': 'user',
+  'userSettings.getSettings': 'user',
+  'userSettings.getUserEmail': 'user',
+  'userSettings.init': 'user',
+  'userSettings.setLocale': 'user',
+};
+
+/** Arguments an admin-only function accepts, so the refusal is tested and not an argument error. */
+const ADMIN_ARGS: Record<string, (user: string) => unknown> = {
+  'roles.setRole': (user) => ({ userId: user, role: 'admin' }),
+};
 
 const CONVEX_DIR = join(__dirname, '..');
 
@@ -113,8 +148,7 @@ function publicFunctions(): { name: string; takesId: boolean }[] {
 
 describe('authorization guard', () => {
   it('finds an id however deeply the args nest it', () => {
-    // No real function takes an id yet, so without this the guard could pass
-    // because it sees none at all.
+    // Every nesting the guard must see through, not only the one setRole uses.
     expect(argsTakeAnId({ userId: v.id('users') })).toBe(true);
     expect(argsTakeAnId(v.object({ ids: v.optional(v.array(v.union(v.null(), v.id('users')))) }))).toBe(true);
     expect(argsTakeAnId({ byUser: v.record(v.id('users'), v.string()) })).toBe(true);
@@ -126,6 +160,24 @@ describe('authorization guard', () => {
     const names = publicFunctions().map((f) => f.name);
     expect(names).toEqual(expect.arrayContaining(['userSettings.getSettings', 'plans.cancelPlan']));
     expect(names).not.toContain('rateLimit.guard');
+  });
+
+  it('knows who may call every public function, and nothing that is not one', () => {
+    const names = publicFunctions().map((f) => f.name);
+    expect({
+      missingAGate: names.filter((name) => !(name in GATES)),
+      notAPublicFunction: Object.keys(GATES).filter((name) => !names.includes(name)),
+    }).toEqual({ missingAGate: [], notAPublicFunction: [] });
+  });
+
+  it.each(Object.entries(GATES).filter(([, gate]) => gate === 'admin'))('refuses %s to anybody but an admin', async (name) => {
+    const [moduleName, exportName] = name.split('.');
+    const fn = Object.fromEntries(loadModules(CONVEX_DIR))[moduleName][exportName];
+    const t = fakeConvex({ functions: { access } });
+    const user = t.insert('users', { email: 'ada@example.com' });
+    const args = ADMIN_ARGS[name](user);
+    await expect(t.run(fn, args)).rejects.toMatchObject({ data: { code: 'NotSignedIn' } });
+    await expect(t.run(fn, args, { userId: user })).rejects.toMatchObject({ data: { code: 'NotAllowed' } });
   });
 
   it('has a row for every public function that takes a document id, and none for anything else', () => {

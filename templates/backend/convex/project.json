@@ -4,7 +4,7 @@
   "sourceRoot": "convex",
   "projectType": "library",
   "tags": ["scope:shared", "type:backend"],
-  "//": "Backend functions, schema, and server-side orchestration. Deployed with `npx convex deploy`, not built by Nx — the project exists so the module-boundary tags and `nx affected` cover backend changes.",
+  "//": "Backend functions, schema, and server-side orchestration. Deployed with `npx convex deploy`, not built by Nx — the project exists so the module-boundary tags and `nx affected` cover backend changes. `dev` runs a local backend (the first run asks; its default runs it without an account) and pushes the functions on every save; `codegen` rewrites the committed `_generated/` after a schema or function change.",
   "targets": {
     "test": {
       "executor": "@nx/jest:jest",
@@ -29,6 +29,15 @@
     "typecheck": {
       "executor": "nx:run-commands",
       "options": { "command": "tsc -p convex/tsconfig.spec.json --noEmit" }
+    },
+    "dev": {
+      "executor": "nx:run-commands",
+      "continuous": true,
+      "options": { "command": "npx convex dev" }
+    },
+    "codegen": {
+      "executor": "nx:run-commands",
+      "options": { "command": "npx convex codegen" }
     }
   }
 }
