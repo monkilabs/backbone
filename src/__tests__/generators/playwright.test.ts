@@ -21,6 +21,7 @@ const E2E_TEMPLATE_FILES = {
   [join(TEMPLATES_ROOT, 'apps/web-e2e/playwright.config.ts')]: "export default { baseURL: 'http://localhost:4200' };",
   [join(TEMPLATES_ROOT, 'apps/web-e2e/src/home.spec.ts')]: "import { test } from '@playwright/test';",
   [join(TEMPLATES_ROOT, 'apps/web-e2e/src/auth/sign-in.spec.ts')]: "// {{projectName}} golden path",
+  [join(TEMPLATES_ROOT, 'apps/web-e2e-convex/src/auth/session.spec.ts')]: '// signs in against Convex',
   [join(TEMPLATES_ROOT, 'apps/mobile-e2e/project.json')]: '{"name":"mobile-e2e","implicitDependencies":["mobile"]}',
   [join(TEMPLATES_ROOT, 'apps/mobile-e2e/playwright.config.ts')]: "export default { baseURL: 'http://localhost:4301' };",
   [join(TEMPLATES_ROOT, 'apps/mobile-e2e/src/app-boot.spec.ts')]: "import { test } from '@playwright/test';",
@@ -58,6 +59,19 @@ describe('generatePlaywright', () => {
 
       const spec = vol.readFileSync(join(OUT_DIR, 'apps/web-e2e/src/auth/sign-in.spec.ts'), 'utf8') as string;
       expect(spec).toContain('my-project golden path');
+    });
+
+    it('adds the specs against a throwaway Convex backend to a Convex scaffold only', async () => {
+      const { generatePlaywright } = await import('../../cli/generators/playwright.js');
+      await generatePlaywright('my-project', OUT_DIR, makeOptions({ backend: 'convex' }));
+      expect(vol.readFileSync(join(OUT_DIR, 'apps/web-e2e/src/auth/session.spec.ts'), 'utf8')).toBe('// signs in against Convex');
+      // Beside the shared specs, not instead of them.
+      expect(vol.existsSync(join(OUT_DIR, 'apps/web-e2e/src/auth/sign-in.spec.ts'))).toBe(true);
+
+      vol.reset();
+      vol.fromJSON(E2E_TEMPLATE_FILES);
+      await generatePlaywright('my-project', OUT_DIR, makeOptions({ backend: 'supabase' }));
+      expect(vol.existsSync(join(OUT_DIR, 'apps/web-e2e/src/auth/session.spec.ts'))).toBe(false);
     });
 
     it('adds apps/mobile-e2e when ionic is selected', async () => {

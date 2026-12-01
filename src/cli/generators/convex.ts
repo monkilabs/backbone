@@ -17,6 +17,13 @@ const TEMPLATE_DIR = join(
 // Jest suites and fail on them.
 const NX_TEST_TEMPLATE_DIR = join(TEMPLATE_DIR, '..', 'convex-nx');
 
+// Root scripts, not convex/ modules, so Convex never bundles them:
+// `npm run db:setup` (a local backend with its keys, settings and an admin,
+// with no prompt), and the throwaway backend CI's E2E job starts, with the
+// catcher its email goes to.
+const SCRIPTS_TEMPLATE_DIR = join(TEMPLATE_DIR, '..', 'convex-scripts');
+const SCRIPTS = ['db-setup.mjs', 'e2e-backend.sh', 'e2e-email-sink.mjs'];
+
 const CONVEX_SHIM = `// Auto-generated — do not edit
 export { ConvexProvider, useConvex, useQuery, useMutation } from 'convex/react';
 `;
@@ -344,5 +351,13 @@ export async function generateConvex(
     oslo: TEMPLATE_VERSIONS.oslo,
   };
   pkg.dependencies = { ...pkg.dependencies, ...convexDeps };
+  pkg.scripts = { ...(pkg.scripts as Record<string, string> | undefined), 'db:setup': 'node scripts/db-setup.mjs' };
   await writeFile(pkgPath, JSON.stringify(pkg, null, 2) + '\n', 'utf8');
+
+  const scriptsDir = join(outDir, 'scripts');
+  await mkdir(scriptsDir, { recursive: true });
+  for (const script of SCRIPTS) {
+    // Run as `bash scripts/…` and `node scripts/…`, so no exec bit is needed.
+    await writeFile(join(scriptsDir, script), await readFile(join(SCRIPTS_TEMPLATE_DIR, script), 'utf8'), 'utf8');
+  }
 }

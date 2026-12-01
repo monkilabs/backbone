@@ -113,8 +113,9 @@ jobs:
         env:
           # Placeholders — the Convex provider needs a URL at module init, and
           # the Supabase auth pages read theirs; no backend is contacted during
-          # the build.
-          NEXT_PUBLIC_CONVEX_URL: https://placeholder.convex.cloud
+          # the build. Convex's is the loopback address the e2e entry's
+          # throwaway backend answers on (scripts/e2e-backend.sh, below).
+          NEXT_PUBLIC_CONVEX_URL: http://127.0.0.1:3210
           NEXT_PUBLIC_SUPABASE_URL: https://placeholder.supabase.co
           NEXT_PUBLIC_SUPABASE_ANON_KEY: placeholder
         run: npm run build
@@ -139,10 +140,18 @@ jobs:
         working-directory: ${{ runner.temp }}/smoke-app
         run: npx playwright install chromium --with-deps
 
+      # The generated script, as the generated CI runs it: a local Convex
+      # backend with sign-in keys, an email catcher and a seeded user, so the
+      # session specs sign in and sign up for real (MON-784).
+      - name: Start the scaffold's throwaway Convex backend
+        if: ${{ matrix.e2e }}
+        working-directory: ${{ runner.temp }}/smoke-app
+        run: bash scripts/e2e-backend.sh
+
       - name: Run web e2e against the production build
         if: ${{ matrix.e2e }}
         working-directory: ${{ runner.temp }}/smoke-app
         env:
-          NEXT_PUBLIC_CONVEX_URL: https://placeholder.convex.cloud
+          NEXT_PUBLIC_CONVEX_URL: http://127.0.0.1:3210
         # The ci configuration starts `next start` from the build above.
         run: npx nx e2e web-e2e --configuration=ci

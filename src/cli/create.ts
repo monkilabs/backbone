@@ -413,7 +413,12 @@ export async function create(options: CliOptions): Promise<void> {
       'Next steps:',
       `  cd ${options.projectName}`,
       '  npm install',
-      ...(options.backend === 'convex' ? ['  npx convex dev   # terminal 1 — backend + codegen'] : []),
+      ...(options.backend === 'convex'
+        ? [
+            '  npm run db:setup -- --admin you@example.com   # local backend, keys, an admin',
+            `  ${options.monorepo === 'nx' ? 'npx nx run convex:dev' : 'npx convex dev'}   # terminal 1 — backend + codegen`,
+          ]
+        : []),
       `  ${options.monorepo === 'nx' ? 'npx nx serve web' : 'npx turbo dev'}`,
       ...(options.monorepo === 'nx' && options.framework === 'nextjs'
         ? ['', 'Agent layer: run `opencastle init` to add skills/lessons/observability.']

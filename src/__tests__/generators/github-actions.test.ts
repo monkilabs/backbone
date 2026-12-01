@@ -224,7 +224,7 @@ describe('generateGithubActions', () => {
       const ciRoot = realResolve(realDirname(fileURLToPath(import.meta.url)), '../../../templates/ci');
       vol.fromJSON({
         [realJoin(ciRoot, 'workflows/ci.yml')]:
-          'name: CI\n# nx affected pipeline\n  - run: npm run verify:workflow-shells\n',
+          'name: CI\n# nx affected pipeline\n  - run: npm run verify:workflow-shells\n  # >>> convex-e2e\n  - run: bash scripts/e2e-backend.sh\n  # <<< convex-e2e\n  - run: npx nx build web\n',
         [realJoin(ciRoot, 'workflows/coverage-baseline.yml')]: 'name: Coverage Baseline\n',
         [realJoin(ciRoot, 'workflows/tag.yml')]: 'name: Create Release Tag\n',
         [realJoin(ciRoot, 'workflows/secret-scan.yml')]: 'name: Secret Scan\n',
@@ -353,6 +353,21 @@ describe('generateGithubActions', () => {
       expect(action).not.toContain('convex/_generated');
       expect(action).not.toContain('convex-verify');
       expect(action).toContain('npm ci');
+    });
+
+    it("starts the E2E job's throwaway backend only in a Convex scaffold", async () => {
+      await seedCiTemplates();
+      const { generateGithubActions } = await import('../../cli/generators/github-actions.js');
+      await generateGithubActions('my-project', OUT_DIR, richOptions({ backend: 'convex' }));
+      expect(vol.readFileSync(join(OUT_DIR, '.github/workflows/ci.yml'), 'utf8')).toContain('bash scripts/e2e-backend.sh');
+
+      vol.reset();
+      await seedCiTemplates();
+      await generateGithubActions('my-project', OUT_DIR, richOptions({ backend: 'supabase' }));
+      const ci = vol.readFileSync(join(OUT_DIR, '.github/workflows/ci.yml'), 'utf8') as string;
+      expect(ci).not.toContain('e2e-backend.sh');
+      expect(ci).not.toContain('convex-e2e');
+      expect(ci).toContain('npx nx build web');
     });
 
     it('emits the dokku deploy split and its seam actions when deployment is dokku', async () => {

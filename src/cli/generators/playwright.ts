@@ -60,6 +60,12 @@ export async function generatePlaywright(
       throw new Error(`[Playwright] web-e2e template directory not found: ${webE2eTemplate}`);
     }
     await copyInterpolated(webE2eTemplate, join(outDir, 'apps', 'web-e2e'), projectName);
+    // Specs against a real Convex backend: the throwaway one
+    // scripts/e2e-backend.sh starts. They name Convex functions, so only a
+    // Convex scaffold gets them.
+    if (options.backend === 'convex') {
+      await copyInterpolated(join(TEMPLATES_ROOT, 'apps', 'web-e2e-convex'), join(outDir, 'apps', 'web-e2e'), projectName);
+    }
 
     if (options.mobile === 'ionic') {
       await copyInterpolated(

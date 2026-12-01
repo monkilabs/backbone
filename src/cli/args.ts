@@ -21,6 +21,11 @@ export interface ParsedCliArgs {
   /** True when no prompt may fire; gaps fall back to the monkilabs preset. */
   nonInteractive: boolean;
   help: boolean;
+  /**
+   * `--setup-db`: after scaffolding, install and run `npm run db:setup` in
+   * the new project, with `--admin` passed on. Null without the flag.
+   */
+  setupDb: { admin?: string } | null;
 }
 
 const ENUM_FLAGS = {
@@ -71,6 +76,14 @@ Options:
                                (ui is required with --framework nextjs)
   --payments stripe|none
   --observability sentry|none
+  --setup-db                   After scaffolding, run \`npm install\` and
+                               \`npm run db:setup\` in the new project: a local
+                               Convex backend with its sign-in keys, no Convex
+                               account needed (Convex backend only). Unlike the
+                               scaffold itself, this downloads packages and the
+                               Convex backend.
+  --admin <email>              With --setup-db: make this email an admin who can
+                               sign in; its password is printed once.
   -y, --yes                    Non-interactive: anything not set by a flag
                                falls back to the monkilabs preset defaults.
                                If the resolved stack stays preset-shaped
@@ -117,6 +130,8 @@ export function parseCliArgs(argv: string[]): ParsedCliArgs {
         packages: { type: 'string' },
         payments: { type: 'string' },
         observability: { type: 'string' },
+        'setup-db': { type: 'boolean', default: false },
+        admin: { type: 'string' },
         yes: { type: 'boolean', short: 'y', default: false },
         help: { type: 'boolean', short: 'h', default: false },
       },
@@ -161,11 +176,20 @@ export function parseCliArgs(argv: string[]): ParsedCliArgs {
     provided.packages = parsePackagesFlag(packagesRaw);
   }
 
+  const admin = values['admin'] as string | undefined;
+  if (admin !== undefined && values['setup-db'] !== true) {
+    throw new UsageError('--admin makes an admin on the local backend that --setup-db sets up: pass both.');
+  }
+  if (admin !== undefined && !/^[^@\s]+@[^@\s]+$/.test(admin.trim())) {
+    throw new UsageError(`Invalid --admin "${admin}": expected an email address.`);
+  }
+
   return {
     projectName: positionals[0],
     provided,
     nonInteractive: preset !== undefined || values['yes'] === true,
     help: values['help'] === true,
+    setupDb: values['setup-db'] === true ? (admin === undefined ? {} : { admin: admin.trim() }) : null,
   };
 }
 

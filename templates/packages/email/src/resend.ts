@@ -5,6 +5,55 @@
  */
 export const DEFAULT_SEND_TIMEOUT_MS = 10_000;
 
+/** Hosts a local Convex deployment answers on (`npx convex dev` without an account, the E2E backend). */
+const LOOPBACK = new Set(['127.0.0.1', 'localhost', '[::1]']);
+
+/**
+ * Whether this runs on a local deployment. Convex sets `CONVEX_CLOUD_URL` in
+ * every function to the deployment's own address, so a variable copied onto
+ * a real deployment by mistake cannot make it log instead of send.
+ */
+export function isLocalDeployment(url = process.env.CONVEX_CLOUD_URL): boolean {
+  if (!url) return false;
+  try {
+    return LOOPBACK.has(new URL(url).hostname);
+  } catch {
+    return false;
+  }
+}
+
+const RESEND_API_URL = 'https://api.resend.com';
+
+/**
+ * Where `sendEmail` posts. The throwaway E2E backend (scripts/e2e-backend.sh)
+ * points it at a local catcher (scripts/e2e-email-sink.mjs), so the specs can
+ * read the codes. Honoured only together with SEED_ALLOWED, on a local
+ * deployment, so a stray variable can't reroute real mail.
+ */
+export function emailApiUrl(): string {
+  const sink = process.env.E2E_EMAIL_SINK_URL;
+  if (sink && process.env.SEED_ALLOWED === 'true' && isLocalDeployment()) return sink.replace(/\/+$/, '');
+  return RESEND_API_URL;
+}
+
+/**
+ * Local development needs the codes, not a Resend account: with
+ * `EMAIL_LOG_ONLY=true` on a local deployment (`npm run db:setup` sets it),
+ * a message goes to the function log, which `npx convex dev` prints, instead
+ * of to Resend. Anywhere else the variable changes nothing.
+ */
+function logInstead(to: string, subject: string, html: string): boolean {
+  if (process.env.EMAIL_LOG_ONLY !== 'true' || !isLocalDeployment()) return false;
+  const text = html
+    .replace(/<(style|script)[^>]*>[\s\S]*?<\/\1>/gi, ' ')
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/&nbsp;/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  console.log(`[email] not sent (EMAIL_LOG_ONLY), to ${to}: ${subject}\n${text}`);
+  return true;
+}
+
 /**
  * Unified email sender via Resend HTTP API.
  * Used by both @convex-dev/auth OTP providers and transactional emails.
@@ -30,9 +79,10 @@ export async function sendEmail({
   from: string;
   timeoutMs?: number;
 }): Promise<void> {
+  if (logInstead(to, subject, html)) return;
   const controller = new AbortController();
   const request = (async () => {
-    const res = await fetch('https://api.resend.com/emails', {
+    const res = await fetch(`${emailApiUrl()}/emails`, {
       method: 'POST',
       headers: {
         Authorization: `Bearer ${apiKey}`,

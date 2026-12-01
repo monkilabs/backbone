@@ -16,6 +16,7 @@ export default {
   collectCoverageFrom: coverageFrom(['**/*.ts'], {
     '_generated/**': 'written by `convex dev` codegen',
     'convex.config.ts': 'the app definition: component wiring, no functions',
+    'auth.config.ts': 'which tokens the deployment trusts: read by Convex, no functions',
   }),
   clearMocks: true,
   moduleNameMapper: {

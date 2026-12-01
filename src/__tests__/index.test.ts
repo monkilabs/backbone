@@ -19,10 +19,15 @@ vi.mock('../cli/prompts.js', () => ({
 vi.mock('../cli/create.js', () => ({
   create: vi.fn(),
 }));
+vi.mock('../cli/setupDb.js', () => ({
+  setupDatabase: vi.fn(),
+}));
 
 import { main } from '../cli/index.js';
 import { collectOptions } from '../cli/prompts.js';
 import { create } from '../cli/create.js';
+import { setupDatabase } from '../cli/setupDb.js';
+import { join } from 'node:path';
 
 describe('main()', () => {
   let exitSpy: ReturnType<typeof vi.spyOn>;
@@ -142,6 +147,29 @@ describe('main()', () => {
 
     it('resolves without throwing', async () => {
       await expect(main()).resolves.toBeUndefined();
+    });
+
+    it('sets up no database unless asked', async () => {
+      await main();
+      expect(setupDatabase).not.toHaveBeenCalled();
+    });
+
+    it('with --setup-db, sets up the database in the new project once it is written', async () => {
+      process.argv = ['node', 'cli', 'valid-app', '--setup-db', '--admin', 'ada@example.com'];
+      await main();
+      expect(create).toHaveBeenCalled();
+      expect(setupDatabase).toHaveBeenCalledWith(join(process.cwd(), 'valid-app'), 'ada@example.com');
+      expect(vi.mocked(create).mock.invocationCallOrder[0]).toBeLessThan(vi.mocked(setupDatabase).mock.invocationCallOrder[0]);
+    });
+
+    it('refuses --setup-db for another backend, before writing anything', async () => {
+      process.argv = ['node', 'cli', 'valid-app', '--setup-db'];
+      vi.mocked(collectOptions).mockResolvedValue({ ...options, backend: 'supabase' });
+      vi.spyOn(console, 'error').mockImplementation(() => undefined);
+      await main();
+      expect(exitSpy).toHaveBeenCalledWith(1);
+      expect(create).not.toHaveBeenCalled();
+      expect(setupDatabase).not.toHaveBeenCalled();
     });
   });
 
