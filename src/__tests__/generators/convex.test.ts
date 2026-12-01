@@ -23,6 +23,7 @@ const TEMPLATE_FILES = {
   [join(TEMPLATE_DIR, 'schema.ts.tpl')]:
     "import { defineSchema } from 'convex/server';\nexport default defineSchema({ /* {{projectName}} */ });",
   [join(TEMPLATE_DIR, '_generated', 'api.d.ts.tpl')]: '// generated for {{projectName}}',
+  [resolve(TEMPLATE_DIR, '../convex-scripts/db-setup.mjs')]: '// db:setup for {{projectName}}',
 };
 
 /** Pre-existing root package.json that convex generator reads and mutates. */
@@ -158,6 +159,18 @@ describe('generateConvex', () => {
     // The code senders import oslo/crypto, which @convex-dev/auth no longer
     // brings along since it moved to @oslojs.
     expect(pkg.dependencies?.oslo).toBe('^1.2.1');
+  });
+
+  it('adds `npm run db:setup`, as a root script that Convex never bundles', async () => {
+    vol.fromJSON({ ...TEMPLATE_FILES, [join(OUT_DIR, 'package.json')]: INITIAL_ROOT_PKG });
+    const { generateConvex } = await import('../../cli/generators/convex.js');
+    await generateConvex('my-project', OUT_DIR, DEFAULT_OPTIONS);
+
+    const pkg = JSON.parse(vol.readFileSync(join(OUT_DIR, 'package.json'), 'utf8') as string);
+    expect(pkg.scripts?.['db:setup']).toBe('node scripts/db-setup.mjs');
+    // Copied as is: it is a script, with nothing to interpolate.
+    expect(vol.readFileSync(join(OUT_DIR, 'scripts', 'db-setup.mjs'), 'utf8')).toBe('// db:setup for {{projectName}}');
+    expect(vol.existsSync(join(OUT_DIR, 'convex', 'db-setup.mjs'))).toBe(false);
   });
 
   it('throws when template directory does not exist', async () => {

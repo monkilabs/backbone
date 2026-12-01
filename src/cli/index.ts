@@ -2,6 +2,8 @@ import { isValidProjectName, CancelledError } from './types.js';
 import { parseCliArgs, resolveNonInteractiveOptions, UsageError, USAGE, type ParsedCliArgs } from './args.js';
 import { collectOptions } from './prompts.js';
 import { create } from './create.js';
+import { join } from 'node:path';
+import { setupDatabase } from './setupDb.js';
 import { checkCommand } from './check.js';
 
 export async function main(): Promise<void> {
@@ -47,7 +49,14 @@ export async function main(): Promise<void> {
     const options = parsed.nonInteractive
       ? resolveNonInteractiveOptions(projectName, parsed)
       : await collectOptions(projectName, parsed.provided);
+    // Refused before anything is written: the setup is Convex's.
+    if (parsed.setupDb && options.backend !== 'convex') {
+      console.error(`Error: --setup-db sets up a local Convex backend; this project's backend is ${options.backend}.`);
+      process.exit(1);
+      return;
+    }
     await create(options);
+    if (parsed.setupDb) setupDatabase(join(process.cwd(), projectName), parsed.setupDb.admin);
   } catch (err) {
     if (err instanceof CancelledError) {
       process.exit(0);

@@ -17,6 +17,10 @@ const TEMPLATE_DIR = join(
 // Jest suites and fail on them.
 const NX_TEST_TEMPLATE_DIR = join(TEMPLATE_DIR, '..', 'convex-nx');
 
+// `npm run db:setup`: a local backend with its keys, settings and an admin,
+// with no prompt. A root script, not a convex/ module, so Convex never bundles it.
+const DB_SETUP_SCRIPT = join(TEMPLATE_DIR, '..', 'convex-scripts', 'db-setup.mjs');
+
 const CONVEX_SHIM = `// Auto-generated — do not edit
 export { ConvexProvider, useConvex, useQuery, useMutation } from 'convex/react';
 `;
@@ -344,5 +348,10 @@ export async function generateConvex(
     oslo: TEMPLATE_VERSIONS.oslo,
   };
   pkg.dependencies = { ...pkg.dependencies, ...convexDeps };
+  pkg.scripts = { ...(pkg.scripts as Record<string, string> | undefined), 'db:setup': 'node scripts/db-setup.mjs' };
   await writeFile(pkgPath, JSON.stringify(pkg, null, 2) + '\n', 'utf8');
+
+  const scriptsDir = join(outDir, 'scripts');
+  await mkdir(scriptsDir, { recursive: true });
+  await writeFile(join(scriptsDir, 'db-setup.mjs'), await readFile(DB_SETUP_SCRIPT, 'utf8'), 'utf8');
 }

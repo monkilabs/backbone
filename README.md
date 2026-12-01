@@ -15,6 +15,9 @@ npx @monkilabs/backbone my-app --preset monkilabs
 # Preset with overrides
 npx @monkilabs/backbone my-app --preset monkilabs --mobile none --payments none
 
+# The golden path with a working local database and you as its admin, no prompt
+npx @monkilabs/backbone my-app --preset monkilabs --setup-db --admin you@example.com
+
 # Audit an existing repo against the minimal MonkiLabs requirements
 npx @monkilabs/backbone check ../my-repo
 ```
@@ -24,9 +27,31 @@ Then:
 ```bash
 cd my-app
 npm install
+npm run db:setup -- --admin you@example.com   # Convex: a local backend (skip with --setup-db)
 npx nx serve web     # Nx
 npx turbo dev        # Turborepo
 ```
+
+### A local database in one command
+
+With a Convex backend, the scaffold has `npm run db:setup`. It needs no Convex
+account and asks nothing:
+
+1. It starts a local Convex backend and pushes the functions.
+2. It sets the sign-in keys (`JWT_PRIVATE_KEY`, `JWKS`) and `SITE_URL`. The
+   keys reach the backend through stdin, never on a command line.
+3. It writes email to the Convex function log instead of sending it, so the
+   sign-up codes show where `npx convex dev` prints its logs. It does this only
+   on a local deployment (`EMAIL_LOG_ONLY`).
+4. With `--admin you@example.com`, it makes a verified admin and prints the
+   password once.
+
+It refuses a cloud or self-hosted deployment, and a second run changes nothing
+that is already set. Where the scaffold builds `.env.local` from `.env.d/`, the
+deployment and its address go into `.env.d/` too. `--setup-db` (with an
+optional `--admin`) runs `npm install` and then `db:setup` right after
+scaffolding. It is the one step of the CLI that goes to the network. The
+script is `templates/backend/convex-scripts/db-setup.mjs`.
 
 ## Non-interactive usage
 
@@ -41,6 +66,7 @@ Every prompt has a matching flag; any flag skips its prompt. `--preset` (or `--y
 --deployment vercel|netlify|cloudflare|dokku|none
 --mobile ionic|expo|none         --packages ui,email,llm|none
 --payments stripe|none           --observability sentry|none
+--setup-db [--admin <email>]     # Convex: install, then npm run db:setup
 -y, --yes
 ```
 

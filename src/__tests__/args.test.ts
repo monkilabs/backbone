@@ -16,6 +16,22 @@ describe('parseCliArgs()', () => {
     expect(parsed.projectName).toBeUndefined();
   });
 
+  describe('--setup-db', () => {
+    it('is off unless given', () => {
+      expect(parseCliArgs(['my-app']).setupDb).toBeNull();
+    });
+
+    it('carries --admin with it, trimmed', () => {
+      expect(parseCliArgs(['my-app', '--setup-db']).setupDb).toEqual({});
+      expect(parseCliArgs(['my-app', '--setup-db', '--admin', ' ada@example.com ']).setupDb).toEqual({ admin: 'ada@example.com' });
+    });
+
+    it('refuses --admin without --setup-db, or one that is not an email', () => {
+      expect(() => parseCliArgs(['my-app', '--admin', 'ada@example.com'])).toThrow(UsageError);
+      expect(() => parseCliArgs(['my-app', '--setup-db', '--admin', 'ada'])).toThrow(/expected an email address/);
+    });
+  });
+
   it('sets help for -h / --help', () => {
     expect(parseCliArgs(['--help']).help).toBe(true);
     expect(parseCliArgs(['-h']).help).toBe(true);

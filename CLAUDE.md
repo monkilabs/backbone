@@ -51,7 +51,7 @@ bin/cli.mjs → dist/cli/index.js main()
        mkdtemp dir, then rename it to ./<name> (no partial output on failure)
 ```
 
-Generator order in `create.ts` is a contract — later generators read what earlier ones wrote: monorepo (creates root `package.json`) → framework, mobile, packages → backend (mutates root `package.json`) → shared libs (monkilabs preset only) → CMS → e2e → Vitest (Turborepo/Astro) → deployment → Stripe → Sentry → env setup → GitHub Actions (always) → docs → README (always) → Turborepo cleanup. The CLI makes no network calls; it only reads `templates/` and writes files.
+Generator order in `create.ts` is a contract — later generators read what earlier ones wrote: monorepo (creates root `package.json`) → framework, mobile, packages → backend (mutates root `package.json`) → shared libs (monkilabs preset only) → CMS → e2e → Vitest (Turborepo/Astro) → deployment → Stripe → Sentry → env setup → GitHub Actions (always) → docs → README (always) → Turborepo cleanup. The CLI makes no network calls; it only reads `templates/` and writes files. The one exception is `--setup-db`, on request and after the scaffold is written: `src/cli/setupDb.ts` runs `npm install` and the new project's `npm run db:setup` (`templates/backend/convex-scripts/db-setup.mjs`).
 
 Versions used in more than one place live in `src/cli/versions.ts` (`TEMPLATE_VERSIONS`); `versions.test.ts` keeps `templates/nx/package.json` in agreement.
 
@@ -73,7 +73,7 @@ Versions used in more than one place live in `src/cli/versions.ts` (`TEMPLATE_VE
 | Path | Purpose |
 |------|---------|
 | `bin/cli.mjs` | npm `bin` entry; imports `dist/cli/index.js`, so build first |
-| `src/cli/` | CLI: `index.ts` dispatch, `args.ts` flags + `USAGE`, `prompts.ts`, `create.ts` pipeline, `check.ts`, `types.ts`, `versions.ts` |
+| `src/cli/` | CLI: `index.ts` dispatch, `args.ts` flags + `USAGE`, `prompts.ts`, `create.ts` pipeline, `setupDb.ts` (`--setup-db`), `check.ts`, `types.ts`, `versions.ts` |
 | `src/cli/generators/` | 30 generators: one per stack choice (nx, turborepo, nextjs, astro, convex, supabase, prisma, drizzle, playwright, cypress, dokku, …) plus `github-actions`, `docs`, `env-setup`, `shared-libs`, `readme` |
 | `src/index.ts` | Interactive-only entry (package `exports`); `bin` uses `src/cli/index.ts` |
 | `src/__tests__/` | Vitest suites; `generators/` mirrors `src/cli/generators/` against memfs; `templates.test.ts` reads the real `templates/` |

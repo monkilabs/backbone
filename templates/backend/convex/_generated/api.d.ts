@@ -21,6 +21,7 @@ import type * as plans from "../plans.js";
 import type * as rateLimit from "../rateLimit.js";
 import type * as rateLimitUtils from "../rateLimitUtils.js";
 import type * as roles from "../roles.js";
+import type * as seed from "../seed.js";
 import type * as stripe from "../stripe.js";
 import type * as userSettings from "../userSettings.js";
 
@@ -44,6 +45,7 @@ declare const fullApi: ApiFromModules<{
   rateLimit: typeof rateLimit;
   rateLimitUtils: typeof rateLimitUtils;
   roles: typeof roles;
+  seed: typeof seed;
   stripe: typeof stripe;
   userSettings: typeof userSettings;
 }>;
