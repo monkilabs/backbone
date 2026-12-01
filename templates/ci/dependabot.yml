@@ -97,6 +97,24 @@ updates:
         patterns:
           - playwright
           - '@playwright/test'
+      # Everything else, as one PR per dependency type a week instead of one per
+      # package. Each Dependabot PR runs the whole CI (a lockfile change marks
+      # every Nx project affected) and, once merged, everything that follows a
+      # merge, so one PR per package soon becomes the largest line on the
+      # Actions bill. A package goes to the FIRST group it matches, so the named
+      # groups above keep their sets together and these two take the rest.
+      # Production and development are split so that a red bump of one kind
+      # never holds up the other. Majors stay out, as above.
+      production:
+        dependency-type: production
+        update-types:
+          - minor
+          - patch
+      development:
+        dependency-type: development
+        update-types:
+          - minor
+          - patch
 
   # ── GitHub Actions ───────────────────────────────────────────────────────
   # The workflows are SHA-pinned with the version in a trailing comment.
