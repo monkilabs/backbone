@@ -15,7 +15,10 @@ test.skip(!backend || !seededEmail || !seededPassword || !sink, 'needs the throw
  * carries the session token @convex-dev/auth keeps in localStorage; this asks
  * `access:viewer` with it, as those calls would.
  */
-async function viewer(page: Page): Promise<{ signedIn: boolean; role: string | null }> {
+async function viewer(page: Page): Promise<{ signedIn: boolean; role: string | null } | null> {
+  // The page signs in and then navigates: a call made while it does so loses
+  // its page, and answers null for expect.poll to ask again.
+  await page.waitForLoadState();
   return page.evaluate(async (url) => {
     const key = Object.keys(localStorage).find((k) => k.startsWith('__convexAuthJWT'));
     const token = key ? localStorage.getItem(key) : null;
@@ -25,7 +28,10 @@ async function viewer(page: Page): Promise<{ signedIn: boolean; role: string | n
       body: JSON.stringify({ path: 'access:viewer', args: {}, format: 'json' }),
     });
     return (await res.json()).value;
-  }, backend);
+  }, backend).catch((error: Error) => {
+    if (/Execution context was destroyed|navigat/i.test(error.message)) return null;
+    throw error;
+  });
 }
 
 /** The newest code the backend emailed to `email`, read from the catcher. */
@@ -67,5 +73,6 @@ test('a new user signs up with the code the email carries, and is signed in', as
 
   await page.getByLabel(/verification code/i).fill(await codeSentTo(email));
   await page.getByRole('button', { name: /^verify$/i }).click();
+  await expect(page).not.toHaveURL(/\/sign-up/);
   await expect.poll(() => viewer(page)).toEqual({ signedIn: true, role: 'user' });
 });
