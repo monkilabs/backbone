@@ -55,6 +55,8 @@ describe('generateTurborepo', () => {
     await generateTurborepo('my-project', OUT_DIR);
 
     expect(vol.existsSync(join(OUT_DIR, '.gitignore'))).toBe(true);
+    // A local Convex deployment's data (`npx convex dev`) is one developer's.
+    expect(String(vol.readFileSync(join(OUT_DIR, '.gitignore'))).split('\n')).toContain('.convex/');
   });
 
   it('creates stub directories with .gitkeep', async () => {

@@ -120,7 +120,7 @@ my-app/
 │   ├── email/          # @email           — Resend templates
 │   ├── llm/            # @llm             — OpenAI + Langfuse utilities
 │   └── stripe/         # Stripe client + webhook handler
-├── convex/             # Convex backend (auth, plans, Stripe webhooks, crons)
+├── convex/             # Convex backend (auth, roles and access, plans, Stripe webhooks, crons)
 │   ├── _generated/     # Committed codegen output (regenerate via npx convex dev)
 │   └── __tests__/      # Jest suites on an in-memory Convex (fakeConvex.ts), Nx only
 ├── docs/               # HLD/LLD skeletons, env-vars guide, architecture ADR
@@ -146,7 +146,15 @@ my-app/
 
 > **Note:** `convex/_generated/` ships pre-generated and should be regenerated
 > with `npx convex dev` once you have a deployment — `npx convex codegen`
-> alone requires a configured deployment.
+> alone requires a configured deployment. In Nx scaffolds, `npx nx run convex:dev`
+> and `npx nx run convex:codegen` run the same two commands.
+
+Every user of the generated backend has a role, `user` or `admin`. Public
+functions check their caller with `requireUser`, `requireRole` or `requireAdmin`
+(`convex/access.ts`); `roles.setRole` changes a role and never demotes the last
+admin, and `npx convex run roles:makeAdmin '{"email":"…"}'` makes the first one.
+In Nx scaffolds, `authorizationGuard.test.ts` fails until each new public
+function is in its `GATES` table.
 
 ## CI / CD in generated projects
 

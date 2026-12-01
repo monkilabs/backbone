@@ -113,5 +113,21 @@ describe('generateReadme()', () => {
       expect(readme).not.toContain('STRIPE');
       expect(readme).not.toContain('last retry');
     });
+
+    it('says how to make the first admin, and that every public function names its gate', async () => {
+      const readme = await richReadme('none');
+      expect(readme).toContain(`npx convex run roles:makeAdmin '{"email":"you@example.com"}'`);
+      expect(readme).toContain('### Roles and access');
+      expect(readme).toContain('`GATES` table');
+    });
+  });
+
+  // The GATES guard lives in the Jest harness, which only Nx scaffolds get.
+  it('in a Turborepo scaffold, documents roles without the guard it lacks', async () => {
+    await generateReadme('my-app', OUT_DIR, makeOptions({ backend: 'convex', monorepo: 'turborepo' }));
+    const readme = vol.readFileSync(`${OUT_DIR}/README.md`, 'utf8') as string;
+    expect(readme).toContain('roles:makeAdmin');
+    expect(readme).toContain('### Roles and access');
+    expect(readme).not.toContain('GATES');
   });
 });

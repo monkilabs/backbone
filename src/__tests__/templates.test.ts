@@ -721,3 +721,30 @@ describe('templates/ci Nx cache', () => {
     }
   });
 });
+
+describe('templates/backend/convex — local development (MON-784)', () => {
+  const project = () =>
+    JSON.parse(read('backend/convex/project.json')) as {
+      targets: Record<string, { continuous?: boolean; options?: { command?: string } }>;
+    };
+
+  it('runs a local backend and regenerates its API through Nx', () => {
+    const { targets } = project();
+    // `dev` never exits, so Nx must know it is continuous or a dependant waits forever.
+    expect(targets.dev).toMatchObject({ continuous: true, options: { command: 'npx convex dev' } });
+    expect(targets.codegen?.options?.command).toBe('npx convex codegen');
+  });
+
+  // `convex dev` keeps a local deployment's state and data in .convex/:
+  // committed, it would carry one developer's database into everyone's.
+  it('ignores the local deployment in Nx scaffolds', () => {
+    const ignored = read('nx/_gitignore').split('\n').map((l) => l.trim());
+    expect(ignored).toContain('.convex/');
+  });
+
+  it('gives every user a role, and admins an index to be counted by', () => {
+    const schema = read('backend/convex/schema.ts');
+    expect(schema).toMatch(/users: defineTable\(\{[^}]*role: v\.optional\(role\)/s);
+    expect(schema).toContain(".index('by_role', ['role'])");
+  });
+});

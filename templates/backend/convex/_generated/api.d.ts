@@ -10,6 +10,7 @@
 
 import type * as ResendOTP from "../ResendOTP.js";
 import type * as ResendOTPPasswordReset from "../ResendOTPPasswordReset.js";
+import type * as access from "../access.js";
 import type * as auth from "../auth.js";
 import type * as crons from "../crons.js";
 import type * as email from "../email.js";
@@ -19,6 +20,7 @@ import type * as passwordChange from "../passwordChange.js";
 import type * as plans from "../plans.js";
 import type * as rateLimit from "../rateLimit.js";
 import type * as rateLimitUtils from "../rateLimitUtils.js";
+import type * as roles from "../roles.js";
 import type * as stripe from "../stripe.js";
 import type * as userSettings from "../userSettings.js";
 
@@ -31,6 +33,7 @@ import type {
 declare const fullApi: ApiFromModules<{
   ResendOTP: typeof ResendOTP;
   ResendOTPPasswordReset: typeof ResendOTPPasswordReset;
+  access: typeof access;
   auth: typeof auth;
   crons: typeof crons;
   email: typeof email;
@@ -40,6 +43,7 @@ declare const fullApi: ApiFromModules<{
   plans: typeof plans;
   rateLimit: typeof rateLimit;
   rateLimitUtils: typeof rateLimitUtils;
+  roles: typeof roles;
   stripe: typeof stripe;
   userSettings: typeof userSettings;
 }>;
