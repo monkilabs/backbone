@@ -16,7 +16,11 @@ concurrency:
 jobs:
   smoke:
     name: ${{ matrix.name }}
-    runs-on: ubuntu-latest
+    # ARM: $0.005 a minute against $0.006 for x64 (MON-783). Every scaffold's
+    # native packages (Nx, SWC, esbuild, Convex's local backend, Playwright's
+    # Chromium) ship arm64 builds, so the smoke test also proves the generated
+    # CI, which now runs on ARM too.
+    runs-on: ubuntu-24.04-arm
     timeout-minutes: 30
     strategy:
       fail-fast: false

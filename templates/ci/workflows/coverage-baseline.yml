@@ -42,11 +42,15 @@ on:
       - 'jest.coverage.cjs'
   workflow_dispatch:
 
-# Serialised, never cancelled: each run pushes a commit, so a cancelled run
-# would drop a ratchet and two concurrent ones would race on the push.
+# Serialised, so two runs never race on the push. A newer merge cancels the
+# running one: the newer run measures a tip that contains the older commit,
+# and the push step below already drops numbers measured on a tip main has
+# moved past, so finishing the older run would spend its minutes for
+# nothing. A run cancelled mid-push either landed its commit or did not; the
+# newer run ratchets from whichever main it fetches.
 concurrency:
   group: coverage-baseline
-  cancel-in-progress: false
+  cancel-in-progress: true
 
 jobs:
   ratchet:
@@ -58,7 +62,8 @@ jobs:
     # This guard binds only this copy of the file: a dispatch from a branch
     # runs that branch's copy (see the note at the top).
     if: github.ref == 'refs/heads/main'
-    runs-on: ubuntu-latest
+    # ARM, as ci.yml's Test job.
+    runs-on: ubuntu-24.04-arm
     timeout-minutes: 20
 
     # The only job in the generated CI that writes to the repository, and it

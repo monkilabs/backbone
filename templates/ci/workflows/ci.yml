@@ -37,7 +37,11 @@ jobs:
   test:
     name: Test
     if: github.event.pull_request.draft == false
-    runs-on: ubuntu-latest
+    # ARM: $0.005 a minute against $0.006 for x64 in a private repository, and
+    # free in a public one. Every native package the scaffold installs ships an
+    # arm64 build, and the node_modules and Playwright caches are keyed by
+    # runner.arch.
+    runs-on: ubuntu-24.04-arm
     timeout-minutes: 15
 
     # Read-only by design. This job used to hold `contents: write` +
@@ -138,7 +142,8 @@ jobs:
   e2e:
     name: E2E Tests
     if: github.event.pull_request.draft == false
-    runs-on: ubuntu-latest
+    # ARM, as the Test job.
+    runs-on: ubuntu-24.04-arm
     timeout-minutes: 15
 
     permissions:

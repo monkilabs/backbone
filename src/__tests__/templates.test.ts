@@ -381,8 +381,10 @@ describe('templates/ci token permissions and the coverage ratchet', () => {
     // A cache hit replays the task without running the ratchet check, so the
     // baseline would never be written.
     expect(workflow).toContain('npm run test:coverage -- --skip-nx-cache');
-    // Each run pushes a commit: a cancelled one drops a ratchet.
-    expect(workflow).toMatch(/concurrency:\s*\n\s+group: coverage-baseline\s*\n\s+cancel-in-progress: false/);
+    // Serialised, and a newer merge cancels the running ratchet: the push step
+    // drops numbers measured on a tip main has moved past, so an overtaken
+    // run's minutes buy nothing.
+    expect(workflow).toMatch(/concurrency:\s*\n\s+group: coverage-baseline\s*\n\s+cancel-in-progress: true/);
   });
 
   // A composite is validated only when a job loads it, so a duplicate key or a
