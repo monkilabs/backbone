@@ -74,6 +74,23 @@ describe('generatePlaywright', () => {
       expect(vol.existsSync(join(OUT_DIR, 'apps/web-e2e/src/auth/session.spec.ts'))).toBe(false);
     });
 
+    // The sign-in spec opens /sign-in, a page the Next.js generator writes
+    // only for a backend with auth (see generateNextjsApp).
+    it.each(['prisma', 'drizzle'] as const)('leaves the sign-in spec out with %s, which has no auth provider', async (backend) => {
+      const { generatePlaywright } = await import('../../cli/generators/playwright.js');
+      await generatePlaywright('my-project', OUT_DIR, makeOptions({ backend }));
+
+      expect(vol.existsSync(join(OUT_DIR, 'apps/web-e2e/src/auth'))).toBe(false);
+      expect(vol.existsSync(join(OUT_DIR, 'apps/web-e2e/src/home.spec.ts'))).toBe(true);
+    });
+
+    it.each(['convex', 'supabase'] as const)('keeps the sign-in spec with %s', async (backend) => {
+      const { generatePlaywright } = await import('../../cli/generators/playwright.js');
+      await generatePlaywright('my-project', OUT_DIR, makeOptions({ backend }));
+
+      expect(vol.existsSync(join(OUT_DIR, 'apps/web-e2e/src/auth/sign-in.spec.ts'))).toBe(true);
+    });
+
     it('adds apps/mobile-e2e when ionic is selected', async () => {
       const { generatePlaywright } = await import('../../cli/generators/playwright.js');
       await generatePlaywright('my-project', OUT_DIR, makeOptions({ mobile: 'ionic' }));

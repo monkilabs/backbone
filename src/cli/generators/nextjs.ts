@@ -1,6 +1,7 @@
-import { mkdir, readdir, readFile, writeFile, stat } from 'node:fs/promises';
+import { mkdir, readdir, readFile, rm, writeFile, stat } from 'node:fs/promises';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { AUTH_BACKENDS, type CliOptions } from '../types.js';
 
 const TEMPLATE_DIR = join(
   dirname(fileURLToPath(import.meta.url)),
@@ -9,6 +10,21 @@ const TEMPLATE_DIR = join(
   'apps',
   'web',
 );
+
+/**
+ * The home page's AuthNav for a backend with no auth provider. It ships into
+ * the generated app, so it speaks to that app's developer.
+ */
+const NO_AUTH_NAV = `/**
+ * The home page's sign-in and sign-out links. This app's backend is a
+ * database layer with no auth provider, so there is no session to read and no
+ * sign-in page to link to: it renders nothing. Once you add auth, render its
+ * links here.
+ */
+export function AuthNav() {
+  return null;
+}
+`;
 
 /**
  * Replaces `{{projectName}}` and `{{scope}}` placeholders in a string.
@@ -70,10 +86,17 @@ async function copyInterpolated(
  *
  * Styling uses Tailwind's base reset only — no color values, design tokens,
  * or layout CSS are added.
+ *
+ * The home page renders `<AuthNav />` from `src/app/AuthNav.tsx`, and the
+ * `(auth)` pages call `src/lib/auth-actions.ts`. A backend with auth
+ * (`AUTH_BACKENDS`) writes both after this runs. Without one the auth pages
+ * would have nothing to call, so they are left out, and AuthNav is written
+ * here as an empty slot.
  */
 export async function generateNextjsApp(
   projectName: string,
   outDir: string,
+  options: CliOptions,
 ): Promise<void> {
   const templateStat = await stat(TEMPLATE_DIR).catch(() => null);
   if (!templateStat?.isDirectory()) {
@@ -84,4 +107,11 @@ export async function generateNextjsApp(
 
   const destDir = join(outDir, 'apps', 'web');
   await copyInterpolated(TEMPLATE_DIR, destDir, projectName);
+
+  if (!AUTH_BACKENDS.has(options.backend)) {
+    const appDir = join(destDir, 'src', 'app');
+    await rm(join(appDir, '(auth)'), { recursive: true, force: true });
+    await mkdir(appDir, { recursive: true });
+    await writeFile(join(appDir, 'AuthNav.tsx'), NO_AUTH_NAV, 'utf8');
+  }
 }

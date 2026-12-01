@@ -8,6 +8,15 @@ export type MobileChoice = 'ionic' | 'expo' | 'none';
 export type PaymentsChoice = 'stripe' | 'none';
 export type ObservabilityChoice = 'sentry' | 'none';
 
+/**
+ * Backends that bring an auth provider. Their generators write the web app's
+ * `AuthNav` and `lib/auth-actions.ts`, which the Next.js template's home page
+ * and auth pages import. Prisma and Drizzle are database layers only, so a
+ * Next.js app on them gets no auth pages and an `AuthNav` that renders
+ * nothing (see generateNextjsApp).
+ */
+export const AUTH_BACKENDS: ReadonlySet<BackendChoice> = new Set<BackendChoice>(['convex', 'supabase']);
+
 /** Validates project names. */
 export const PROJECT_NAME_RE = /^[a-z][a-z0-9_-]{0,213}$/;
 
