@@ -59,6 +59,8 @@ const TEMPLATE_FILES = {
   [join(TEMPLATE_DIR, 'tsconfig.base.json')]: '{"compilerOptions": {}}',
   [join(TEMPLATE_DIR, 'README.md')]: '# {{projectName}}\n\nWelcome to {{projectName}}!',
   [join(TEMPLATE_DIR, '_gitignore')]: 'node_modules/\ndist/',
+  [join(TEMPLATE_DIR, '_npmrc')]: 'legacy-peer-deps=true\n',
+  [join(TEMPLATE_DIR, '.env.d', '_gitignore')]: '*\n!.gitignore\n',
 };
 
 describe('generateNxWorkspace', () => {
@@ -82,6 +84,21 @@ describe('generateNxWorkspace', () => {
     expect(vol.existsSync(join(OUT_DIR, 'tsconfig.base.json'))).toBe(true);
     expect(vol.existsSync(join(OUT_DIR, 'README.md'))).toBe(true);
     expect(vol.existsSync(join(OUT_DIR, '.gitignore'))).toBe(true);
+  });
+
+  // npm pack leaves .npmrc out of every package and reads a .gitignore as
+  // ignore rules, so these ship under an underscore name.
+  it.each([
+    ['_gitignore', '.gitignore'],
+    ['_npmrc', '.npmrc'],
+    ['.env.d/_gitignore', '.env.d/.gitignore'],
+  ])('writes the template %s as %s', async (template, written) => {
+    vol.fromJSON(TEMPLATE_FILES);
+    const { generateNxWorkspace } = await import('../../cli/generators/nx.js');
+    await generateNxWorkspace('my-project', OUT_DIR, makeOptions());
+
+    expect(vol.readFileSync(join(OUT_DIR, written), 'utf8')).toBe(TEMPLATE_FILES[join(TEMPLATE_DIR, template)]);
+    expect(vol.existsSync(join(OUT_DIR, template))).toBe(false);
   });
 
   it('interpolates {{projectName}} in file contents', async () => {

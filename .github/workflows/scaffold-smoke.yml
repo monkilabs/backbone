@@ -59,14 +59,38 @@ jobs:
           cache: npm
           cache-dependency-path: package-lock.json
 
-      - name: Build the CLI
+      # Every step below runs on a project made by the packed tarball, the one
+      # npm publish uploads, not by the checkout. npm pack leaves some files
+      # out of every package whatever `files` says (.npmrc among them), so a
+      # checkout-run scaffold can pass here while `npx @monkilabs/backbone`
+      # writes a project that cannot build.
+      - name: Build and pack the CLI
         run: |
           npm ci
           npm run build
+          mkdir "$RUNNER_TEMP/backbone-pack"
+          npm pack --pack-destination "$RUNNER_TEMP/backbone-pack"
+
+      - name: Install the packed CLI
+        working-directory: ${{ runner.temp }}
+        run: npm install --prefix backbone-cli --no-audit --no-fund ./backbone-pack/*.tgz
 
       - name: Scaffold project
         working-directory: ${{ runner.temp }}
-        run: node "$GITHUB_WORKSPACE/bin/cli.mjs" smoke-app ${{ matrix.args }}
+        run: |
+          backbone-cli/node_modules/.bin/backbone smoke-app ${{ matrix.args }}
+
+      - name: Compare with a scaffold from the checkout
+        # Same build, same flags: only what npm packed differs. Fails on any
+        # file the tarball's scaffold lacks or holds, whether or not a later
+        # step would notice it.
+        working-directory: ${{ runner.temp }}
+        run: |
+          mkdir from-checkout
+          cd from-checkout
+          node "$GITHUB_WORKSPACE/bin/cli.mjs" smoke-app ${{ matrix.args }}
+          cd ..
+          diff -r from-checkout/smoke-app smoke-app
 
       - name: Install generated dependencies
         if: ${{ !matrix.scaffold-only }}

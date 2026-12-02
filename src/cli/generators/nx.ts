@@ -14,6 +14,18 @@ const TEMPLATE_DIR = join(
 const EMPTY_STUBS = ['apps', 'packages', 'docs'];
 
 /**
+ * Templates shipped under an underscore name, and the dotfile each is written
+ * as. `npm pack` leaves `.npmrc` out of every package and reads a nested
+ * `.gitignore` as ignore rules, so neither would reach a project scaffolded
+ * from the published package. src/__tests__/package-files.test.ts fails on
+ * any template file the package lacks.
+ */
+const DOTFILE_ALIASES = new Map([
+  ['_gitignore', '.gitignore'],
+  ['_npmrc', '.npmrc'],
+]);
+
+/**
  * Interpolates `{{projectName}}` placeholders in a string.
  */
 function interpolate(content: string, projectName: string): string {
@@ -42,9 +54,8 @@ async function copyInterpolated(
     if (entry.isDirectory()) {
       await copyInterpolated(srcPath, destPath, projectName);
     } else {
-      const finalDest = entry.name === '_gitignore'
-        ? join(dest, '.gitignore')
-        : destPath;
+      const alias = DOTFILE_ALIASES.get(entry.name);
+      const finalDest = alias ? join(dest, alias) : destPath;
       // Read as buffer first to detect binary files (images, fonts, etc.)
       const buf = await readFile(srcPath);
       if (buf.includes(0)) {
