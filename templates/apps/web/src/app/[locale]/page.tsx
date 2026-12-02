@@ -1,5 +1,5 @@
 import { HelloWorld } from '@ui';
-import { AuthNav } from './AuthNav';
+import { AuthNav } from '../AuthNav';
 
 export default function HomePage() {
   return (

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { readdirSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { buildSimpleWorkflow } from '../cli/generators/github-actions.js';
@@ -748,5 +748,64 @@ describe('templates/backend/convex — local development (MON-784)', () => {
     const schema = read('backend/convex/schema.ts');
     expect(schema).toMatch(/users: defineTable\(\{[^}]*role: v\.optional\(role\)/s);
     expect(schema).toContain(".index('by_role', ['role'])");
+  });
+});
+
+/** Every `page.tsx` under `dir` (relative to templates/), as a path relative to `dir`. */
+function pageFiles(dir: string, sub = ''): string[] {
+  return readdirSync(join(TEMPLATES, dir, sub), { withFileTypes: true }).flatMap((entry) => {
+    const rel = sub ? `${sub}/${entry.name}` : entry.name;
+    if (entry.isDirectory()) return pageFiles(dir, rel);
+    return entry.name === 'page.tsx' ? [rel] : [];
+  });
+}
+
+describe('templates/apps/web routes', () => {
+  // proxy.ts sends every path that INTERNAL_ROUTES does not match through
+  // next-intl, which rewrites it to a locale-prefixed one (`/` → `/en` with
+  // `localePrefix: 'as-needed'`). A page outside [locale] is reached only when
+  // its route is internal; any other answers 404.
+  const internalRoutes = () => {
+    const source = read('apps/web/src/proxy.ts').match(/^const INTERNAL_ROUTES = \/(.+)\/;$/m)?.[1];
+    expect(source, 'INTERNAL_ROUTES in proxy.ts').toBeDefined();
+    return new RegExp(source as string);
+  };
+  /** `(auth)/sign-in/page.tsx` → `/sign-in`: route groups add no path segment. */
+  const routeOf = (file: string) =>
+    '/' + file.split('/').slice(0, -1).filter((segment) => !/^\(.+\)$/.test(segment)).join('/');
+
+  it('reads routes the way Next does', () => {
+    expect(routeOf('page.tsx')).toBe('/');
+    expect(routeOf('(auth)/sign-in/page.tsx')).toBe('/sign-in');
+    expect(internalRoutes().test('/sign-in')).toBe(true);
+    expect(internalRoutes().test('/')).toBe(false);
+  });
+
+  it('serves the home page under [locale], where next-intl rewrites /', () => {
+    expect(read('apps/web/src/i18n/routing.ts')).toMatch(/localePrefix: 'as-needed'/);
+    expect(existsSync(join(TEMPLATES, 'apps/web/src/app/[locale]/page.tsx'))).toBe(true);
+    expect(read('apps/web/src/app/[locale]/layout.tsx')).toMatch(/if \(!hasLocale\(routing\.locales, locale\)\) \{\n\s+notFound\(\);/);
+  });
+
+  it.each(['apps/web/src/app', 'preset/web/src/app'])(
+    'puts every page in templates/%s under [locale] or on an internal route',
+    (dir) => {
+      const pages = pageFiles(dir);
+      expect(pages.length).toBeGreaterThan(0);
+      const unreachable = pages
+        .filter((file) => !file.startsWith('[locale]/'))
+        .filter((file) => !internalRoutes().test(routeOf(file)));
+      expect(unreachable).toEqual([]);
+    },
+  );
+
+  // Next's 404 page has a title and an <h1> ("404"), so a smoke test that
+  // checks only those passes on a missing home page.
+  it('has the e2e smoke check the status and the home page heading', () => {
+    const spec = read('apps/web-e2e/src/home.spec.ts');
+    expect(spec).toContain("expect(response?.status(), 'status of /').toBe(200);");
+    expect(spec).toContain("getByRole('heading', { level: 1, name: '{{projectName}}', exact: true })");
+    expect(spec).not.toContain("locator('h1')");
+    expect(read('apps/web/src/app/[locale]/page.tsx')).toContain('<h1>{{projectName}}</h1>');
   });
 });

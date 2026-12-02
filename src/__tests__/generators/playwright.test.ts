@@ -123,6 +123,21 @@ describe('generatePlaywright', () => {
       expect(content).toContain('@playwright/test');
     });
 
+    // A 404 page has a title and an <h1> too: a spec that checks only those
+    // passes when the home page is missing.
+    it.each([
+      ['turborepo + nextjs', { monorepo: 'turborepo' as const }],
+      ['astro', { framework: 'astro' as const, backend: 'supabase' as const }],
+    ])('home spec (%s) fails on a 404: it checks the status and the project-name heading', async (_name, overrides) => {
+      const { generatePlaywright } = await import('../../cli/generators/playwright.js');
+      await generatePlaywright('my-project', OUT_DIR, makeOptions(overrides));
+
+      const content = vol.readFileSync(join(OUT_DIR, 'e2e', 'home.spec.ts'), 'utf8') as string;
+      expect(content).toContain("expect(response?.status(), 'status of /').toBe(200);");
+      expect(content).toContain("getByRole('heading', { level: 1, name: 'my-project' })");
+      expect(content).not.toContain("locator('h1')");
+    });
+
     it('uses port 4321 for astro framework (nx falls back to flat layout)', async () => {
       const { generatePlaywright } = await import('../../cli/generators/playwright.js');
       await generatePlaywright('my-project', OUT_DIR, makeOptions({

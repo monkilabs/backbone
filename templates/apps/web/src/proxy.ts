@@ -4,7 +4,10 @@ import { routing } from './i18n/routing';
 
 /**
  * Routes that skip locale prefix (app routes, auth routes, etc.).
- * Marketing / public pages get locale-prefixed URLs for SEO.
+ * Marketing / public pages get locale-prefixed URLs for SEO: they live under
+ * `src/app/[locale]/`, because next-intl rewrites every other path to a
+ * locale-prefixed one (`/` → `/en`), and a page outside `[locale]` would
+ * answer 404.
  *
  * Extend this regex when you add new app-internal route groups.
  */
