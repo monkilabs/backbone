@@ -185,7 +185,7 @@ export async function create(options: CliOptions): Promise<void> {
     // Framework
     if (options.framework === 'nextjs') {
       spinner.start('Generating Next.js app…');
-      await generateNextjsApp(options.projectName, tempDir);
+      await generateNextjsApp(options.projectName, tempDir, options);
       spinner.stop('Next.js app created');
     } else {
       spinner.start('Generating Astro app…');

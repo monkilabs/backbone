@@ -258,6 +258,13 @@ describe('create()', () => {
       expect(generateAstroApp).not.toHaveBeenCalled();
     });
 
+    // It shapes the auth UI by the backend, so it needs the options.
+    it('passes generateNextjsApp the options', async () => {
+      const options = makeOptions({ framework: 'nextjs', backend: 'prisma', packages: { uiLib: true, emailLib: false, llmLib: false } });
+      await create(options);
+      expect(generateNextjsApp).toHaveBeenCalledWith('test-app', expect.any(String), options);
+    });
+
     it('calls generateAstroApp for framework: astro', async () => {
       await create(makeOptions({ framework: 'astro', backend: 'supabase', mobile: 'none', packages: { uiLib: false, emailLib: true, llmLib: true } }));
       expect(generateAstroApp).toHaveBeenCalledOnce();

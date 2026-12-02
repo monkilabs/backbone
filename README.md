@@ -101,10 +101,12 @@ Every prompt has a matching flag; any flag skips its prompt. `--preset` (or `--y
 
 Unit testing is included on every path: **Jest** (per-project configs) on Nx + Next.js workspaces, **Vitest** on Turborepo and Astro workspaces.
 
+Auth comes with the backend. Convex and Supabase bring an auth provider, so a Next.js app on either gets sign-in, sign-up and forgot-password pages, and sign-in links on its home page. Prisma and Drizzle are database layers only: a Next.js app on either gets none of those pages, and `apps/web/src/app/AuthNav.tsx` is an empty slot for the links of the auth you add.
+
 ### Incompatible combinations
 
 - **Astro** is not compatible with Ionic, Expo, Convex, or the UI library (all require React). The interactive CLI prevents these selections automatically.
-- **Next.js requires the UI library** — the web template's auth pages import `@ui` components.
+- **Next.js requires the UI library** — the web template's home and auth pages import `@ui` components.
 
 ## Check an existing repo
 

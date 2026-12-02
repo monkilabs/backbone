@@ -1,7 +1,7 @@
-import { mkdir, readdir, readFile, stat, writeFile } from 'node:fs/promises';
+import { mkdir, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { FRAMEWORK_DEV_PORTS, type CliOptions } from '../types.js';
+import { AUTH_BACKENDS, FRAMEWORK_DEV_PORTS, type CliOptions } from '../types.js';
 
 const TEMPLATES_ROOT = join(
   dirname(fileURLToPath(import.meta.url)),
@@ -65,6 +65,11 @@ export async function generatePlaywright(
     // Convex scaffold gets them.
     if (options.backend === 'convex') {
       await copyInterpolated(join(TEMPLATES_ROOT, 'apps', 'web-e2e-convex'), join(outDir, 'apps', 'web-e2e'), projectName);
+    }
+    // The sign-in spec opens /sign-in, a page only a backend with auth gets
+    // (see generateNextjsApp).
+    if (!AUTH_BACKENDS.has(options.backend)) {
+      await rm(join(outDir, 'apps', 'web-e2e', 'src', 'auth'), { recursive: true, force: true });
     }
 
     if (options.mobile === 'ionic') {

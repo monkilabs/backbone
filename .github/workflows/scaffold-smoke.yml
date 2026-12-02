@@ -44,6 +44,13 @@ jobs:
           - name: nx-next-supabase-dokku
             args: '--monorepo nx --framework nextjs --backend supabase --cms none --testing playwright --deployment dokku --mobile none --packages ui --payments none --observability none'
             no-features: true
+          # A backend with no auth provider: the web app has no auth pages and
+          # an empty AuthNav. Drizzle's web app is the same, and
+          # src/__tests__/generated-imports.test.ts checks every backend's
+          # imports. Prisma's install also fetches its engine binaries.
+          - name: nx-next-prisma
+            args: '--monorepo nx --framework nextjs --backend prisma --cms none --testing playwright --deployment none --mobile none --packages ui --payments none --observability none'
+            no-features: true
           # Legacy à-la-carte path: scaffold-only for now (its output predates
           # the alignment work and is not yet install-verified).
           - name: turbo-astro-scaffold-only
