@@ -6,7 +6,9 @@ name: CI
 # gets a run. main has no run here, as before: publish.yml type-checks and
 # tests every merge before it publishes.
 on:
+  # A draft PR skips the jobs below; marking it ready runs them.
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
 
 # github.ref is refs/pull/<n>/merge: a newer push to the same PR cancels the
 # run before it.
@@ -16,6 +18,7 @@ concurrency:
 
 jobs:
   check:
+    if: github.event.pull_request.draft == false
     # ARM: $0.005 a minute against $0.006 for x64 (MON-783). Lint, typecheck and
     # Vitest run the same on arm64.
     runs-on: ubuntu-24.04-arm

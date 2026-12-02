@@ -12,7 +12,9 @@ on:
   workflow_dispatch:
   push:
     tags: ['mobile-v*']
+  # A draft PR skips the jobs below; marking it ready runs them.
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
     branches: [main]
     paths:
       - 'apps/mobile/**'
@@ -39,6 +41,7 @@ env:
 
 jobs:
   web-bundle:
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     name: Web bundle
     runs-on: ubuntu-latest
     timeout-minutes: 15

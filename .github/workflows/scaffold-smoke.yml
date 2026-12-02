@@ -5,7 +5,9 @@
 name: Scaffold Smoke
 
 on:
+  # A draft PR skips the jobs below; marking it ready runs them.
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
     branches: [main]
   workflow_dispatch:
 
@@ -15,6 +17,7 @@ concurrency:
 
 jobs:
   smoke:
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     name: ${{ matrix.name }}
     # ARM: $0.005 a minute against $0.006 for x64 (MON-783). Every scaffold's
     # native packages (Nx, SWC, esbuild, Convex's local backend, Playwright's
