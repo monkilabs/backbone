@@ -3,7 +3,7 @@
     "Stop": [
       {
         "type": "command",
-        "command": "npx -y opencastle@1.12.0 promote memory --json",
+        "command": "npx -y opencastle@1.13.0 promote memory --json",
         "timeout": 30
       }
     ]

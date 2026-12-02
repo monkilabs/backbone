@@ -1,7 +1,7 @@
 {
   "$comment": "Written by opencastle sync — do not edit. Change .opencastle/ (or a baseline) and run sync; opencastle review explains a change.",
   "lockfileVersion": 1,
-  "opencastle": "1.12.0",
+  "opencastle": "1.13.0",
   "targets": [
     "claude-code",
     "vscode"
@@ -21,7 +21,7 @@
     {
       "id": "opencastle",
       "kind": "core",
-      "version": "1.12.0"
+      "version": "1.13.0"
     },
     {
       "id": "project",
@@ -71,7 +71,7 @@
     },
     "agents/team-lead": {
       "from": "opencastle",
-      "sha": "dcd50f44c0ef",
+      "sha": "b4553090346c",
       "description": "Coordinates work that spans several areas: plans it, hands each part to the specialist agent that fits, checks every result, and delivers one reviewed pull request."
     },
     "agents/testing-expert": {
@@ -96,8 +96,8 @@
     },
     "instructions/project-context": {
       "from": "project",
-      "sha": "16f66b4955e1",
-      "tokens": 1746
+      "sha": "e8ff3ea604bf",
+      "tokens": 1805
     },
     "prompts/bootstrap-customizations": {
       "from": "opencastle",
@@ -111,7 +111,7 @@
     },
     "prompts/bug-fix": {
       "from": "opencastle",
-      "sha": "de5b2b147ee1",
+      "sha": "8ece6cb205bd",
       "description": "Fix a bug in this session: reproduce it, find the root cause, fix it with a regression test, verify it, and open a pull request."
     },
     "prompts/convoy": {
@@ -126,7 +126,7 @@
     },
     "prompts/implement-feature": {
       "from": "opencastle",
-      "sha": "6c46f9352e6a",
+      "sha": "29c5242eb97a",
       "description": "Implement a feature or change in this session — a roadmap item or a small follow-up: understand it, plan it to its size, build it with tests, verify it, have it reviewed, and open a pull request."
     },
     "prompts/resolve-pr-comments": {
@@ -176,12 +176,12 @@
     },
     "skills/git-workflow": {
       "from": "opencastle",
-      "sha": "1fa1cd0f1e6c",
+      "sha": "472b6216895f",
       "description": "Branch names, commit messages, pushing and opening a pull request, and working with the task tracker. Use when branching, committing, pushing or opening a PR."
     },
     "skills/github-platform": {
       "from": "plugin:github",
-      "sha": "2d08683d60e8",
+      "sha": "ae5e43bd2fa4",
       "description": "GitHub pull requests, review threads, failing Actions checks and stacked pull requests, through GitHub's MCP server and the gh CLI. Use when opening, reviewing or updating a pull request, fixing a fa…"
     },
     "skills/nextjs-framework": {
@@ -290,7 +290,7 @@
     },
     "workflows/shared-delivery-phase": {
       "from": "opencastle",
-      "sha": "d54d2b95c977"
+      "sha": "4bc837bc7c2a"
     }
   },
   "mcp": {
@@ -350,8 +350,8 @@
     }
   },
   "context": {
-    "tokens": 4797,
-    "instructions": 2271,
+    "tokens": 4856,
+    "instructions": 2330,
     "index": 2526
   }
 }
