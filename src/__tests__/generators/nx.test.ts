@@ -46,6 +46,7 @@ const TEMPLATE_FILES = {
       '@ionic/react': '^8.0.0',
       '@ionic/react-router': '^8.0.0',
       '@capacitor/core': '^8.0.0',
+      '@capacitor/android': '^8.0.0',
       'react-router-dom': '^5.3.4',
       'resend': '^6.0.0',
     },
@@ -124,6 +125,23 @@ describe('generateNxWorkspace', () => {
 
     const pkg = JSON.parse(vol.readFileSync(join(OUT_DIR, 'package.json'), 'utf8') as string);
     expect(pkg.devDependencies).toHaveProperty(['@astrojs/check']);
+  });
+
+  // Mobile Build runs `cap add android`, which needs the platform package
+  // (MON-791); a workspace without the mobile app must not carry it.
+  it('keeps @capacitor/android with the Ionic app and drops it without one', async () => {
+    vol.fromJSON(TEMPLATE_FILES);
+    const { generateNxWorkspace } = await import('../../cli/generators/nx.js');
+    await generateNxWorkspace('my-project', OUT_DIR, makeOptions({ mobile: 'ionic' }));
+    const withMobile = JSON.parse(vol.readFileSync(join(OUT_DIR, 'package.json'), 'utf8') as string);
+    expect(withMobile.dependencies).toHaveProperty(['@capacitor/android']);
+
+    vol.reset();
+    vol.fromJSON(TEMPLATE_FILES);
+    await generateNxWorkspace('my-project', OUT_DIR, makeOptions({ mobile: 'none' }));
+    const withoutMobile = JSON.parse(vol.readFileSync(join(OUT_DIR, 'package.json'), 'utf8') as string);
+    expect(withoutMobile.dependencies).not.toHaveProperty(['@capacitor/android']);
+    expect(withoutMobile.dependencies).not.toHaveProperty(['@capacitor/core']);
   });
 
   it('creates required stub directories', async () => {

@@ -816,3 +816,28 @@ describe('templates/apps/web routes', () => {
     expect(read('apps/web/src/app/[locale]/page.tsx')).toContain('<h1>{{projectName}}</h1>');
   });
 });
+
+// A fresh fullstack scaffold failed its first CI runs (MON-791, found in the
+// app-template test repo). These pin the three template bugs behind that.
+describe('templates/apps mobile build and web build cache (MON-791)', () => {
+  it('points Capacitor webDir at the folder Vite builds into', () => {
+    // `cap` runs in apps/mobile, so both paths resolve from there.
+    const mobileRoot = '/repo/apps/mobile';
+    const webDir = /webDir:\s*'([^']+)'/.exec(read('apps/mobile/capacitor.config.ts'))?.[1];
+    const outDir = /outDir:\s*'([^']+)'/.exec(read('apps/mobile/vite.config.ts'))?.[1];
+    expect(webDir).toBeDefined();
+    expect(outDir).toBeDefined();
+    expect(resolve(mobileRoot, webDir!)).toBe(resolve(mobileRoot, outDir!));
+  });
+
+  it('ships @capacitor/android, on the same major as @capacitor/core', () => {
+    const deps = JSON.parse(read('nx/package.json')).dependencies as Record<string, string>;
+    expect(deps['@capacitor/android']).toBeDefined();
+    expect(deps['@capacitor/android']).toBe(deps['@capacitor/core']);
+  });
+
+  it('caches the .next build the web app is served from', () => {
+    const build = JSON.parse(read('apps/web/project.json')).targets.build;
+    expect(build.outputs).toEqual(expect.arrayContaining(['{options.outputPath}', '{projectRoot}/.next']));
+  });
+});

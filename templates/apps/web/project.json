@@ -12,7 +12,11 @@
       "executor": "@nx/next:build",
       "options": {
         "outputPath": "dist/apps/web"
-      }
+      },
+      "outputs": [
+        "{options.outputPath}",
+        "{projectRoot}/.next"
+      ]
     },
     "serve": {
       "executor": "@nx/next:server",
