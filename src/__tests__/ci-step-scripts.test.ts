@@ -466,7 +466,26 @@ describe('deploy-dokku: the release survives a quiet SSH session and the pull ra
     expect(r.code, r.out).toBe(0);
     expect(r.calls).toBe(2);
     expect(r.sleeps).toEqual(['20']);
-    expect(r.out).toContain('concurrent-pull race');
+    expect(r.out).toContain('collided with another release');
+  });
+
+  // Another release's `docker image prune` deletes every in-flight pull's lease
+  // on the containerd image store.
+  it('retries a pull whose lease another release pruned, then deploys', async () => {
+    const r = await deploy(['1|Failed to pull image\\nlease does not exist: not found', '0|deployed']);
+    expect(r.code, r.out).toBe(0);
+    expect(r.calls).toBe(2);
+    expect(r.sleeps).toEqual(['20']);
+    expect(r.out).toContain('collided with another release');
+  });
+
+  it('gives up on a lost lease after three attempts, without a rebuild', async () => {
+    const lost = '1|Failed to pull image\\nlease does not exist: not found';
+    const r = await deploy([lost, lost, lost]);
+    expect(r.code).toBe(1);
+    expect(r.calls).toBe(3);
+    expect(r.sleeps).toEqual(['20', '40']);
+    expect(r.out).toContain('Refusing to ps:rebuild');
   });
 
   it('gives up on the race after three attempts', async () => {

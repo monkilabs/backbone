@@ -196,19 +196,29 @@ runs:
         export TUNNEL_SERVICE_TOKEN_SECRET="${ACCESS_SECRET:-}"
 
         out=$(mktemp)
-        # THE CONCURRENT-PULL RACE, and only that, is retried. Two images that
-        # share layers, pulled on one node at the same moment, make containerd
-        # race over the same content-store paths:
-        #   failed commit on ref "layer-sha256:…": commit failed: rename
-        #   …/ingest/…/data …/blobs/sha256/…: no such file or directory
+        # TWO CONCURRENT-RELEASE RACES, and only those, are retried. Both need
+        # another release on the same node at the same moment.
+        #  1. Two images that share layers, pulled together, make containerd
+        #     race over the same content-store paths:
+        #       failed commit on ref "layer-sha256:…": commit failed: rename
+        #       …/ingest/…/data …/blobs/sha256/…: no such file or directory
+        #     A product with two apps hit it on 2026-09-24 when they deployed
+        #     seconds apart.
+        #  2. Every dokku deploy, once it has its own image, runs `docker image
+        #     prune --all --filter label=com.dokku.app-name=<its app>` before
+        #     it builds, and on the containerd image store a prune first
+        #     deletes EVERY in-flight pull's lease, whatever the filter (moby
+        #     daemon/containerd/image_prune.go). A pull running then dies:
+        #       lease does not exist: not found
+        #     A staging deploy hit it on 2026-11-26 while another product's,
+        #     on the same node, pruned.
         # Any two releases that reach one node together can collide: every
-        # product on a shared app node deploys there, and one with two apps hit
-        # it on 2026-09-24 when they deployed seconds apart. infra
-        # serializes its own pulls with flock; this seam runs as the `dokku`
-        # user, which can run nothing but dokku commands. A pull that fails
-        # commits nothing, so the same request is correct again once the other
-        # pull has finished. "unauthorized" and every other failure still fail
-        # at once, below. Kept byte-identical across every repo carrying it.
+        # product on a shared node deploys there. infra serializes its own
+        # pulls with flock; this seam runs as the `dokku` user, which can run
+        # nothing but dokku commands. A pull that fails commits nothing, so the
+        # same request is correct again once the other release has moved on.
+        # "unauthorized" and every other failure still fail at once, below.
+        # Kept byte-identical across every repo carrying it.
         attempt=1
         while :; do
           if ssh -F "$D/config" target -- git:from-image "$APP" "$IMAGE" 2>&1 | tee "$out"; then
@@ -217,8 +227,8 @@ runs:
           fi
           rc=${PIPESTATUS[0]}
           if [ "$attempt" -lt 3 ] && grep -q "Failed to pull image" "$out" &&
-            grep -qE 'failed commit on ref|failed to (register|extract) layer|Lchown|: no such file or directory' "$out"; then
-            echo "::warning::$APP: the pull hit the concurrent-pull race on the node (attempt $attempt of 3); retrying in $((attempt * 20))s" >&2
+            grep -qE 'failed commit on ref|failed to (register|extract) layer|Lchown|: no such file or directory|lease does not exist' "$out"; then
+            echo "::warning::$APP: the pull collided with another release on the node (attempt $attempt of 3); retrying in $((attempt * 20))s" >&2
             sleep $((attempt * 20))
             attempt=$((attempt + 1))
             continue
