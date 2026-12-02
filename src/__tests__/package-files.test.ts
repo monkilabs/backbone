@@ -46,6 +46,18 @@ describe('the npm package', () => {
       'npm pack leaves these out of the published package; ship a dotfile it drops under an _ name (see src/cli/generators/nx.ts)',
     ).toEqual([]);
   });
+
+  // npmjs.com shows this README but resolves a relative image against the
+  // GitHub repo, which is private, so the README loads its images from the
+  // published package through jsDelivr instead. Each must be in the package.
+  it('packs every file the README loads from the CDN', () => {
+    const readme = readFileSync(join(REPO, 'README.md'), 'utf8');
+    const loaded = [...readme.matchAll(/https:\/\/cdn\.jsdelivr\.net\/npm\/@monkilabs\/backbone\/([^\s"')]+)/g)].map(
+      (match) => match[1],
+    );
+    expect(loaded).not.toEqual([]);
+    expect(loaded.filter((file) => !packed.has(file))).toEqual([]);
+  });
 });
 
 describe('the Nx workspace scaffold', () => {
