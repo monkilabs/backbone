@@ -18,7 +18,7 @@ export interface ParsedCliArgs {
   projectName: string | undefined;
   /** Values fixed on the command line (and via --preset) — never prompted. */
   provided: Partial<Omit<CliOptions, 'projectName'>>;
-  /** True when no prompt may fire; gaps fall back to the monkilabs preset. */
+  /** True when no prompt may fire; gaps fall back to the fullstack preset. */
   nonInteractive: boolean;
   help: boolean;
   /**
@@ -61,10 +61,10 @@ The check subcommand audits an existing repo against the minimal MonkiLabs
 requirements; run \`backbone check --help\` for details.
 
 Options:
-  --preset monkilabs           The MonkiLabs golden path (Nx + Next.js + Convex
+  --preset fullstack           The golden path (Nx + Next.js + Convex
                                + Playwright + Dokku + Ionic + Stripe, Jest).
                                Non-interactive; combine flags to override, e.g.
-                               --preset monkilabs --mobile none
+                               --preset fullstack --mobile none
   --monorepo nx|turborepo
   --framework nextjs|astro
   --backend convex|supabase|prisma|drizzle
@@ -85,7 +85,7 @@ Options:
   --admin <email>              With --setup-db: make this email an admin who can
                                sign in; its password is printed once.
   -y, --yes                    Non-interactive: anything not set by a flag
-                               falls back to the monkilabs preset defaults.
+                               falls back to the fullstack preset defaults.
                                If the resolved stack stays preset-shaped
                                (nx + nextjs + convex), the full preset
                                architecture is scaffolded.
@@ -195,13 +195,13 @@ export function parseCliArgs(argv: string[]): ParsedCliArgs {
 
 /**
  * Resolves a complete option set without prompting: explicit flags win,
- * anything else falls back to the monkilabs preset defaults.
+ * anything else falls back to the fullstack preset defaults.
  */
 export function resolveNonInteractiveOptions(
   projectName: string,
   parsed: ParsedCliArgs,
 ): CliOptions {
-  const defaults = structuredClone(PRESETS.monkilabs);
+  const defaults = structuredClone(PRESETS.fullstack);
   const options: CliOptions = {
     ...defaults,
     ...parsed.provided,
@@ -211,7 +211,7 @@ export function resolveNonInteractiveOptions(
 
   // Bare --yes (no explicit --preset): when the resolved stack is still
   // preset-shaped, scaffold the full preset — architecture included — so
-  // "falls back to the monkilabs preset defaults" means what it says.
+  // "falls back to the fullstack preset defaults" means what it says.
   // Divergent stacks (e.g. `--yes --framework astro`) stay à-la-carte.
   if (
     options.preset === undefined &&
@@ -220,7 +220,7 @@ export function resolveNonInteractiveOptions(
     options.backend === 'convex' &&
     options.mobile !== 'expo'
   ) {
-    options.preset = 'monkilabs';
+    options.preset = 'fullstack';
   }
 
   return options;

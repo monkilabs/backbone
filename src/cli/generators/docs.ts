@@ -18,7 +18,7 @@ function interpolate(content: string, projectName: string): string {
 
 /**
  * Docs scaffold for the Nx + Next.js path: HLD/LLD skeletons, the env-vars
- * guide, and — for the monkilabs preset — the architecture ADR describing the
+ * guide, and — for the fullstack preset — the architecture ADR describing the
  * shared-library layering (the ADR documents the preset's packages, so it is
  * skipped when they don't exist).
  */
@@ -41,7 +41,7 @@ export async function generateDocs(
     await writeFile(join(docsDir, file), interpolate(content, projectName), 'utf8');
   }
 
-  if (options.preset === 'monkilabs') {
+  if (options.preset === 'fullstack') {
     const archDir = join(docsDir, 'architecture');
     await mkdir(archDir, { recursive: true });
     for (const file of ['README.md', 'adr-0001-shared-nx-libraries.md']) {

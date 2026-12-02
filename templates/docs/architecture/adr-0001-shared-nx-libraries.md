@@ -1,6 +1,6 @@
 # ADR-0001: Shared Nx libraries with enforced module boundaries
 
-**Status:** Accepted (scaffolded by the backbone `monkilabs` preset).
+**Status:** Accepted (scaffolded by the backbone `fullstack` preset).
 
 ## Context
 

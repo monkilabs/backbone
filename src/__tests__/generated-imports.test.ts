@@ -169,7 +169,7 @@ const COMBINATIONS: Combination[] = [
         .map((backend) => stack(monorepo, framework, backend)),
     ),
   ),
-  { name: 'monkilabs preset', options: { ...PRESETS.monkilabs, projectName: 'preset-app', preset: 'monkilabs' } },
+  { name: 'fullstack preset', options: { ...PRESETS.fullstack, projectName: 'preset-app', preset: 'fullstack' } },
 ];
 
 /**

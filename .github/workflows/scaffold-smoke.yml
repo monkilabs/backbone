@@ -26,12 +26,12 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - name: monkilabs-full
-            args: '--preset monkilabs'
+          - name: fullstack
+            args: '--preset fullstack'
             convex: true
             e2e: true
-          - name: monkilabs-lean
-            args: '--preset monkilabs --mobile none --payments none'
+          - name: fullstack-lean
+            args: '--preset fullstack --mobile none --payments none'
             convex: true
           # Its typecheck target is `astro check`, which nothing else here runs.
           # Off the rich-CI path: no workflow-YAML guard, no features package.
