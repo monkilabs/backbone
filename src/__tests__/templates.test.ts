@@ -438,13 +438,20 @@ describe('templates/ci token permissions and the coverage ratchet', () => {
 describe('templates/ci secret scan', () => {
   const workflow = () => read('ci/workflows/secret-scan.yml');
 
-  // A new secret fails the PR; main and the weekly run keep history clean.
-  it('scans each PR, main and the full history weekly with the shared workflow', () => {
+  // A new secret fails the PR; a push to main scans the commits it added, and
+  // the weekly run keeps the whole history clean.
+  it('scans each PR, each push to main and the full history weekly with the shared workflow', () => {
     const content = workflow();
     expect(content).toMatch(/^on:\n {2}pull_request:\n {2}push:\n {4}branches: \[main\]\n {2}schedule:/m);
     const found = jobs(content);
     expect(found.get('pr')).toContain('mode: pr');
     expect(found.get('pr')).toContain('base-ref: ${{ github.base_ref }}');
+    expect(found.get('push')).toContain("if: github.event_name == 'push'");
+    expect(found.get('push')).toContain('mode: push');
+    expect(found.get('push')).toContain('before: ${{ github.event.before }}');
+    expect(found.get('full')).toContain(
+      "if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'",
+    );
     expect(found.get('full')).toContain('mode: full');
     for (const block of found.values()) {
       expect(block).toMatch(/uses: monkilabs\/\.github\/\.github\/workflows\/secret-scan\.yml@[0-9a-f]{40} /);
