@@ -58,7 +58,7 @@ Convex Auth with the `Password` provider (`templates/backend/convex/auth.ts`); `
 2. Sign-up / sign-in / reset call `signIn('password', { flow })` with `signUp`, `signIn`, `email-verification`, `reset`, `reset-verification`.
 3. `ResendOTP` (verification) and `ResendOTPPasswordReset` (reset) send an 8-digit code, valid 900 s, through `packages/email` with `AUTH_RESEND_KEY` / `AUTH_EMAIL_FROM`.
 4. Signed-in password change: `passwordChange.requestPasswordChange` stores a code in `userSettings` and emails it; `confirmPasswordChange` checks code and expiry, rehashes the password and clears the code.
-5. On the monkilabs preset the auth pages use `useAuth` from `templates/packages/features/src/auth/useAuth.ts`; otherwise the generated `apps/web/src/lib/auth-actions.ts` (the `CONVEX_AUTH_ACTIONS` string in `convex.ts`).
+5. On the fullstack preset the auth pages use `useAuth` from `templates/packages/features/src/auth/useAuth.ts`; otherwise the generated `apps/web/src/lib/auth-actions.ts` (the `CONVEX_AUTH_ACTIONS` string in `convex.ts`).
 
 ## Key Files
 

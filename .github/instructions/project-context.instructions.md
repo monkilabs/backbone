@@ -24,7 +24,7 @@ bin/cli.mjs → dist/cli/index.js main()
        mkdtemp dir, then rename it to ./<name> (no partial output on failure)
 ```
 
-Generator order in `create.ts` is a contract — later generators read what earlier ones wrote: monorepo (creates root `package.json`) → framework, mobile, packages → backend (mutates root `package.json`) → shared libs (monkilabs preset only) → CMS → e2e → Vitest (Turborepo/Astro) → deployment → Stripe → Sentry → env setup → GitHub Actions (always) → docs → README (always) → Turborepo cleanup. The CLI makes no network calls; it only reads `templates/` and writes files.
+Generator order in `create.ts` is a contract — later generators read what earlier ones wrote: monorepo (creates root `package.json`) → framework, mobile, packages → backend (mutates root `package.json`) → shared libs (fullstack preset only) → CMS → e2e → Vitest (Turborepo/Astro) → deployment → Stripe → Sentry → env setup → GitHub Actions (always) → docs → README (always) → Turborepo cleanup. The CLI makes no network calls; it only reads `templates/` and writes files. The one exception is `--setup-db`, on request and after the scaffold is written: `src/cli/setupDb.ts` runs `npm install` and the new project's `npm run db:setup` (`templates/backend/convex-scripts/db-setup.mjs`).
 
 Versions used in more than one place live in `src/cli/versions.ts` (`TEMPLATE_VERSIONS`); `versions.test.ts` keeps `templates/nx/package.json` in agreement.
 
@@ -46,7 +46,7 @@ Versions used in more than one place live in `src/cli/versions.ts` (`TEMPLATE_VE
 | Path | Purpose |
 |------|---------|
 | `bin/cli.mjs` | npm `bin` entry; imports `dist/cli/index.js`, so build first |
-| `src/cli/` | CLI: `index.ts` dispatch, `args.ts` flags + `USAGE`, `prompts.ts`, `create.ts` pipeline, `check.ts`, `types.ts`, `versions.ts` |
+| `src/cli/` | CLI: `index.ts` dispatch, `args.ts` flags + `USAGE`, `prompts.ts`, `create.ts` pipeline, `setupDb.ts` (`--setup-db`), `check.ts`, `types.ts`, `versions.ts` |
 | `src/cli/generators/` | 30 generators: one per stack choice (nx, turborepo, nextjs, astro, convex, supabase, prisma, drizzle, playwright, cypress, dokku, …) plus `github-actions`, `docs`, `env-setup`, `shared-libs`, `readme` |
 | `src/index.ts` | Interactive-only entry (package `exports`); `bin` uses `src/cli/index.ts` |
 | `src/__tests__/` | Vitest suites; `generators/` mirrors `src/cli/generators/` against memfs; `templates.test.ts` reads the real `templates/` |
@@ -61,7 +61,7 @@ Versions used in more than one place live in `src/cli/versions.ts` (`TEMPLATE_VE
 
 | App | Production URL | Dev Port |
 |-----|---------------|----------|
-| `backbone` CLI | npm registry, `@monkilabs/backbone` (public) — `publish.yml` on push to `main`: bump from conventional-commit prefixes, test, build, publish, tag, GitHub release | None; `npm run dev` is `tsc --watch` |
+| `backbone` CLI | npm registry, `@monkilabs/backbone` (public) — `publish.yml` on push to `main`: from the tip of `main`, bump from conventional-commit prefixes, test, build, push the release commit + tag atomically, then publish and cut the GitHub release (a push rejected because `main` moved leaves the release to the run queued behind) | None; `npm run dev` is `tsc --watch` |
 
 ## Key Commands
 
@@ -74,7 +74,7 @@ npm run test                      # vitest run
 npm run verify:workflow-shells    # CI runs this, then tsc --noEmit, then npm test
 npx tsc --noEmit                  # type-check (tsconfig excludes src/__tests__)
 npm run check:drift -- --tinybear ../tinybear   # needs a tinybear checkout
-node <repo>/bin/cli.mjs my-app --preset monkilabs   # after build; writes ./my-app, so run from a scratch dir
+node <repo>/bin/cli.mjs my-app --preset fullstack   # after build; writes ./my-app, so run from a scratch dir
 ```
 
 ## Routes

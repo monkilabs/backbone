@@ -19,7 +19,7 @@ This repo has no UI. Browser tests apply to the projects it generates: Jest per 
 A monkilabs-preset scaffold, as `.github/workflows/scaffold-smoke.yml` builds it:
 
 - **App:** `web` (Next.js) on port 4200; `mobile` (Ionic, Vite) on port 4301
-- **Pre-test build:** `npm ci && npm run build` here; then from a scratch dir `node <repo>/bin/cli.mjs smoke-app --preset monkilabs`, and in `smoke-app/`: `npm install --no-audit --no-fund`, `NEXT_PUBLIC_CONVEX_URL=https://placeholder.convex.cloud npm run build`, `npx playwright install chromium --with-deps`
+- **Pre-test build:** `npm ci && npm run build` here; then from a scratch dir `node <repo>/bin/cli.mjs smoke-app --preset fullstack`, and in `smoke-app/`: `npm install --no-audit --no-fund`, `NEXT_PUBLIC_CONVEX_URL=https://placeholder.convex.cloud npm run build`, `npx playwright install chromium --with-deps`
 - **Start server:** none by hand — `apps/web-e2e/playwright.config.ts` starts `npx next start --port=4200` under `CI` (else `next dev`) from `apps/web`; mobile-e2e starts `npx nx serve mobile --port=4301`. Run `npx nx e2e web-e2e --configuration=ci` with the same `NEXT_PUBLIC_CONVEX_URL`
 
 ## Data Test IDs
@@ -52,7 +52,7 @@ Generated apps use Tailwind v4 (`@import "tailwindcss"`, `theme: {}`, no `@theme
 | `templates/apps/mobile-e2e/src/app-boot.spec.ts` | Ionic shell boots (`ion-app`, `ion-content`) |
 | Root `e2e/home.spec.ts` | Playwright off the Nx + Next.js path; string template in `src/cli/generators/playwright.ts` |
 | `cypress/e2e/home.cy.ts` | `--testing cypress`; string template in `src/cli/generators/cypress.ts` |
-| `.github/workflows/scaffold-smoke.yml` | This repo's integration test: scaffolds `monkilabs-full`, `monkilabs-lean`, `turbo-astro-scaffold-only`; the first two install, lint, test, build and prove the module-boundary ban with a negative lint; web e2e on `monkilabs-full` only |
+| `.github/workflows/scaffold-smoke.yml` | This repo's integration test: scaffolds `fullstack`, `fullstack-lean`, `turbo-astro-scaffold-only`; the first two install, lint, test, build and prove the module-boundary ban with a negative lint; web e2e on `fullstack` only |
 
 ## Reporting Format
 
