@@ -1,3 +1,5 @@
+<img src="https://cdn.jsdelivr.net/npm/@monkilabs/backbone/assets/backbone-logo-circle.svg" alt="Backbone logo" width="96" height="96">
+
 # BACKBONE
 
 Scaffold a production-ready monorepo for scalable projects. The interactive CLI lets you pick your stack — monorepo tool, framework, backend, CMS, testing, deployment, mobile, and optional packages — then generates a fully wired workspace.
