@@ -33,9 +33,9 @@ afterEach(async () => {
 
 const scaffold = async (overrides: Partial<CliOptions>) => {
   const options: CliOptions = {
-    ...structuredClone(PRESETS.monkilabs),
+    ...structuredClone(PRESETS.fullstack),
     projectName: 'app',
-    preset: 'monkilabs',
+    preset: 'fullstack',
     ...overrides,
   };
   await create(options);

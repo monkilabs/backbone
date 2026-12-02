@@ -10,7 +10,7 @@ const TEMPLATES_ROOT = join(
 );
 
 /**
- * The layered shared-library architecture, scaffolded for the monkilabs
+ * The layered shared-library architecture, scaffolded for the fullstack
  * preset. `ui`, `email`, and `llm` are handled by their own generators.
  */
 const SHARED_PACKAGES = ['platform', 'i18n', 'util', 'api', 'domain', 'features'];
@@ -83,7 +83,7 @@ async function patchTsconfigPaths(
 }
 
 /**
- * Scaffolds the layered shared-library architecture (monkilabs preset):
+ * Scaffolds the layered shared-library architecture (fullstack preset):
  *
  * - `packages/{platform,i18n,util,api,domain,features}` with scope/type tags
  * - web overlay: root layout + adapter providers, auth pages become thin

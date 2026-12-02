@@ -1,7 +1,7 @@
 # Template sync — keeping templates aligned with tinybear
 
 The `templates/` tree is derived from the tinybear repo (the reference
-implementation of the monkilabs preset). Two guards keep it from rotting:
+implementation of the fullstack preset). Two guards keep it from rotting:
 
 - **Provenance half** — `templates/SYNC-MANIFEST.json` maps each template
   file to its tinybear source path and records the last-synced tinybear

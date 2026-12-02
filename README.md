@@ -8,15 +8,15 @@ Scaffold a production-ready monorepo for scalable projects. The interactive CLI 
 # Interactive — walks you through each choice
 npx @monkilabs/backbone my-app
 
-# Non-interactive — the MonkiLabs golden path:
+# Non-interactive — the golden path:
 # Nx + Next.js + Convex + Playwright + Dokku + Ionic + Stripe, Jest-tested
-npx @monkilabs/backbone my-app --preset monkilabs
+npx @monkilabs/backbone my-app --preset fullstack
 
 # Preset with overrides
-npx @monkilabs/backbone my-app --preset monkilabs --mobile none --payments none
+npx @monkilabs/backbone my-app --preset fullstack --mobile none --payments none
 
 # The golden path with a working local database and you as its admin, no prompt
-npx @monkilabs/backbone my-app --preset monkilabs --setup-db --admin you@example.com
+npx @monkilabs/backbone my-app --preset fullstack --setup-db --admin you@example.com
 
 # Audit an existing repo against the minimal MonkiLabs requirements
 npx @monkilabs/backbone check ../my-repo
@@ -64,15 +64,15 @@ The script:
 `apps/web-e2e/src/auth/session.spec.ts` then signs that user in, and signs a
 new one up with the code from the caught email. Both specs ask the backend
 who the browser's session is. Without the backend, as in a local `nx e2e`,
-they skip. The `monkilabs-full` entry of backbone's scaffold smoke test runs
+they skip. The `fullstack` entry of backbone's scaffold smoke test runs
 the same script.
 
 ## Non-interactive usage
 
-Every prompt has a matching flag; any flag skips its prompt. `--preset` (or `--yes`) makes the run fully non-interactive — anything not set by a flag falls back to the `monkilabs` preset defaults, and when the resolved stack stays preset-shaped (Nx + Next.js + Convex) the full preset architecture is scaffolded. Run `npx @monkilabs/backbone --help` for the full list.
+Every prompt has a matching flag; any flag skips its prompt. `--preset` (or `--yes`) makes the run fully non-interactive — anything not set by a flag falls back to the `fullstack` preset defaults, and when the resolved stack stays preset-shaped (Nx + Next.js + Convex) the full preset architecture is scaffolded. Run `npx @monkilabs/backbone --help` for the full list.
 
 ```
---preset monkilabs
+--preset fullstack
 --monorepo nx|turborepo          --framework nextjs|astro
 --backend convex|supabase|prisma|drizzle
 --cms sanity|contentful|strapi|none
@@ -110,7 +110,7 @@ Auth comes with the backend. Convex and Supabase bring an auth provider, so a Ne
 
 ## Check an existing repo
 
-`backbone check` audits any existing repository against the **minimal MonkiLabs requirements** — the baseline every MonkiLabs repo should meet, derived from what the `monkilabs` preset scaffolds:
+`backbone check` audits any existing repository against the **minimal MonkiLabs requirements** — the baseline every MonkiLabs repo should meet, derived from what the `fullstack` preset scaffolds:
 
 ```bash
 npx @monkilabs/backbone check           # audit the current directory
@@ -142,7 +142,7 @@ Must start with a lowercase letter, contain only lowercase letters, digits, hyph
 
 ## Generated project structure
 
-The exact layout depends on your choices. The `monkilabs` preset produces:
+The exact layout depends on your choices. The `fullstack` preset produces:
 
 ```
 my-app/

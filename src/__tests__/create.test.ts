@@ -434,9 +434,9 @@ describe('create()', () => {
     });
   });
 
-  describe('monkilabs preset', () => {
+  describe('fullstack preset', () => {
     it('generates the shared-library architecture', async () => {
-      const opts = makeOptions({ preset: 'monkilabs', deployment: 'dokku', payments: 'stripe' });
+      const opts = makeOptions({ preset: 'fullstack', deployment: 'dokku', payments: 'stripe' });
       await create(opts);
       expect(generateSharedLibs).toHaveBeenCalledWith('test-app', expect.any(String), opts);
     });
@@ -449,7 +449,7 @@ describe('create()', () => {
     it('rejects preset overrides that break the architecture', async () => {
       await expect(
         create(makeOptions({
-          preset: 'monkilabs',
+          preset: 'fullstack',
           backend: 'supabase',
         })),
       ).rejects.toThrow(/backend must be "convex"/);
@@ -457,7 +457,7 @@ describe('create()', () => {
     });
 
     it('allows disabling mobile within the preset', async () => {
-      await create(makeOptions({ preset: 'monkilabs', mobile: 'none' }));
+      await create(makeOptions({ preset: 'fullstack', mobile: 'none' }));
       expect(generateSharedLibs).toHaveBeenCalledOnce();
       expect(generateIonicApp).not.toHaveBeenCalled();
     });

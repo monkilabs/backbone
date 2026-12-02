@@ -130,7 +130,7 @@ export async function create(options: CliOptions): Promise<void> {
     );
   }
 
-  if (options.preset === 'monkilabs') {
+  if (options.preset === 'fullstack') {
     const violations: string[] = [];
     if (options.monorepo !== 'nx') violations.push(`monorepo must be "nx" (got "${options.monorepo}")`);
     if (options.framework !== 'nextjs') violations.push(`framework must be "nextjs" (got "${options.framework}")`);
@@ -138,7 +138,7 @@ export async function create(options: CliOptions): Promise<void> {
     if (options.mobile === 'expo') violations.push('mobile must be "ionic" or "none" (expo is not wired into the shared-library architecture)');
     if (violations.length > 0) {
       throw new Error(
-        'The monkilabs preset scaffolds the shared-library architecture, which is built on ' +
+        'The fullstack preset scaffolds the shared-library architecture, which is built on ' +
         `Nx + Next.js + Convex: ${violations.join('; ')}. Drop the conflicting override or the --preset flag.`,
       );
     }
@@ -244,10 +244,10 @@ export async function create(options: CliOptions): Promise<void> {
       throw new Error(`Unsupported backend option: ${options.backend as string}`);
     }
 
-    // Shared-library architecture (monkilabs preset) — after the framework,
+    // Shared-library architecture (fullstack preset) — after the framework,
     // packages, and backend generators: it overlays apps/web + apps/mobile
     // files and re-points the auth pages at the features package.
-    if (options.preset === 'monkilabs') {
+    if (options.preset === 'fullstack') {
       spinner.start('Generating shared library architecture…');
       await generateSharedLibs(options.projectName, tempDir, options);
       spinner.stop('Shared libraries created');

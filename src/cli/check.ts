@@ -22,7 +22,7 @@ export interface CheckReport {
 export const CHECK_USAGE = `Usage: backbone check [path] [--fix-commands]
 
 Audit an existing repo against the minimal MonkiLabs requirements (derived
-from the monkilabs preset). Path defaults to the current directory.
+from the fullstack preset). Path defaults to the current directory.
 
 Required checks must pass for a repo to meet the baseline; recommended
 checks flag golden-path conveniences worth adopting.
@@ -384,7 +384,7 @@ Prove it works: add a temporary banned import in a shared package, confirm lint 
 
   'ci-workflow': `Create .github/workflows/ci.yml running on pull_request (and pushes to non-main branches) with a concurrency group.
 Steps: checkout, setup-node pinned to the repo's Node version with npm cache, \`npm ci\`, then the repo's own lint, test, and build scripts.
-Model it on the MonkiLabs preset CI: fail fast, no deploy steps in ci.yml. Validate the YAML and, if the gh CLI is available, confirm the workflow triggers on the next push.`,
+Model it on the fullstack preset CI: fail fast, no deploy steps in ci.yml. Validate the YAML and, if the gh CLI is available, confirm the workflow triggers on the next push.`,
 
   'unit-tests': `Set up a unit-test runner. Follow the workspace's shape: Nx workspaces get Jest via @nx/jest (root jest.preset.cjs, per-project jest.config); Turborepo/standalone repos get Vitest (vitest.config.ts).
 Wire it into \`npm test\`, and add at least one meaningful test for existing pure logic (a real assertion on a real function — not expect(true).toBe(true)).
@@ -415,7 +415,7 @@ Activate it with a package.json prepare script: \`"prepare": "git rev-parse --gi
 Test it: make a trivial commit and push to a scratch branch (or run the hook directly) to confirm it executes and passes.`,
 
   'dependency-updates': `Add .github/dependabot.yml covering the ecosystems this repo actually has (npm at the root; github-actions; docker if there's a Dockerfile).
-Match the MonkiLabs preset: weekly schedule, grouped minors/patches, and — the load-bearing rule — ignore ALL semver-majors.
+Match the fullstack preset: weekly schedule, grouped minors/patches, and — the load-bearing rule — ignore ALL semver-majors.
 Why majors are ignored: tag.yml derives the release bump from the conventional-commit prefix, and Dependabot has exactly one prefix per ecosystem. Left unhandled, a breaking upgrade merges as \`fix(deps):\` and gets published as a PATCH. Use prefix \`fix(deps)\` (never \`feat(\`, which would make every bump cut a minor).
 If a renovate.json is present, delete it in the same change — the Renovate app is uninstalled org-wide, so it produces nothing and only looks like coverage.`,
 

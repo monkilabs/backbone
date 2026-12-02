@@ -30,7 +30,7 @@ function makeOptions(overrides: Partial<CliOptions> = {}): CliOptions {
     packages: { uiLib: true, emailLib: true, llmLib: true },
     payments: 'stripe',
     observability: 'none',
-    preset: 'monkilabs',
+    preset: 'fullstack',
     ...overrides,
   };
 }
@@ -64,7 +64,7 @@ describe('generateDocs', () => {
     expect(vol.existsSync(join(OUT_DIR, 'docs/README.md'))).toBe(true);
   });
 
-  it('writes the architecture ADR only for the monkilabs preset', async () => {
+  it('writes the architecture ADR only for the fullstack preset', async () => {
     seed();
     const { generateDocs } = await import('../../cli/generators/docs.js');
     await generateDocs('my-project', OUT_DIR, makeOptions());

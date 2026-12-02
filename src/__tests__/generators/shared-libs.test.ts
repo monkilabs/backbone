@@ -53,7 +53,7 @@ function makeOptions(overrides: Partial<CliOptions> = {}): CliOptions {
     packages: { uiLib: true, emailLib: true, llmLib: true },
     payments: 'stripe',
     observability: 'none',
-    preset: 'monkilabs',
+    preset: 'fullstack',
     ...overrides,
   };
 }
