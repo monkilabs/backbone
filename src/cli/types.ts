@@ -64,21 +64,21 @@ export interface CliOptions {
   /**
    * Set by an explicit `--preset`, or by `--yes` when the resolved stack is
    * still preset-shaped (nx + nextjs + convex). Generators use it to emit
-   * preset-only assets (e.g. the monkilabs shared-library architecture);
+   * preset-only assets (e.g. the fullstack shared-library architecture);
    * `--yes` with divergent flags borrows the preset's *values* only.
    */
   preset?: PresetChoice;
 }
 
-export type PresetChoice = 'monkilabs';
+export type PresetChoice = 'fullstack';
 
 /**
- * Opinionated stack presets. `monkilabs` is the golden path:
+ * Opinionated stack presets. `fullstack` is the golden path:
  * Nx + Next.js + Convex + Playwright + Dokku + Ionic + Stripe, Jest-tested.
  * Provenance and rationale: docs/tinybear-template-alignment-plan.md.
  */
 export const PRESETS: Record<PresetChoice, Omit<CliOptions, 'projectName' | 'preset'>> = {
-  monkilabs: {
+  fullstack: {
     monorepo: 'nx',
     framework: 'nextjs',
     backend: 'convex',

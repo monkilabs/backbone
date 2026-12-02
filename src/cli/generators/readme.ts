@@ -409,7 +409,7 @@ function buildEnvExample(options: CliOptions): string {
 function buildRichReadme(projectName: string, options: CliOptions): string {
   const { mobile, packages, payments, deployment, preset } = options;
   const hasMobile = mobile === 'ionic';
-  const isPreset = preset === 'monkilabs';
+  const isPreset = preset === 'fullstack';
   const scope = `@${projectName}`;
 
   const stackRows = [
@@ -457,7 +457,7 @@ function buildRichReadme(projectName: string, options: CliOptions): string {
     `# ${projectName}`,
     '',
     'Monorepo scaffolded with [@monkilabs/backbone](https://www.npmjs.com/package/@monkilabs/backbone)' +
-      (isPreset ? ' (`monkilabs` preset).' : '.'),
+      (isPreset ? ' (`fullstack` preset).' : '.'),
     '',
     '## Tech Stack',
     '',

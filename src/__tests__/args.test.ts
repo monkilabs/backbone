@@ -92,9 +92,9 @@ describe('parseCliArgs()', () => {
 
   describe('--preset', () => {
     it('fills provided from the preset and marks nonInteractive', () => {
-      const parsed = parseCliArgs(['my-app', '--preset', 'monkilabs']);
+      const parsed = parseCliArgs(['my-app', '--preset', 'fullstack']);
       expect(parsed.nonInteractive).toBe(true);
-      expect(parsed.provided.preset).toBe('monkilabs');
+      expect(parsed.provided.preset).toBe('fullstack');
       expect(parsed.provided.monorepo).toBe('nx');
       expect(parsed.provided.framework).toBe('nextjs');
       expect(parsed.provided.backend).toBe('convex');
@@ -105,7 +105,7 @@ describe('parseCliArgs()', () => {
     });
 
     it('lets explicit flags override preset values', () => {
-      const parsed = parseCliArgs(['my-app', '--preset', 'monkilabs', '--mobile', 'none', '--payments', 'none']);
+      const parsed = parseCliArgs(['my-app', '--preset', 'fullstack', '--mobile', 'none', '--payments', 'none']);
       expect(parsed.provided.mobile).toBe('none');
       expect(parsed.provided.payments).toBe('none');
       expect(parsed.provided.backend).toBe('convex');
@@ -115,10 +115,17 @@ describe('parseCliArgs()', () => {
       expect(() => parseCliArgs(['my-app', '--preset', 'unicorn'])).toThrow(UsageError);
     });
 
+    // The preset was renamed from `monkilabs` in 1.0.0 with no alias; scripts
+    // still passing the old name must fail loudly and point at the new one.
+    it('rejects the removed monkilabs preset and lists fullstack', () => {
+      expect(() => parseCliArgs(['my-app', '--preset', 'monkilabs'])).toThrow(UsageError);
+      expect(() => parseCliArgs(['my-app', '--preset', 'monkilabs'])).toThrow(/Available presets: fullstack\./);
+    });
+
     it('does not mutate the PRESETS constant via overrides', () => {
-      const parsed = parseCliArgs(['my-app', '--preset', 'monkilabs', '--packages', 'none']);
+      const parsed = parseCliArgs(['my-app', '--preset', 'fullstack', '--packages', 'none']);
       expect(parsed.provided.packages).toEqual({ uiLib: false, emailLib: false, llmLib: false });
-      expect(PRESETS.monkilabs.packages).toEqual({ uiLib: true, emailLib: true, llmLib: true });
+      expect(PRESETS.fullstack.packages).toEqual({ uiLib: true, emailLib: true, llmLib: true });
     });
   });
 
@@ -136,16 +143,16 @@ describe('parseCliArgs()', () => {
 });
 
 describe('resolveNonInteractiveOptions()', () => {
-  it('--yes alone resolves to the full monkilabs preset, architecture included', () => {
+  it('--yes alone resolves to the full fullstack preset, architecture included', () => {
     const parsed = parseCliArgs(['my-app', '--yes']);
     const options = resolveNonInteractiveOptions('my-app', parsed);
-    expect(options).toEqual({ ...PRESETS.monkilabs, projectName: 'my-app', preset: 'monkilabs' });
+    expect(options).toEqual({ ...PRESETS.fullstack, projectName: 'my-app', preset: 'fullstack' });
   });
 
   it('--yes with preset-shaped overrides still claims the preset', () => {
     const parsed = parseCliArgs(['my-app', '--yes', '--mobile', 'none', '--payments', 'none']);
     const options = resolveNonInteractiveOptions('my-app', parsed);
-    expect(options.preset).toBe('monkilabs');
+    expect(options.preset).toBe('fullstack');
     expect(options.mobile).toBe('none');
   });
 
@@ -157,13 +164,13 @@ describe('resolveNonInteractiveOptions()', () => {
   });
 
   it('marks the preset when --preset was passed', () => {
-    const parsed = parseCliArgs(['my-app', '--preset', 'monkilabs']);
+    const parsed = parseCliArgs(['my-app', '--preset', 'fullstack']);
     const options = resolveNonInteractiveOptions('my-app', parsed);
-    expect(options.preset).toBe('monkilabs');
+    expect(options.preset).toBe('fullstack');
   });
 
   it('applies flag overrides on top of the preset', () => {
-    const parsed = parseCliArgs(['my-app', '--preset', 'monkilabs', '--mobile', 'none', '--packages', 'email,llm']);
+    const parsed = parseCliArgs(['my-app', '--preset', 'fullstack', '--mobile', 'none', '--packages', 'email,llm']);
     const options = resolveNonInteractiveOptions('my-app', parsed);
     expect(options.mobile).toBe('none');
     expect(options.packages).toEqual({ uiLib: false, emailLib: true, llmLib: true });

@@ -233,12 +233,12 @@ describe('collectOptions()', () => {
         packages: { uiLib: true, emailLib: true, llmLib: true },
         payments: 'stripe',
         observability: 'none',
-        preset: 'monkilabs',
+        preset: 'fullstack',
       });
 
       expect(vi.mocked(clack.select)).not.toHaveBeenCalled();
       expect(vi.mocked(clack.multiselect)).not.toHaveBeenCalled();
-      expect(result.preset).toBe('monkilabs');
+      expect(result.preset).toBe('fullstack');
       expect(result.projectName).toBe('my-app');
     });
 

@@ -53,7 +53,7 @@ describe('the Nx workspace scaffold', () => {
 
   beforeAll(async () => {
     outDir = mkdtempSync(join(tmpdir(), 'backbone-package-files-'));
-    await generateNxWorkspace('demo', outDir, { ...PRESETS.monkilabs, projectName: 'demo', preset: 'monkilabs' });
+    await generateNxWorkspace('demo', outDir, { ...PRESETS.fullstack, projectName: 'demo', preset: 'fullstack' });
   });
 
   afterAll(() => {
