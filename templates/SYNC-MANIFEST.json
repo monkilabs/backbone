@@ -147,7 +147,7 @@
     {
       "template": "templates/ci/workflows/secret-scan.yml",
       "source": ".github/workflows/secret-scan.yml",
-      "notes": "Added in MON-695 (c2b75c80, ad70d66b). Upstream's file, with comments reworded: it calls the public reusable scan in monkilabs/.github, pinned to the same SHA as upstream (main as of 2026-09-19), so a fix lands once for every repo. That shared job runs on ubuntu-24.04-arm and needs the caller's .infisical-scan.toml (templates/ci/infisical-scan.toml). It is written on the rich CI path only."
+      "notes": "Added in MON-695 (c2b75c80, ad70d66b). Upstream's file, with comments reworded: it calls the public reusable scan in monkilabs/.github, pinned to the same SHA as upstream (main as of 2026-12-01), so a fix lands once for every repo. Pull requests scan the commits they add, a push to main scans <before>..HEAD (the shared workflow falls back to the full history when the allowlist changed or the range is unknown), and the weekly or manual run scans the full history. That shared job runs on ubuntu-slim and needs the caller's .infisical-scan.toml (templates/ci/infisical-scan.toml). It is written on the rich CI path only."
     },
     {
       "template": "templates/ci/workflows/deploy.yml",
