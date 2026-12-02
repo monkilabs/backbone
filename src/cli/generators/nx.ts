@@ -131,6 +131,7 @@ export async function generateNxWorkspace(
     delete deps['@ionic/react'];
     delete deps['@ionic/react-router'];
     delete deps['@capacitor/core'];
+    delete deps['@capacitor/android'];
     delete deps['react-router-dom'];
     delete devDeps['@nxext/ionic-react'];
     delete devDeps['@capacitor/cli'];
