@@ -23,7 +23,7 @@
   },
   "devDependencies": {
     "@auth/core": "^0.41.2",
-    "@convex-dev/auth": "^0.0.98",
+    "@convex-dev/auth": "^0.0.99",
     "@supabase/supabase-js": "^2.119.2",
     "@types/node": "^22.20.7",
     "convex": "^1.51.0",
