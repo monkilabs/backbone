@@ -28,7 +28,7 @@ jobs:
       # 22 on purpose, and deliberately BEHIND the 24 the templates target:
       # it is this package's `engines` floor, so CI proves the CLI still runs on
       # the oldest Node we claim to support.
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: 22
           cache: npm
