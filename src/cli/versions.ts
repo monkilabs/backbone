@@ -13,7 +13,7 @@ export const TEMPLATE_VERSIONS = {
   // backbone's devDependency matches, so the auth tests run on the release
   // generated apps install. Dependabot raises the devDependency; raise this
   // with it, or convex-auth/library.test.ts fails.
-  convex: '^1.51.0',
+  convex: '^1.51.1',
   // A caret on 0.0.x allows this release only. convex/auth.ts wraps the
   // library's internals (Password's options.authorize, its error strings), so
   // read the diff and run the auth tests before moving it. In 0.0.99 a sign-up
@@ -32,7 +32,7 @@ export const TEMPLATE_VERSIONS = {
   // status supabase-js reports, whose error classes changed within 2.x
   // (2.110 reports a 5xx as AuthRetryableFetchError). backbone's devDependency
   // matches, so its tests run the version generated apps install.
-  supabaseJs: '^2.119.2',
+  supabaseJs: '^2.120.0',
   astro: '^5.0.0',
   astrojsNode: '^9.0.0',
   astrojsCheck: '^0.9.0',

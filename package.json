@@ -24,9 +24,9 @@
   "devDependencies": {
     "@auth/core": "^0.41.2",
     "@convex-dev/auth": "^0.0.99",
-    "@supabase/supabase-js": "^2.119.2",
+    "@supabase/supabase-js": "^2.120.0",
     "@types/node": "^22.20.7",
-    "convex": "^1.51.0",
+    "convex": "^1.51.1",
     "memfs": "^4.80.1",
     "oslo": "^1.2.1",
     "typescript": "^5.0.0",

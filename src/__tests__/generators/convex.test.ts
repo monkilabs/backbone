@@ -100,7 +100,7 @@ describe('generateConvex', () => {
     const pkg = JSON.parse(
       vol.readFileSync(join(OUT_DIR, 'package.json'), 'utf8') as string,
     );
-    expect(pkg.dependencies?.convex).toBe('^1.51.0');
+    expect(pkg.dependencies?.convex).toBe('^1.51.1');
   });
 
   it('does NOT write supabase config files', async () => {
@@ -152,7 +152,7 @@ describe('generateConvex', () => {
     const pkg = JSON.parse(
       vol.readFileSync(join(OUT_DIR, 'package.json'), 'utf8') as string,
     );
-    expect(pkg.dependencies?.convex).toBe('^1.51.0');
+    expect(pkg.dependencies?.convex).toBe('^1.51.1');
     // A caret on 0.0.x pins one release: convex/auth.ts wraps the library's
     // internals, so a newer one must be checked before projects get it.
     expect(pkg.dependencies?.['@convex-dev/auth']).toBe('^0.0.99');
