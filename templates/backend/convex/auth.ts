@@ -20,6 +20,12 @@ const CREDENTIAL_ERRORS = new Set(['InvalidAccountId', 'InvalidSecret', 'TooMany
 // as an outage.
 const CODE_ERRORS = new Set(['Invalid code', 'Could not verify code']);
 
+// The library's plain errors when two sign-ups for one address race each
+// other and the second finds the first's account: the address is taken, and
+// since 0.0.99 a locked-out account gets the second. Both answer as any taken
+// address does, so a sign-up tells nothing about the lockout.
+const RACING_SIGN_UP_ERRORS = [/^Account .* already exists$/, /^Sign-up refused for existing account .*: too many failed attempts$/];
+
 /** The flows that check an emailed code. */
 const CODE_FLOWS = new Set(['email-verification', 'reset-verification']);
 
@@ -57,8 +63,7 @@ function toCodeFlowError(e: unknown): unknown {
 export function toClientAuthError(e: unknown): unknown {
   const message = messageOf(e);
   if (CREDENTIAL_ERRORS.has(message)) return new ConvexError({ code: 'InvalidCredentials' });
-  // The library's refusal when two sign-ups for one address race each other.
-  if (/^Account .* already exists$/.test(message)) return new ConvexError({ code: 'AccountExists' });
+  if (RACING_SIGN_UP_ERRORS.some((pattern) => pattern.test(message))) return new ConvexError({ code: 'AccountExists' });
   return e;
 }
 
@@ -187,8 +192,9 @@ export function passwordWithSafeErrors(config: PasswordConfig): ReturnType<typeo
       }
     }
     // The library's sign-up for an existing address signs that account in when
-    // the password matches, and doesn't count a wrong one toward the lockout:
-    // a password-guessing endpoint with no limit. Refuse before it compares.
+    // the password matches: a second sign-in, which before 0.0.99 didn't count
+    // a wrong password toward the lockout either. Refuse before it compares, so
+    // a sign-up for a taken address answers AccountExists whatever the password.
     if (flow === 'signUp') {
       // A sign-up takes no code. Given one, the library creates the account,
       // sends no code and fails to verify the one given, leaving the account
