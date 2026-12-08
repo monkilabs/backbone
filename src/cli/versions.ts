@@ -13,14 +13,17 @@ export const TEMPLATE_VERSIONS = {
   // backbone's devDependency matches, so the auth tests run on the release
   // generated apps install. Dependabot raises the devDependency; raise this
   // with it, or convex-auth/library.test.ts fails.
-  convex: '^1.51.0',
+  convex: '^1.51.1',
   // A caret on 0.0.x allows this release only. convex/auth.ts wraps the
   // library's internals (Password's options.authorize, its error strings), so
-  // read the diff and run the auth tests before moving it. 0.0.98 ties a code
-  // to the accountId or params.email it is used with, which codeMustBelongToEmail
-  // already required; Password, its errors and the auth tables are unchanged.
-  convexDevAuth: '^0.0.98',
-  // The peer range @convex-dev/auth 0.0.98 asks for (unchanged since 0.0.96).
+  // read the diff and run the auth tests before moving it. In 0.0.99 a sign-up
+  // for an address with an account counts a wrong password toward the lockout
+  // and refuses a locked account with a new error. convex/auth.ts refuses such
+  // a sign-up before the library runs, and answers that error, which only two
+  // racing sign-ups can meet, as AccountExists. Password, the code checks and
+  // the auth tables are unchanged.
+  convexDevAuth: '^0.0.99',
+  // The peer range @convex-dev/auth 0.0.99 asks for (unchanged since 0.0.96).
   authCore: '^0.41.2',
   // The code senders import oslo/crypto. @convex-dev/auth brought it along
   // until 0.0.96 moved to @oslojs, so the generated app now declares it.
@@ -29,7 +32,7 @@ export const TEMPLATE_VERSIONS = {
   // status supabase-js reports, whose error classes changed within 2.x
   // (2.110 reports a 5xx as AuthRetryableFetchError). backbone's devDependency
   // matches, so its tests run the version generated apps install.
-  supabaseJs: '^2.119.2',
+  supabaseJs: '^2.120.0',
   astro: '^5.0.0',
   astrojsNode: '^9.0.0',
   astrojsCheck: '^0.9.0',

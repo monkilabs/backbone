@@ -112,8 +112,7 @@ describe('sign-up', () => {
 
     const caught = await authorize(signUp, ctx).catch((e: unknown) => e);
 
-    // The library would sign the account in with a matching password, and not
-    // count a wrong one toward the lockout.
+    // The library would sign the account in with a matching password.
     expect(codeOf(caught)).toEqual({ code: 'AccountExists' });
     expect(providerAuthorize).not.toHaveBeenCalled();
     expect(retrieveAccount).toHaveBeenCalledWith(ctx, { provider: 'password', account: { id: 'ada@example.com' } });
@@ -146,8 +145,12 @@ describe('sign-up', () => {
     expect(providerAuthorize).toHaveBeenCalledWith(signUp, ctx);
   });
 
-  it('turns the library\'s "already exists" from a racing sign-up into AccountExists', async () => {
-    const authorize = authorizeWith(throwing('Account ada@example.com already exists'));
+  it.each([
+    ['"already exists"', 'Account ada@example.com already exists'],
+    // 0.0.99 refuses a locked-out account this way.
+    ['lockout refusal', 'Sign-up refused for existing account ada@example.com: too many failed attempts'],
+  ])('turns the library\'s %s from a racing sign-up into AccountExists', async (_case, message) => {
+    const authorize = authorizeWith(throwing(message));
 
     const caught = await authorize(signUp, actionCtx()).catch((e: unknown) => e);
 
