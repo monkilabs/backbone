@@ -22,6 +22,9 @@ jobs:
     # ARM: $0.005 a minute against $0.006 for x64 (MON-783). Lint, typecheck and
     # Vitest run the same on arm64.
     runs-on: ubuntu-24.04-arm
+    # The last 20 green runs took 39 s at most; a hung step fails in minutes,
+    # not at GitHub's 6-hour default.
+    timeout-minutes: 5
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 

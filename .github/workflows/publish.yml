@@ -11,6 +11,10 @@ concurrency:
 jobs:
   publish:
     runs-on: ubuntu-latest
+    # The last 20 green runs took 80 s at most. Roomier than 3x: a run cut off
+    # between pushing the release tag and `npm publish` leaves a tag with no
+    # package behind it.
+    timeout-minutes: 10
     # Skip version-bump commits to prevent infinite loops
     if: "!startsWith(github.event.head_commit.message, 'chore: release v')"
     permissions:

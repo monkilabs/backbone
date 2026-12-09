@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
+import './zod';
 import { z } from 'zod';
 import { AuthCard, Input, Button, FormAlert } from '@ui';
 import { Link, useRouter } from '{{scope}}/platform';

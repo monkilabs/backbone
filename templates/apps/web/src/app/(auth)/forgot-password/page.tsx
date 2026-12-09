@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
+import '../../../lib/zod';
 import { z } from 'zod';
 import { AuthCard, Input, Button, FormAlert } from '@ui';
 import { useAuth } from '../../../lib/auth-actions';

@@ -48,7 +48,11 @@ export function contentSecurityPolicy(env: BackendEnv): string {
   const sockets = origins.map((origin) => origin.replace(/^http/, 'ws'));
   return [
     "default-src 'self'",
-    "script-src 'self' 'unsafe-inline' 'unsafe-eval'",
+    // No 'unsafe-eval': a production build never evals. React's development
+    // build does, but next.config.ts sends no headers under `next dev`. Zod
+    // probes for eval when it builds its first schema; src/lib/zod.ts turns
+    // that probe off, so form pages log no violation.
+    "script-src 'self' 'unsafe-inline'",
     "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
     ["img-src 'self' data: blob:", ...origins].join(' '),
     "font-src 'self' data: https://fonts.gstatic.com",

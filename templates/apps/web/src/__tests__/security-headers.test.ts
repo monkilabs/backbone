@@ -53,6 +53,11 @@ describe('the Content-Security-Policy', () => {
     expect(() => contentSecurityPolicy({ NEXT_PUBLIC_CONVEX_URL: value })).toThrow('NEXT_PUBLIC_CONVEX_URL');
   });
 
+  // A production build never evals, and src/lib/zod.ts turns zod's eval probe off.
+  it('lets no script eval', () => {
+    expect(directive(contentSecurityPolicy({}), 'script-src')).toBe("script-src 'self' 'unsafe-inline'");
+  });
+
   it('keeps the rest of the policy and the other headers', () => {
     const headers = securityHeaders({ NEXT_PUBLIC_CONVEX_URL: 'https://happy-otter-123.convex.cloud' });
     const csp = headers.find((header) => header.key === 'Content-Security-Policy')?.value ?? '';
