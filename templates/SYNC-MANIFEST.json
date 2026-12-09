@@ -416,17 +416,17 @@
     {
       "template": "templates/packages/features/src/auth/SignInScreen.tsx",
       "source": "packages/features/src/auth/SignInScreen.tsx",
-      "notes": "golden-path screen, simplified: sign-in with the VerifyEmailStep code step (3e35bd74, MON-595) and router.push on success; field checks worded from auth.validation in the catalogs; no AppTrustSidePanel, no magic-link token from useSearchParams. {{scope}} platform/i18n imports. Reviewed through 6406abc (6 Nov 2026, MON-695): the other upstream commits since 728956e that touch it carry nothing more for the template (TinyBear product changes, or changes ported above in substance): 84a0d74e, bdafb3b1, 9a4e6173, b97c56d2. Imports `z` from ./zod (template-only, zod JIT off for the web CSP), not from zod."
+      "notes": "golden-path screen, simplified: sign-in with the VerifyEmailStep code step (3e35bd74, MON-595) and router.push on success; field checks worded from auth.validation in the catalogs; no AppTrustSidePanel, no magic-link token from useSearchParams. {{scope}} platform/i18n imports. Reviewed through 6406abc (6 Nov 2026, MON-695): the other upstream commits since 728956e that touch it carry nothing more for the template (TinyBear product changes, or changes ported above in substance): 84a0d74e, bdafb3b1, 9a4e6173, b97c56d2. Imports ./zod (template-only, zod JIT off for the web CSP) before it imports `z` from zod."
     },
     {
       "template": "templates/packages/features/src/auth/SignUpScreen.tsx",
       "source": "packages/features/src/auth/SignUpScreen.tsx",
-      "notes": "as SignInScreen.tsx: names, email, password + confirmation, field checks from auth.validation, and the VerifyEmailStep code step; no closed-beta invite code (isClosedBeta), AppTrustSidePanel or localized links. MON-687's sign-up hardening is not ported, an open product decision: 49dbab03. Reviewed through 6406abc (6 Nov 2026, MON-695): the other upstream commits since 728956e that touch it carry nothing more for the template (TinyBear product changes, or changes ported above in substance): 84a0d74e, bdafb3b1, 5bf1989f, 9a4e6173, a4d743c0, 484263dd, e86f9eca, 3e35bd74, 6386f173. Imports `z` from ./zod (template-only, zod JIT off for the web CSP), not from zod."
+      "notes": "as SignInScreen.tsx: names, email, password + confirmation, field checks from auth.validation, and the VerifyEmailStep code step; no closed-beta invite code (isClosedBeta), AppTrustSidePanel or localized links. MON-687's sign-up hardening is not ported, an open product decision: 49dbab03. Reviewed through 6406abc (6 Nov 2026, MON-695): the other upstream commits since 728956e that touch it carry nothing more for the template (TinyBear product changes, or changes ported above in substance): 84a0d74e, bdafb3b1, 5bf1989f, 9a4e6173, a4d743c0, 484263dd, e86f9eca, 3e35bd74, 6386f173. Imports ./zod (template-only, zod JIT off for the web CSP) before it imports `z` from zod."
     },
     {
       "template": "templates/packages/features/src/auth/ForgotPasswordScreen.tsx",
       "source": "packages/features/src/auth/ForgotPasswordScreen.tsx",
-      "notes": "the request step, answered neutrally as upstream does since b97c56d2 (MON-587), and a code + new password step (ResetCodeStep, same file: the address, a new code, another email); goes into the app or to sign-in from confirmPasswordReset's signingIn; field checks from auth.validation. No reset-link token from useSearchParams. Reviewed through 6406abc (6 Nov 2026, MON-695): the other upstream commits since 728956e that touch it carry nothing more for the template (TinyBear product changes, or changes ported above in substance): 84a0d74e, bdafb3b1, 5bf1989f, 9a4e6173, 3e35bd74. Imports `z` from ./zod (template-only, zod JIT off for the web CSP), not from zod."
+      "notes": "the request step, answered neutrally as upstream does since b97c56d2 (MON-587), and a code + new password step (ResetCodeStep, same file: the address, a new code, another email); goes into the app or to sign-in from confirmPasswordReset's signingIn; field checks from auth.validation. No reset-link token from useSearchParams. Reviewed through 6406abc (6 Nov 2026, MON-695): the other upstream commits since 728956e that touch it carry nothing more for the template (TinyBear product changes, or changes ported above in substance): 84a0d74e, bdafb3b1, 5bf1989f, 9a4e6173, 3e35bd74. Imports ./zod (template-only, zod JIT off for the web CSP) before it imports `z` from zod."
     },
     {
       "template": "templates/packages/features/src/auth/VerifyEmailStep.tsx",
@@ -476,11 +476,11 @@
     },
     {
       "template": "templates/packages/features/src/auth/zod.ts",
-      "notes": "`z` with zod's JIT off (z.config({ jitless: true })), which the screens import instead of zod. The web template's production CSP has no 'unsafe-eval', and zod's eval probe (Function('') when it builds its first object schema) would log a CSP violation on every form page. Upstream's screens import zod directly."
+      "notes": "Turns zod's JIT off (config({ jitless: true })); the screens import it for its effect before they import `z` from zod. It re-exports nothing: a module that re-exports `z` stops the bundler from tree-shaking zod, about 60 KiB gzipped on a form page. The web template's production CSP has no 'unsafe-eval', and zod's eval probe (Function('') when it builds its first object schema) would log a CSP violation on every form page. Upstream's screens import zod directly."
     },
     {
       "template": "templates/packages/features/src/auth/__tests__/zod.test.ts",
-      "notes": "Tests zod.ts: a schema builds and checks without the Function('') probe, and no other module in the package imports zod."
+      "notes": "Tests zod.ts: a schema builds and checks without the Function('') probe, and every module in the package that imports a value from zod imports zod.ts before it."
     },
     {
       "template": "templates/backend/convex/access.ts",
