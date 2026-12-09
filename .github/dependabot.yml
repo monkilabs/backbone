@@ -1,6 +1,12 @@
 # Dependency updates for backbone itself. The scaffolded equivalent lives in
 # templates/ci/dependabot.yml — keep the two in step.
 #
+# Version updates come once a month, on the 7th at 06:00 Prague time: each
+# MonkiLabs repository has its own day, so the PRs don't all land at once. The
+# 5-day cooldown waits for a new release to settle before proposing it.
+# Security updates ignore both the schedule and the cooldown, so they still
+# arrive as soon as an advisory is published.
+#
 # ⚠️ WHY MAJORS ARE IGNORED
 #   .github/workflows/publish.yml derives the npm version bump from the
 #   conventional commit prefix, and Dependabot has exactly ONE prefix per
@@ -16,10 +22,11 @@ updates:
   - package-ecosystem: npm
     directory: /
     schedule:
-      interval: weekly
-      day: monday
-      time: '06:00'
+      interval: cron
+      cronjob: '0 6 7 * *'
       timezone: Europe/Prague
+    cooldown:
+      default-days: 5
     open-pull-requests-limit: 5
     versioning-strategy: increase
     commit-message:
@@ -51,10 +58,11 @@ updates:
   - package-ecosystem: github-actions
     directory: /
     schedule:
-      interval: weekly
-      day: monday
-      time: '06:00'
+      interval: cron
+      cronjob: '0 6 7 * *'
       timezone: Europe/Prague
+    cooldown:
+      default-days: 5
     open-pull-requests-limit: 3
     commit-message:
       prefix: fix(ci)
@@ -77,10 +85,11 @@ updates:
   - package-ecosystem: docker
     directory: /templates/ci
     schedule:
-      interval: weekly
-      day: monday
-      time: '06:00'
+      interval: cron
+      cronjob: '0 6 7 * *'
       timezone: Europe/Prague
+    cooldown:
+      default-days: 5
     open-pull-requests-limit: 2
     commit-message:
       prefix: fix(docker)

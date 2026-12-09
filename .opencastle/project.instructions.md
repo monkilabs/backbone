@@ -43,7 +43,7 @@ Versions used in more than one place live in `src/cli/versions.ts` (`TEMPLATE_VE
 | Database | convex | ^1.51.1 (generated projects) | Not a dependency here; template in `templates/backend/convex/`, version from `TEMPLATE_VERSIONS.convex` (+ `@convex-dev/auth` ^0.0.99, `@auth/core` ^0.41.2, `oslo` ^1.2.1) |
 | Database | supabase | `@supabase/supabase-js` `latest` (generated projects) | Not a dependency here; template is `templates/backend/supabase/supabase/config.toml` (Postgres 15) |
 | Testing | vitest | ^4.1.11 (lock: 4.1.11) | `memfs` ^4.75.0 mocks `node:fs` in generator tests |
-| CI/CD | github-actions | — | `ci.yml`, `scaffold-smoke.yml`, `publish.yml`; actions SHA-pinned; Dependabot weekly (npm majors ignored) |
+| CI/CD | github-actions | — | `ci.yml`, `scaffold-smoke.yml`, `publish.yml`; actions SHA-pinned; Dependabot monthly on the 7th with a 5-day cooldown (npm majors ignored) |
 
 ## Project Structure
 
