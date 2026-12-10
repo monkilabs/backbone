@@ -8,8 +8,7 @@
 //
 //   GET /messages?to=<address>   the messages sent to that address, oldest first
 //
-// It listens on 127.0.0.1 only and lives as long as the job. Ported from
-// tinybear's scripts/e2e-email-sink.mjs.
+// It listens on 127.0.0.1 only and lives as long as the job.
 import { createServer } from 'node:http';
 
 const port = Number(process.env.E2E_EMAIL_SINK_PORT ?? 3299);

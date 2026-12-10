@@ -3,7 +3,7 @@
 The `templates/` tree is derived from the tinybear repo (the reference
 implementation of the fullstack preset). Two guards keep it from rotting:
 
-- **Provenance half** — `templates/SYNC-MANIFEST.json` maps each template
+- **Provenance half** — `SYNC-MANIFEST.json` maps each template
   file to its tinybear source path and records the last-synced tinybear
   commit. `scripts/check-template-drift.mjs` reports upstream commits that
   touched mapped sources since that commit.
@@ -49,14 +49,14 @@ deciding to skip them — record the new baseline:
 npm run check:drift -- --tinybear ../tinybear --update
 ```
 
-This rewrites `upstream.lastSyncedCommit` in `templates/SYNC-MANIFEST.json`
+This rewrites `upstream.lastSyncedCommit` in `SYNC-MANIFEST.json`
 to the tinybear HEAD. Only run it once the reported commits are handled;
 `--update` is a statement that backbone has caught up.
 
 ## Adding a new template mapping
 
 When a new template file is derived from tinybear, add an entry to
-`templates/SYNC-MANIFEST.json` with the template path, its upstream source
+`SYNC-MANIFEST.json` with the template path, its upstream source
 path, and a `note` describing any deliberate differences (stripped steps,
 renamed inputs, reduced module lists). The note is what future you reads
 when the drift report fires.

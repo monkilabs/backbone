@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 
 // Reports tinybear commits that touched template-mapped sources since the
-// last sync (templates/SYNC-MANIFEST.json). This is the provenance half of
+// last sync (SYNC-MANIFEST.json, at the repository root so the package does not ship it). This is the provenance half of
 // the anti-drift setup — the scaffold-smoke workflow is the runtime half.
 //
 //   node scripts/check-template-drift.mjs --tinybear ../tinybear
@@ -18,7 +18,7 @@ import { join, dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-const manifestPath = join(repoRoot, 'templates', 'SYNC-MANIFEST.json');
+const manifestPath = join(repoRoot, 'SYNC-MANIFEST.json');
 
 function parseArgs(argv) {
   const options = { tinybearDir: process.env.TINYBEAR_DIR ?? '', update: false };

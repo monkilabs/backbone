@@ -56,7 +56,7 @@ scaffolding. It is the one step of the CLI that goes to the network. The
 script is `templates/backend/convex-scripts/db-setup.mjs`.
 
 CI gets the same backend, thrown away after each run. In a Convex scaffold,
-the E2E job runs `bash scripts/e2e-backend.sh` (tinybear's, made generic).
+the E2E job runs `bash scripts/e2e-backend.sh`.
 The script:
 
 - starts a local backend with sign-in keys;
@@ -210,7 +210,7 @@ history for committed secrets; pushes to `main` deploy **staging**; merged PRs g
 release; publishing the release deploys **production** (with main-ancestry
 verification over full history, so redeploying an older tag rolls back).
 
-The deploy seam is the one MonkiLabs runs in production, ported from tinybear:
+The deploy seam is the one MonkiLabs runs in production:
 
 1. **prepare** — checks the plane's variables are set, and for production that
    the tagged commit is on `main`.

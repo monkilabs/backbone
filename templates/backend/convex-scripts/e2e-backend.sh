@@ -1,6 +1,5 @@
 #!/usr/bin/env bash
-# A throwaway Convex backend for the E2E job, ported from tinybear's
-# scripts/e2e-backend.sh (MON-528, MON-699, MON-743) and made generic.
+# A throwaway Convex backend for the E2E job.
 #
 # It starts a local deployment that needs no Convex account, inside the job,
 # gives it what sign-in needs, catches its email, seeds one verified user,

@@ -75,7 +75,6 @@ export type PresetChoice = 'fullstack';
 /**
  * Opinionated stack presets. `fullstack` is the golden path:
  * Nx + Next.js + Convex + Playwright + Dokku + Ionic + Stripe, Jest-tested.
- * Provenance and rationale: docs/tinybear-template-alignment-plan.md.
  */
 export const PRESETS: Record<PresetChoice, Omit<CliOptions, 'projectName' | 'preset'>> = {
   fullstack: {
