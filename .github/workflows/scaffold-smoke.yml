@@ -18,11 +18,11 @@ concurrency:
 jobs:
   # Picks the variants a change needs. src/, templates/, bin/, assets/ and this
   # workflow decide what a scaffold contains and how the CLI writes it: those
-  # run all six. Anything else (a dependency bump, the other workflows, the
-  # agent instructions) runs one variant, which still packs the CLI, scaffolds,
-  # and installs, lints, type-checks, tests and builds the result: about 2 ARM
-  # minutes against about 20 for all six. A change to docs only runs none. A
-  # manual run runs all six.
+  # run all six. Anything else (a dependency bump, the other workflows) runs one
+  # variant, which still packs the CLI, scaffolds, and installs, lints,
+  # type-checks, tests and builds the result: about 2 ARM minutes against about
+  # 20 for all six. A change to docs and this repository's own agent files
+  # only runs none: the set ci.yml skips. A manual run runs all six.
   plan:
     if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     name: Plan
@@ -79,7 +79,7 @@ jobs:
             changed=$(git diff --name-only HEAD^1 HEAD)
             if grep -qE '^(src|templates|bin|assets)/|^\.github/workflows/scaffold-smoke\.yml$' <<<"$changed"; then
               scope=all
-            elif grep -qvE '^(docs|\.opencastle|\.claude)/|^[^/]+\.md$' <<<"$changed"; then
+            elif grep -qvE '^(docs|\.opencastle|\.claude|\.github/(agents|agent-workflows|hooks|instructions|prompts|skills))/|^[^/]+\.md$|^\.github/copilot-instructions\.md$' <<<"$changed"; then
               scope=one
             else
               scope=none

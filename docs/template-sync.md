@@ -11,8 +11,9 @@ implementation of the fullstack preset). Two guards keep it from rotting:
   (`.github/workflows/scaffold-smoke.yml`) scaffolds real projects and runs
   install/lint/test/build inside them. A pull request that touches `src/`,
   `templates/`, `bin/`, `assets/` or the workflow runs all six variants; any
-  other change runs one (`nx-next-supabase-dokku`), and a docs-only change
-  runs none. A manual run (`workflow_dispatch`) runs all six.
+  other change runs one (`nx-next-supabase-dokku`). A change only to docs or
+  this repository's own agent files runs none, and skips `ci.yml` too. A
+  manual run (`workflow_dispatch`) runs all six.
 
 ## Checking for drift
 
