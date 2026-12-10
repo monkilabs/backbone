@@ -22,6 +22,19 @@ const rolesSection = (nx: boolean): string[] => [
     : []),
 ];
 
+/**
+ * Nx scaffolds get .githooks/pre-commit, which refuses a commit until the
+ * Infisical CLI it scans with is installed.
+ */
+const secretScanPrerequisite = (nx: boolean): string[] =>
+  nx
+    ? [
+        '- The [Infisical CLI](https://infisical.com/docs/cli/overview), for the pre-commit',
+        '  secret scan: `brew install infisical/get-cli/infisical` or `npm install -g @infisical/cli`.',
+        '  `npm install` points git at the hooks in `.githooks/`.',
+      ]
+    : [];
+
 function buildReadme(projectName: string, options: CliOptions): string {
   const { backend, framework, monorepo, mobile, packages, cms, deployment } = options;
   const devCmd = monorepo === 'nx' ? 'npx nx serve web' : 'npx turbo dev';
@@ -36,6 +49,7 @@ function buildReadme(projectName: string, options: CliOptions): string {
     '',
     '- Node.js 22+',
     '- npm',
+    ...secretScanPrerequisite(monorepo === 'nx'),
     '',
     '## Getting Started',
     '',
@@ -495,6 +509,7 @@ function buildRichReadme(projectName: string, options: CliOptions): string {
     '',
     '- Node.js 22+',
     '- npm',
+    ...secretScanPrerequisite(true),
     '',
     '## Quickstart (development)',
     '',
@@ -577,6 +592,7 @@ function buildRichReadme(projectName: string, options: CliOptions): string {
         ]
       : ['- `deploy.yml` — deploys on pushes to `main`.']),
     ...(hasMobile ? ['- `mobile-build.yml` — mobile web bundle + unsigned Android debug APK.'] : []),
+    '- Pre-commit hook scans the staged changes for secrets (`.githooks/pre-commit`).',
     '- Pre-push hook runs the same affected targets locally (`.githooks/pre-push`).',
     '',
     '## Environment Variables',

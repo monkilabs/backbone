@@ -42,6 +42,11 @@
       "notes": "ported: `unset NX_WORKSPACE_ROOT_PATH` before anything (d48d70c6), so a path leaked from a sibling checkout cannot make `nx affected` select nothing and pass; the typecheck step (d462b3af); `verify:workflow-shells`, which the generated CI also runs; test-coverage in place of a separate `test` step (it runs the same suites), and build last, in CI's order. NOT ported: verify:workflow-yaml, lint:orphans and the architecture-docs check, which upstream has scripts for and the template does not; --parallel=2 for test-coverage, kept at 1 (see the coverage-ratchet.ts note). Ported from tinybear #1265 (CI cost review, task 5): `projectsAffectedByDependencyUpdates: \"auto\"` in nx.json, and every `nx affected` in the generated CI and pre-push goes through scripts/nx-affected.ts, which runs every project when root tooling or a package no project reaches changed."
     },
     {
+      "template": "templates/nx/.githooks/pre-commit",
+      "source": ".githooks/pre-commit",
+      "notes": "Added Dec 2026: the secret-scan half only, the same Infisical CLI scan of the staged changes. Beyond upstream: --verbose, because without it the scan only exits non-zero and names no file; --redact, so the secret stays out of the terminal; --config only when .infisical-scan.toml exists (the rich CI path writes it, other Nx scaffolds scan with the default rules); npm install -g @infisical/cli as a second install route. NOT ported: ESLint on the staged files and the workflow-shell/workflow-YAML guards on a staged .github file, which pre-push and CI already run. The generated README lists the CLI under Prerequisites."
+    },
+    {
       "template": "templates/nx/scripts/check-coverage.ts",
       "source": "scripts/check-coverage.ts",
       "notes": "thin CLI over coverage-ratchet.ts, as upstream since 8537c97b. Since the anchor: ba3a839f (atomic baseline write) and 8537c97b (delete-tests guard, logic split out) ported into coverage-ratchet.ts; a05e8797 (a `scripts` entry in COVERAGE_PATHS) not ported: the template resolves summaries by convention and has no scripts project."

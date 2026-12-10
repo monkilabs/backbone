@@ -92,7 +92,9 @@ export async function generateNxWorkspace(
   if (templateExists) {
     await copyInterpolated(TEMPLATE_DIR, outDir, projectName);
     // copyInterpolated writes plain files — restore the exec bit on scripts
-    // ("prepare" points core.hooksPath at .githooks).
+    // ("prepare" points core.hooksPath at .githooks, and git skips a hook
+    // that is not executable).
+    await chmod(join(outDir, '.githooks', 'pre-commit'), 0o755).catch(() => undefined);
     await chmod(join(outDir, '.githooks', 'pre-push'), 0o755).catch(() => undefined);
     await chmod(join(outDir, 'scripts', 'sync-env-local.sh'), 0o755).catch(() => undefined);
   }

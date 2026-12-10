@@ -179,6 +179,7 @@ my-app/
 │   └── dependabot.yml  # npm + actions and composites (+ docker with Dokku), monthly
 │                       # on a day taken from the project name, majors ignored
 ├── .env.d/ + .env.local.example + .envrc + .mcp.json
+├── .githooks/pre-commit  # secret scan of the staged changes (needs the Infisical CLI)
 ├── .githooks/pre-push  # nx affected lint, workflow shells, typecheck, coverage, build
 ├── eslint.config.mjs   # typescript-eslint, react-hooks, storybook, module boundaries
 ├── coverage-baseline.json  # Coverage ratchet state (committed by coverage-baseline.yml)
