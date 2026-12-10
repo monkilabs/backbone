@@ -58,8 +58,19 @@ export function parseEnv(text) {
   return vars;
 }
 
-/** What points the Convex CLI at a self-hosted or cloud deployment instead of a local one. */
-const REAL_DEPLOYMENT_NAMES = ['CONVEX_SELF_HOSTED_URL', 'CONVEX_SELF_HOSTED_ADMIN_KEY', 'CONVEX_DEPLOY_KEY', 'CONVEX_DEPLOYMENT_TOKEN'];
+/**
+ * What points the Convex CLI at a self-hosted or cloud deployment instead of
+ * a local one. CONVEX_DEPLOY_CONFIG, with the VERCEL_OIDC_TOKEN that
+ * `vercel env pull` writes, makes the CLI mint a deploy key for the deployment
+ * it names (convex 1.51.2, cli/lib/deploymentSelection.js, readOrMintDeployKey).
+ */
+const REAL_DEPLOYMENT_NAMES = ['CONVEX_SELF_HOSTED_URL', 'CONVEX_SELF_HOSTED_ADMIN_KEY', 'CONVEX_DEPLOY_KEY', 'CONVEX_DEPLOYMENT_TOKEN', 'CONVEX_DEPLOY_CONFIG'];
+/**
+ * Emptied for every CLI call as well, though not refused: VERCEL_OIDC_TOKEN is
+ * in every Vercel project's pulled env, and CONVEX_OVERRIDE_ACCESS_TOKEN
+ * stands in for a Convex login, which a local deployment never needs.
+ */
+const CLI_CREDENTIAL_NAMES = [...REAL_DEPLOYMENT_NAMES, 'VERCEL_OIDC_TOKEN', 'CONVEX_OVERRIDE_ACCESS_TOKEN'];
 
 /**
  * Why these variables name a deployment that is not one to set up here, or
@@ -74,7 +85,10 @@ export function deploymentProblem(env) {
   // The CLI's own test (convex 1.51.1, cli/lib/deployment.js): a deployment is
   // local when its type is `local` or its name starts with `anonymous-`.
   if (deployment && !isLocalDeploymentName(deployment)) {
-    return `CONVEX_DEPLOYMENT is ${deployment}, a cloud deployment. db:setup only sets up a local one.`;
+    // A deploy key pasted here is `prod:name|secret`: only the name is shown.
+    const shown = deployment.split('|')[0];
+    if (/^(?:dev|prod|preview):/.test(deployment)) return `CONVEX_DEPLOYMENT is ${shown}, a cloud deployment. db:setup only sets up a local one.`;
+    return `CONVEX_DEPLOYMENT is ${shown}, which is not a deployment name db:setup recognises. It only sets up a local one: anonymous:anonymous-<name> or local:<name>.`;
   }
   return null;
 }
@@ -250,8 +264,8 @@ async function main() {
   // The CLI fills only variables that are unset, and reads an empty one as
   // none (convex 1.51.1: loadProjectEnvironmentVariables, getEnv). So it takes
   // exactly the deployment checked above, or none, and no deployment
-  // credentials from a line the parse above did not read.
-  for (const name of REAL_DEPLOYMENT_NAMES) childEnv[name] = '';
+  // credentials, nor what mints one, from a line the parse above did not read.
+  for (const name of CLI_CREDENTIAL_NAMES) childEnv[name] = '';
   childEnv.CONVEX_DEPLOYMENT = named ?? '';
   // Turned off, anonymous mode gives way to the CLI's project picker, which can make a cloud deployment.
   childEnv.CONVEX_ALLOW_ANONYMOUS = 'true';
@@ -287,6 +301,8 @@ async function main() {
     console.log(`db:setup: the local backend at ${known} is already running.`);
   } else {
     console.log('db:setup: pushing the functions to the local backend…');
+    // A hand-kept .env.local, word for word, to put back if the push fails.
+    const handKept = !scoped && existsSync(ENV_FILE) ? readFileSync(ENV_FILE, 'utf8') : undefined;
     // The CLI writes the backend's address only where .env.local names none,
     // leaves every one alone when it finds two names for it (the web's and the
     // mobile app's), and writes under a name .env.local already has. Taken
@@ -301,9 +317,15 @@ async function main() {
     // No terminal on stdin, so the CLI never asks: a backend upgrade goes ahead, and a login it would need fails.
     convex(['dev', '--once', '--tail-logs', 'disable'], {
       input: '',
-      // A failed push leaves a hand-kept .env.local as it found it.
+      // The CLI writes .env.local before it pushes (convex 1.51.2: configure,
+      // then runPush), so a push that fails on a type or schema error leaves
+      // its local address under the names taken out above. A hand-kept file
+      // gets its own text back, with only the local deployment the CLI made,
+      // so the next run uses that one.
       onFailure: () => {
-        for (const name of taken) if (!readEnvFile(ENV_FILE).has(name)) setEnvLine(ENV_FILE, name, envLocal.get(name));
+        if (handKept === undefined) return;
+        const made = readEnvFile(ENV_FILE).get('CONVEX_DEPLOYMENT');
+        writeFileSync(ENV_FILE, !named && made && isLocalDeploymentName(made) ? withEnvLine(handKept, 'CONVEX_DEPLOYMENT', made) : handKept);
       },
     });
   }
@@ -389,8 +411,9 @@ async function main() {
   );
 }
 
-// Real paths: Node gives the module its real path, and argv[1] may go through a symlink.
-if (process.argv[1] && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href) {
+// Real paths: Node gives the module its real path, and argv[1] may go through
+// a symlink. When the module is imported, argv[1] need not be a path at all.
+if (process.argv[1] && existsSync(process.argv[1]) && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href) {
   main().catch((error) => {
     console.error('db:setup:', error);
     process.exit(1);
