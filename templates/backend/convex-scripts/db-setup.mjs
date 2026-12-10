@@ -66,11 +66,16 @@ export function parseEnv(text) {
  */
 const REAL_DEPLOYMENT_NAMES = ['CONVEX_SELF_HOSTED_URL', 'CONVEX_SELF_HOSTED_ADMIN_KEY', 'CONVEX_DEPLOY_KEY', 'CONVEX_DEPLOYMENT_TOKEN', 'CONVEX_DEPLOY_CONFIG'];
 /**
- * Emptied for every CLI call as well, though not refused: VERCEL_OIDC_TOKEN is
- * in every Vercel project's pulled env, and CONVEX_OVERRIDE_ACCESS_TOKEN
- * stands in for a Convex login, which a local deployment never needs.
+ * Emptied for every CLI call as well, though not refused: VERCEL_OIDC_TOKEN,
+ * which `vercel env pull` writes for every Vercel project, and the variables
+ * that mark a hosting provider's build (convex 1.51.2, cli/lib/envvars.js,
+ * getBuildEnvironment), VERCEL among them, which the same pull writes. In a
+ * build, `convex dev` with no deployment named stops and asks for a cloud
+ * deploy key. CONVEX_OVERRIDE_ACCESS_TOKEN is left alone: it is a Convex
+ * login, which a `local:` deployment needs, and it reaches no deployment on
+ * its own.
  */
-const CLI_CREDENTIAL_NAMES = [...REAL_DEPLOYMENT_NAMES, 'VERCEL_OIDC_TOKEN', 'CONVEX_OVERRIDE_ACCESS_TOKEN'];
+const CLI_EMPTIED_NAMES = [...REAL_DEPLOYMENT_NAMES, 'VERCEL_OIDC_TOKEN', 'VERCEL', 'NETLIFY', 'CF_PAGES', 'WORKERS_CI'];
 
 /**
  * Why these variables name a deployment that is not one to set up here, or
@@ -264,8 +269,9 @@ async function main() {
   // The CLI fills only variables that are unset, and reads an empty one as
   // none (convex 1.51.1: loadProjectEnvironmentVariables, getEnv). So it takes
   // exactly the deployment checked above, or none, and no deployment
-  // credentials, nor what mints one, from a line the parse above did not read.
-  for (const name of CLI_CREDENTIAL_NAMES) childEnv[name] = '';
+  // credentials, nor what mints one or marks a build, from a line the parse
+  // above did not read.
+  for (const name of CLI_EMPTIED_NAMES) childEnv[name] = '';
   childEnv.CONVEX_DEPLOYMENT = named ?? '';
   // Turned off, anonymous mode gives way to the CLI's project picker, which can make a cloud deployment.
   childEnv.CONVEX_ALLOW_ANONYMOUS = 'true';
@@ -344,10 +350,11 @@ async function main() {
   for (const [name, value] of [[urlName ?? 'NEXT_PUBLIC_CONVEX_URL', url], [siteUrlName ?? 'NEXT_PUBLIC_CONVEX_SITE_URL', siteUrl]]) {
     if (!value || !isLoopback(value)) fail(`\`npx convex dev\` left no local ${name} in ${ENV_FILE}${value ? ` (it holds ${value})` : ''}.`);
   }
-  const notices = [];
   const keep = (name, value) => {
     const before = scoped ? inEnvD.get(name)?.value : envLocal.get(name);
-    if (before && before !== value) notices.push(`${name} in ${fileFor(name)} was ${before}; it is ${value} now.`);
+    // Said as the line is rewritten, not in the summary: a later step that
+    // fails would exit with the old address shown nowhere.
+    if (before && before !== value) console.log(`db:setup: ${name} in ${fileFor(name)} was ${before}; it is ${value} now.`);
     setEnvLine(fileFor(name), name, value);
   };
   if (scoped) {
@@ -376,7 +383,7 @@ async function main() {
     }
   }
   if (set.has('SITE_URL') && process.argv.some((arg) => arg === '--site-url' || arg.startsWith('--site-url='))) {
-    notices.push('SITE_URL was already set and is unchanged; `npx convex env set SITE_URL <url>` changes it.');
+    console.log('db:setup: SITE_URL was already set and is unchanged; `npx convex env set SITE_URL <url>` changes it.');
   }
   setIfMissing('SITE_URL', values['site-url']);
   // Missing only: set to false, it stays false, and email goes out for real.
@@ -399,7 +406,6 @@ async function main() {
     [
       '',
       `db:setup: the local backend is ready at ${url}.`,
-      ...notices,
       ...(admin ? [admin] : []),
       'Email is not sent: each message, sign-up codes included, is in the log `npx convex dev` prints.',
       'To send real email, set AUTH_RESEND_KEY, then `npx convex env set EMAIL_LOG_ONLY false`.',

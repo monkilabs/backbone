@@ -22,7 +22,7 @@ import {
 
 // The generated app's `npm run db:setup`: its helpers, then the script run as
 // a black box in a scratch checkout, with a fake `npx` on PATH standing in for
-// the Convex CLI. The run against a real local backend is by hand (MON-784).
+// the Convex CLI. A run against a real local backend is done by hand.
 
 describe('parseEnv', () => {
   it('reads lines as dotenv does: = or a colon, quotes and comments dropped', () => {
@@ -206,26 +206,43 @@ const SCRIPT = join(TEMPLATES, 'backend/convex-scripts/db-setup.mjs');
 const SYNC = join(TEMPLATES, 'nx/scripts/sync-env-local.sh');
 
 /**
- * What points the CLI at a real deployment, or mints a deploy key or a login
- * for one (convex 1.51.2, cli/lib/deploymentSelection.js): emptied for every call.
+ * Emptied for every call (convex 1.51.2): what points the CLI at a real
+ * deployment or mints a deploy key for one (cli/lib/deploymentSelection.js),
+ * and what marks a hosting provider's build (cli/lib/envvars.js,
+ * getBuildEnvironment).
  */
-const CREDENTIALS = [
+const EMPTIED_NAMES = [
   'CONVEX_SELF_HOSTED_URL',
   'CONVEX_SELF_HOSTED_ADMIN_KEY',
   'CONVEX_DEPLOY_KEY',
   'CONVEX_DEPLOYMENT_TOKEN',
   'CONVEX_DEPLOY_CONFIG',
   'VERCEL_OIDC_TOKEN',
-  'CONVEX_OVERRIDE_ACCESS_TOKEN',
+  'VERCEL',
+  'NETLIFY',
+  'CF_PAGES',
+  'WORKERS_CI',
 ];
 
-// Records each call with the deployment and credentials it was given, plays
-// `convex dev --once` writing .env.local the way the real CLI does, and keeps
-// the names `convex env set` was given.
+// Records each call with the deployment and credentials it was given, and
+// each call that carried a Convex login. Plays `convex dev --once` the way
+// the real CLI does: it stops in a hosting provider's build with no
+// deployment named, else writes .env.local, then pushes. Keeps the names
+// `convex env set` was given.
 const FAKE_NPX = `#!/usr/bin/env bash
-echo "$* | TZ=\${TZ-unset} AGENT=\${CONVEX_AGENT_MODE-unset} ALLOW=\${CONVEX_ALLOW_ANONYMOUS-unset} DEPLOYMENT=\${CONVEX_DEPLOYMENT-unset} CREDS=[${CREDENTIALS.map((name) => `\${${name}-unset}`).join('|')}]" >> "$FAKE_DIR/calls"
+echo "$* | TZ=\${TZ-unset} AGENT=\${CONVEX_AGENT_MODE-unset} ALLOW=\${CONVEX_ALLOW_ANONYMOUS-unset} DEPLOYMENT=\${CONVEX_DEPLOYMENT-unset} CREDS=[${EMPTIED_NAMES.map((name) => `\${${name}-unset}`).join('|')}]" >> "$FAKE_DIR/calls"
+if [ -n "\${CONVEX_OVERRIDE_ACCESS_TOKEN-}" ]; then echo "$1 $2" >> "$FAKE_DIR/logins"; fi
+# What the CLI sees for a variable: the environment's value when it is set,
+# even empty, else the line in .env.local.
+seen() {
+  if [ -n "\${!1+set}" ]; then printf '%s' "\${!1}"; else sed -n "s/^$1=//p" .env.local 2>/dev/null | head -1; fi
+}
 case "$1 $2" in
   "convex dev")
+    if [ -z "$(seen CONVEX_DEPLOYMENT)" ] && [ -n "$(seen VERCEL)$(seen NETLIFY)$(seen CF_PAGES)$(seen WORKERS_CI)" ]; then
+      echo 'Vercel build environment detected but no Convex deployment configuration found.' >&2
+      exit 1
+    fi
     # As the CLI does: a new deployment's name only when none is named, the
     # address only where .env.local has no name for it at all, under the
     # framework's prefix, and the site address under CONVEX_SITE_URL when
@@ -251,14 +268,15 @@ case "$1 $2" in
       printf '%s\\t%s\\n' "$4" "$value" >> "$FAKE_DIR/env-values"
     fi ;;
   "convex run")
+    if [ -n "\${FAKE_RUN_FAILS-}" ]; then exit 4; fi
     case "$3" in
       seed:user) echo '{"created":true,"password":"the-password-shown-once"}' ;;
     esac ;;
 esac
 `;
 
-/** Every credential in CREDENTIALS, set and empty. */
-const EMPTIED = `CREDS=[${CREDENTIALS.map(() => '').join('|')}]`;
+/** Every name in EMPTIED_NAMES, set and empty. */
+const EMPTIED = `CREDS=[${EMPTIED_NAMES.map(() => '').join('|')}]`;
 /** What every call gets: no time zone, no prompt, anonymous mode on, and every deployment credential emptied. */
 const PINNED = `TZ=unset AGENT=anonymous ALLOW=true DEPLOYMENT=anonymous:anonymous-agent ${EMPTIED}`;
 /** The same before any deployment exists: pinned to none. */
@@ -348,15 +366,33 @@ describe('npm run db:setup', () => {
     expect(`${chosen.out}${chosen.err}`).not.toContain('eyJsecret-part');
   });
 
-  it('empties what mints a deploy key or a login for every call, wherever it was set', () => {
-    // Not refused: `vercel env pull` writes VERCEL_OIDC_TOKEN for every Vercel project.
-    write('.env.d/vercel.env', 'VERCEL_OIDC_TOKEN=oidc-token\n');
-    const { code } = setup([], { VERCEL_OIDC_TOKEN: 'oidc-token', CONVEX_OVERRIDE_ACCESS_TOKEN: 'access-token' });
+  it('empties what mints a deploy key, or marks a build, for every call, wherever it was set', () => {
+    // Not refused: `vercel env pull` writes these for every Vercel project.
+    write('.env.d/vercel.env', 'VERCEL="1"\nVERCEL_ENV="development"\nVERCEL_OIDC_TOKEN="oidc-token"\n');
+    const { code, err } = setup([], { VERCEL_OIDC_TOKEN: 'oidc-token', NETLIFY: 'true', CF_PAGES: '1', WORKERS_CI: '1' });
+    expect(err).toBe('');
     expect(code).toBe(0);
     const [dev, ...rest] = calls();
     expect(dev).toBe(`convex dev --once --tail-logs disable | ${UNNAMED}`);
     expect(rest.every((call) => call.endsWith(PINNED))).toBe(true);
-    expect(read('.fake/calls')).not.toMatch(/oidc-token|access-token/);
+    expect(read('.fake/calls')).not.toContain('oidc-token');
+  });
+
+  it('passes a Convex login through, which a `local:` deployment needs', () => {
+    write('.env.local', `${GENERATED}CONVEX_DEPLOYMENT=local:local-ada-shop\n`);
+    const { code } = setup([], { CONVEX_OVERRIDE_ACCESS_TOKEN: 'access-token' });
+    expect(code).toBe(0);
+    const logins = read('.fake/logins').split('\n').filter(Boolean);
+    expect(logins.length).toBeGreaterThan(0);
+    expect(logins).toHaveLength(calls().length);
+  });
+
+  it('shows the address it replaced in .env.d at once, so a later step that fails does not lose it', () => {
+    write(FRONTEND, 'NEXT_PUBLIC_CONVEX_URL=https://my-team-backend.example.test\n');
+    const { code, out, err } = setup(['--admin', 'ada@example.com'], { FAKE_RUN_FAILS: '1' });
+    expect(code).toBe(1);
+    expect(err).toContain('`npx convex run seed:user` failed (exit 4)');
+    expect(out).toContain(`NEXT_PUBLIC_CONVEX_URL in ${FRONTEND} was https://my-team-backend.example.test; it is http://127.0.0.1:3210 now.`);
   });
 
   it('sets up a fresh checkout: a local deployment, the keys through stdin, log-only email and seeding', () => {
@@ -564,6 +600,23 @@ describe('npm run db:setup', () => {
       expect(existsSync(join(dir, '.env.d'))).toBe(false);
       expect(out).toContain('NEXT_PUBLIC_CONVEX_URL in .env.local was https://old.example.test; it is http://127.0.0.1:3210 now.');
       expect(out).toContain('  env -u TZ CONVEX_AGENT_MODE=anonymous npx convex dev\n');
+    });
+
+    it('gets through a first run in a checkout `vercel env pull` wrote, which marks a Vercel build', () => {
+      write('.env.local', 'VERCEL="1"\nVERCEL_ENV="development"\nVERCEL_OIDC_TOKEN="oidc-token"\n');
+      const { code, err } = setup();
+      expect(err).toBe('');
+      expect(code).toBe(0);
+      expect(calls()[0]).toBe(`convex dev --once --tail-logs disable | ${UNNAMED}`);
+      expect(read('.env.local')).toContain('VERCEL="1"\n');
+    });
+
+    it('shows the address it replaced in .env.local at once, so a later step that fails does not lose it', () => {
+      write('.env.local', 'NEXT_PUBLIC_CONVEX_URL=https://my-team-backend.example.test\n');
+      const { code, out, err } = setup(['--admin', 'ada@example.com'], { FAKE_RUN_FAILS: '1' });
+      expect(code).toBe(1);
+      expect(err).toContain('`npx convex run seed:user` failed (exit 4)');
+      expect(out).toContain('NEXT_PUBLIC_CONVEX_URL in .env.local was https://my-team-backend.example.test; it is http://127.0.0.1:3210 now.');
     });
 
     it('refuses the Vercel route to a minted deploy key, before running anything', () => {
