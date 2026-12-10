@@ -401,7 +401,7 @@ describe('templates/ci token permissions and the coverage ratchet', () => {
   // Libraries with no build target are otherwise never type-checked.
   it('typechecks the affected projects in PR CI', () => {
     expect(read('ci/workflows/ci.yml')).toContain(
-      'npx nx affected --target=typecheck --base=origin/main --head=HEAD',
+      'npx tsx scripts/nx-affected.ts --target=typecheck --base=origin/main --head=HEAD',
     );
   });
 

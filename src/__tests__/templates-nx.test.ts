@@ -135,6 +135,33 @@ describe('templates/nx/eslint.config.mjs rules', () => {
   });
 });
 
+describe('dependency changes in nx affected', () => {
+  const nxJson = JSON.parse(read('nx/nx.json')) as { pluginsConfig?: Record<string, Record<string, unknown>> };
+  const pkg = JSON.parse(read('nx/package.json')) as { devDependencies: Record<string, string> };
+  const ci = read('ci/workflows/ci.yml');
+
+  it('marks only the projects a lockfile change reaches', () => {
+    expect(nxJson.pluginsConfig?.['@nx/js']?.['projectsAffectedByDependencyUpdates']).toBe('auto');
+  });
+
+  it('ships the guard and what runs it', () => {
+    expect(existsSync(join(TEMPLATES, 'nx/scripts/nx-affected.ts'))).toBe(true);
+    expect(existsSync(join(TEMPLATES, 'nx/scripts/nx-scope.ts'))).toBe(true);
+    expect(pkg.devDependencies['tsx']).toBeDefined();
+  });
+
+  it('runs every nx affected of the generated CI through the guard, deciding the scope first', () => {
+    expect(ci).not.toMatch(/npx nx affected/);
+    const scope = ci.indexOf('npx tsx scripts/nx-affected.ts --scope-only --base=origin/main --head=HEAD');
+    expect(scope).toBeGreaterThan(-1);
+    expect(ci).toContain('echo "AFFECTED_SCOPE=$scope" >> "$GITHUB_ENV"');
+    for (const target of ['lint', 'typecheck', 'test-coverage', 'build', 'e2e']) {
+      const call = ci.search(new RegExp(`npx tsx scripts/nx-affected\\.ts \\\\?\\s*--target=${target}\\b`));
+      expect(call, target).toBeGreaterThan(scope);
+    }
+  });
+});
+
 describe('templates/nx/.githooks/pre-push', () => {
   const hook = read('nx/.githooks/pre-push');
   const pkg = JSON.parse(read('nx/package.json')) as { scripts: Record<string, string> };
@@ -143,12 +170,24 @@ describe('templates/nx/.githooks/pre-push', () => {
   // workspace, select nothing here, and pass every step vacuously.
   it('unsets NX_WORKSPACE_ROOT_PATH before any Nx command', () => {
     const unset = hook.indexOf('\nunset NX_WORKSPACE_ROOT_PATH\n');
+    const firstNx = hook.search(/npx (nx|tsx scripts\/nx-affected\.ts)\b/);
     expect(unset).toBeGreaterThan(-1);
-    expect(unset).toBeLessThan(hook.indexOf('npx nx'));
+    expect(firstNx).toBeGreaterThan(-1);
+    expect(unset).toBeLessThan(firstNx);
   });
 
   it('type-checks the affected projects', () => {
-    expect(hook).toContain('npx nx affected --target=typecheck --base="$BASE" --head="$HEAD"');
+    expect(hook).toContain('npx tsx scripts/nx-affected.ts --target=typecheck --base="$BASE" --head="$HEAD"');
+  });
+
+  // nx.json's "auto" leaves a root-tooling bump (jest, eslint, nx) selecting
+  // nothing; scripts/nx-affected.ts runs every project then.
+  it('runs nx affected only through scripts/nx-affected.ts, deciding the scope once', () => {
+    expect(hook).not.toMatch(/npx nx affected/);
+    const scope = hook.indexOf('npx tsx scripts/nx-affected.ts --scope-only');
+    expect(scope).toBeGreaterThan(-1);
+    expect(hook).toContain('export AFFECTED_SCOPE');
+    expect(scope).toBeLessThan(hook.indexOf('npx tsx scripts/nx-affected.ts --target='));
   });
 
   it('only calls npm scripts the workspace defines', () => {
