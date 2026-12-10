@@ -177,11 +177,11 @@ describe('withoutEnvLines', () => {
 });
 
 describe('watchCommand', () => {
-  it('runs an account-free deployment in agent mode without a time zone, and any other through the workspace', () => {
+  it('runs every local deployment without a time zone: an account-free one in agent mode, a team one through the workspace', () => {
     expect(watchCommand('anonymous:anonymous-shop', true)).toBe('env -u TZ CONVEX_AGENT_MODE=anonymous npx convex dev');
     expect(watchCommand('anonymous:anonymous-shop', false)).toBe('env -u TZ CONVEX_AGENT_MODE=anonymous npx convex dev');
-    expect(watchCommand('local:local-ada-shop', true)).toBe('npx nx run convex:dev');
-    expect(watchCommand('local:local-ada-shop', false)).toBe('npx convex dev');
+    expect(watchCommand('local:local-ada-shop', true)).toBe('env -u TZ npx nx run convex:dev');
+    expect(watchCommand('local:local-ada-shop', false)).toBe('env -u TZ npx convex dev');
   });
 });
 
@@ -239,6 +239,8 @@ seen() {
 }
 case "$1 $2" in
   "convex dev")
+    # What a prompt would read: an answer typed into db:setup must never reach the CLI.
+    if read -r -t 2 answer; then echo "$answer" >> "$FAKE_DIR/dev-stdin"; fi
     if [ -z "$(seen CONVEX_DEPLOYMENT)" ] && [ -n "$(seen VERCEL)$(seen NETLIFY)$(seen CF_PAGES)$(seen WORKERS_CI)" ]; then
       echo 'Vercel build environment detected but no Convex deployment configuration found.' >&2
       exit 1
@@ -308,8 +310,8 @@ describe('npm run db:setup', () => {
   /** Only PATH and what the test gives it reach the script: none of this shell's Convex variables. */
   const childEnv = (env: Record<string, string>) => ({ PATH: `${fake}:${process.env['PATH'] ?? ''}`, FAKE_DIR: fake, TZ: 'Europe/Prague', ...env });
 
-  function setup(args: string[] = [], env: Record<string, string> = {}) {
-    const r = spawnSync(process.execPath, [SCRIPT, ...args], { cwd: dir, encoding: 'utf8', env: childEnv(env) });
+  function setup(args: string[] = [], env: Record<string, string> = {}, input?: string) {
+    const r = spawnSync(process.execPath, [SCRIPT, ...args], { cwd: dir, encoding: 'utf8', env: childEnv(env), input });
     return { code: r.status, out: r.stdout, err: r.stderr };
   }
 
@@ -431,6 +433,12 @@ describe('npm run db:setup', () => {
     expect(out).not.toContain('Admin:');
   });
 
+  it('gives `convex dev` no terminal, so a yes typed into db:setup never answers a prompt', () => {
+    // A yes to "link it now?" leads to the project picker, which can make a cloud deployment.
+    expect(setup([], {}, 'y\ny\n').code).toBe(0);
+    expect(read('.fake/dev-stdin')).toBe('');
+  });
+
   it('keeps the name the CLI gave the deployment, never one made from the package or the folder', () => {
     const { code } = setup([], { FAKE_DEPLOYMENT: 'anonymous:anonymous-elsewhere' });
     expect(code).toBe(0);
@@ -519,7 +527,7 @@ describe('npm run db:setup', () => {
     expect(code).toBe(0);
     expect(read(RUNTIME)).toBe('CONVEX_DEPLOYMENT=local:local-ada-shop\n');
     expect(calls()).toContain(`convex dev --once --tail-logs disable | TZ=unset AGENT=unset ALLOW=true DEPLOYMENT=local:local-ada-shop ${EMPTIED}`);
-    expect(out).toContain('  npx nx run convex:dev\n');
+    expect(out).toContain('  env -u TZ npx nx run convex:dev\n');
   });
 
   it('keeps anonymous mode on when the shell turned it off, so the CLI never opens its project picker', () => {
@@ -653,11 +661,11 @@ describe('npm run db:setup', () => {
       expect(read('.env.local')).toBe(text);
     });
 
-    it('starts a team deployment with plain `npx convex dev` outside Nx', () => {
+    it('starts a team deployment with `npx convex dev` outside Nx, without a time zone', () => {
       write('.env.local', 'CONVEX_DEPLOYMENT=local:local-ada-shop\n');
       const { code, out } = setup();
       expect(code).toBe(0);
-      expect(out).toContain('  npx convex dev\n');
+      expect(out).toContain('  env -u TZ npx convex dev\n');
     });
   });
 });

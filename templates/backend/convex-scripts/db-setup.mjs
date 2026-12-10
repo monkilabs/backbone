@@ -176,7 +176,8 @@ export function addressIn(vars, kind) {
  */
 export function watchCommand(deployment, nx) {
   if (/^anonymous:/.test(deployment ?? '')) return 'env -u TZ CONVEX_AGENT_MODE=anonymous npx convex dev';
-  return nx ? 'npx nx run convex:dev' : 'npx convex dev';
+  // A `local:` deployment runs the same local backend, which refuses any time zone but UTC.
+  return `env -u TZ ${nx ? 'npx nx run convex:dev' : 'npx convex dev'}`;
 }
 
 /** Whether a Convex backend answers at `url` within a second. */
