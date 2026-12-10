@@ -9,6 +9,25 @@ on:
   # A draft PR skips the jobs below; marking it ready runs them.
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
+    # A pull request that changes only these files runs no check here and
+    # merges without waiting for one: the same set the scaffold smoke test runs
+    # no variant for. Only root Markdown: templates/ holds Markdown the CLI
+    # writes into every scaffold. The secret scan still runs on every pull
+    # request. If branch protection ever requires this check, move the filter
+    # into the job: GitHub leaves a required check of a workflow it skipped
+    # pending, while a skipped job counts as passed.
+    paths-ignore:
+      - 'docs/**'
+      - '*.md'
+      - '.opencastle/**'
+      - '.claude/**'
+      - '.github/agents/**'
+      - '.github/agent-workflows/**'
+      - '.github/hooks/**'
+      - '.github/instructions/**'
+      - '.github/prompts/**'
+      - '.github/skills/**'
+      - '.github/copilot-instructions.md'
 
 # github.ref is refs/pull/<n>/merge: a newer push to the same PR cancels the
 # run before it.
