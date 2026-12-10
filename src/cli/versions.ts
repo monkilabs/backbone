@@ -46,4 +46,12 @@ export const TEMPLATE_VERSIONS = {
   vitest: '^4.0.0',
   typescript: '^5.0.0',
   turbo: '^2.0.0',
+  // EXACT, the one entry without a caret. `opencastle init` and `sync` write
+  // files whose content changes between releases, so two people on different
+  // versions rewrite each other's on every sync. Finding the devDependency,
+  // OpenCastle writes hooks that run `npx --no opencastle` (this pin) rather
+  // than a version of their own. Raise it by hand to the release
+  // `npm view opencastle version` prints; a generated repo's Dependabot then
+  // moves its own copy, still exact (versioning-strategy: increase).
+  opencastle: '1.15.10',
 } as const;

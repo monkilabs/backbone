@@ -610,7 +610,10 @@ function buildRichReadme(projectName: string, options: CliOptions): string {
     '## Agent layer',
     '',
     'This repo is agent-ready (`.mcp.json` ships MCP servers for the stack). To add the',
-    'full MonkiLabs agent workflow (skills, lessons, observability), run `opencastle init`.',
+    'full MonkiLabs agent workflow (skills, lessons, observability), run',
+    '`npx --no opencastle init` after `npm install`. `--no` runs the OpenCastle pinned in',
+    '`package.json` and never downloads another, so everyone\'s syncs write the same files;',
+    'the session hooks it writes run that pinned copy too.',
     '',
   );
 
