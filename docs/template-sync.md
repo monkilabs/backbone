@@ -9,7 +9,10 @@ implementation of the fullstack preset). Two guards keep it from rotting:
   touched mapped sources since that commit.
 - **Runtime half** — the scaffold-smoke workflow
   (`.github/workflows/scaffold-smoke.yml`) scaffolds real projects and runs
-  install/lint/test/build inside them.
+  install/lint/test/build inside them. A pull request that touches `src/`,
+  `templates/`, `bin/`, `assets/` or the workflow runs all six variants; any
+  other change runs one (`nx-next-supabase-dokku`), and a docs-only change
+  runs none. A manual run (`workflow_dispatch`) runs all six.
 
 ## Checking for drift
 
