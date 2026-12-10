@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
-import { dirname, join, resolve } from 'node:path';
+import { dirname, join, posix, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { buildSimpleWorkflow } from '../cli/generators/github-actions.js';
 import type { CliOptions } from '../cli/types.js';
@@ -838,6 +838,16 @@ describe('templates/apps mobile build and web build cache (MON-791)', () => {
 
   it('caches the .next build the web app is served from', () => {
     const build = JSON.parse(read('apps/web/project.json')).targets.build;
-    expect(build.outputs).toEqual(expect.arrayContaining(['{options.outputPath}', '{projectRoot}/.next']));
+    expect(build.outputs).toEqual(expect.arrayContaining(['{projectRoot}/.next']));
+  });
+
+  // An nx:run-commands target caches only the outputs it declares: without
+  // this one, a cache hit on `nx build mobile` restores nothing and the
+  // workflow uploads an empty bundle.
+  it('caches the folder Vite builds the mobile app into', () => {
+    const build = JSON.parse(read('apps/mobile/project.json')).targets.build;
+    const outDir = /outDir:\s*'([^']+)'/.exec(read('apps/mobile/vite.config.ts'))?.[1];
+    expect(build.options.cwd).toBe('apps/mobile');
+    expect(build.outputs).toEqual([`{workspaceRoot}/${posix.join(build.options.cwd, outDir!)}`]);
   });
 });

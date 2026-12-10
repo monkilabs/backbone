@@ -7,8 +7,8 @@
   "//": "Backend functions, schema, and server-side orchestration. Deployed with `npx convex deploy`, not built by Nx — the project exists so the module-boundary tags and `nx affected` cover backend changes. `dev` runs a local backend (the first run asks; its default runs it without an account) and pushes the functions on every save; `codegen` rewrites the committed `_generated/` after a schema or function change.",
   "targets": {
     "test": {
-      "executor": "@nx/jest:jest",
-      "options": { "jestConfig": "convex/jest.config.ts" }
+      "executor": "nx:run-commands",
+      "options": { "command": "npx jest --config=convex/jest.config.ts" }
     },
     "test-coverage": {
       "executor": "nx:run-commands",
@@ -23,8 +23,8 @@
       "outputs": ["{workspaceRoot}/coverage/convex"]
     },
     "lint": {
-      "executor": "@nx/eslint:lint",
-      "options": { "lintFilePatterns": ["convex/**/*.ts"] }
+      "executor": "nx:run-commands",
+      "options": { "command": "eslint 'convex/**/*.ts'" }
     },
     "typecheck": {
       "executor": "nx:run-commands",

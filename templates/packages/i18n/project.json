@@ -10,9 +10,9 @@
   "//": "Source-only lib consumed via the {{scope}}/i18n tsconfig path + jest mappers; the app builds compile it. Pure React \u2014 no next-intl/next/ionic/capacitor imports (enforced by module boundaries).",
   "targets": {
     "test": {
-      "executor": "@nx/jest:jest",
+      "executor": "nx:run-commands",
       "options": {
-        "jestConfig": "packages/i18n/jest.config.ts"
+        "command": "npx jest --config=packages/i18n/jest.config.ts"
       }
     },
     "test-coverage": {
@@ -32,11 +32,9 @@
       ]
     },
     "lint": {
-      "executor": "@nx/eslint:lint",
+      "executor": "nx:run-commands",
       "options": {
-        "lintFilePatterns": [
-          "packages/i18n/**/*.{ts,tsx}"
-        ]
+        "command": "eslint 'packages/i18n/**/*.{ts,tsx}'"
       }
     },
     "typecheck": {

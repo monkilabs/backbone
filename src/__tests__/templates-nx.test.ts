@@ -18,7 +18,10 @@ interface NxJson {
 }
 interface ProjectJson {
   name: string;
-  targets: Record<string, { executor: string; options?: { command?: string } }>;
+  targets: Record<
+    string,
+    { executor: string; options?: { command?: string }; configurations?: Record<string, { command?: string }> }
+  >;
 }
 
 function projectJsons(dir = TEMPLATES): string[] {
@@ -80,14 +83,14 @@ describe('templates/nx/nx.json inputs', () => {
     expect(inputsOf('typecheck').filter((input) => typeof input !== 'string')).toEqual([]);
   });
 
-  // For an @nx/* executor Nx hashes the executor's package and what it depends
-  // on, and ignores an externalDependencies input: with eslint-plugin-react-hooks
-  // listed there, a bump of it replayed lint from cache (Nx 22.7, measured with
-  // HashPlanInspector and a lockfile edit). @nx/eslint itself is always hashed.
-  // The lockfile is what changes when any plugin, or a plugin's dependency, does.
+  // Lint runs ESLint through nx:run-commands. With no externalDependencies
+  // input Nx hashes every installed package for it (AllExternalDependencies in
+  // HashPlanInspector, Nx 24.1); naming some would narrow that, and a bump of
+  // an unnamed plugin would replay a stale lint. The lockfile is what changes
+  // when any plugin, or a plugin's dependency, does.
   it('reruns lint when ESLint or one of its plugins changes', () => {
     expect(inputsOf('lint')).toContain('{workspaceRoot}/package-lock.json');
-    expect(inputsOf('lint').filter((input) => typeof input !== 'string'), 'ignored for @nx/eslint:lint').toEqual([]);
+    expect(inputsOf('lint').filter((input) => typeof input !== 'string'), 'narrows the hash to the packages named').toEqual([]);
   });
 
   it('never replays the coverage ratchet from cache', () => {
@@ -174,6 +177,29 @@ describe('templates/apps/web-e2e/playwright.config.ts', () => {
   it('sends the HTML report and the test results there, locally and in CI', () => {
     expect(config.match(/'html', \{[^}]*outputFolder: REPORT_DIR[^}]*\}/g)).toHaveLength(2);
     expect(config).toContain('outputDir: RESULTS_DIR,');
+  });
+});
+
+describe('template project.json executors', () => {
+  // Nx 24 removed the @nx/eslint, @nx/jest, @nx/next, @nx/vite and
+  // @nx/playwright executors. A target that still names one fails when it
+  // runs, so the templates call ESLint, Jest, Next, Vite and Playwright
+  // through nx:run-commands. @nx/js:tsc is still shipped.
+  const SHIPPED = ['nx:run-commands', '@nx/js:tsc'];
+
+  it.each(projectJsons())('%s uses only executors Nx 24 ships', (file) => {
+    const project = JSON.parse(read(file)) as ProjectJson;
+    for (const [name, target] of Object.entries(project.targets)) {
+      expect(SHIPPED, `${project.name}:${name} runs ${target.executor}`).toContain(target.executor);
+    }
+  });
+
+  // The generated CI runs e2e with --configuration=ci, where a stray test.only
+  // must fail the run instead of skipping every other test.
+  it.each(projectJsons().filter((file) => file.includes('-e2e/')))('%s forbids test.only on CI', (file) => {
+    const e2e = (JSON.parse(read(file)) as ProjectJson).targets.e2e;
+    expect(e2e.configurations?.ci?.command).toMatch(/^playwright test .*--forbid-only\b/);
+    expect(e2e.options?.command).not.toContain('--forbid-only');
   });
 });
 

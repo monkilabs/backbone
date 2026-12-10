@@ -20,5 +20,7 @@ export default defineConfig({
       '{{scope}}/api': pkg('api'),
     },
   },
-  build: { outDir: '../../dist/apps/mobile' },
+  // Vite empties only an outDir inside the project root; this one is outside,
+  // and `cap sync` copies all of it, so stale chunks would ship in the app.
+  build: { outDir: '../../dist/apps/mobile', emptyOutDir: true },
 });

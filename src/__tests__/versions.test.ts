@@ -20,6 +20,16 @@ describe('TEMPLATE_VERSIONS ↔ templates/nx/package.json consistency', () => {
     expect(pkg.dependencies['stripe']).toBe(TEMPLATE_VERSIONS.stripe);
   });
 
+  it('nx and every @nx/* package match the workspace template', () => {
+    const nxPackages = Object.entries(pkg.devDependencies).filter(
+      ([name]) => name === 'nx' || name.startsWith('@nx/'),
+    );
+    expect(nxPackages.length).toBeGreaterThan(1);
+    for (const [name, version] of nxPackages) {
+      expect(version, name).toBe(TEMPLATE_VERSIONS.nx);
+    }
+  });
+
   it('typescript matches the workspace template', () => {
     expect(pkg.devDependencies['typescript']).toBe(TEMPLATE_VERSIONS.typescript);
   });

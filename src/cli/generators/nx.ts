@@ -114,7 +114,7 @@ export async function generateNxWorkspace(
       version: '0.0.1',
       private: true,
       dependencies: {} as Record<string, string>,
-      devDependencies: { nx: '^19.0.0' } as Record<string, string>,
+      devDependencies: { nx: TEMPLATE_VERSIONS.nx } as Record<string, string>,
     };
     await writeFile(pkgPath, JSON.stringify(minimalPkg, null, 2) + '\n', 'utf8');
     pkgRaw = await readFile(pkgPath, 'utf8');
@@ -133,7 +133,6 @@ export async function generateNxWorkspace(
     delete deps['@capacitor/core'];
     delete deps['@capacitor/android'];
     delete deps['react-router-dom'];
-    delete devDeps['@nxext/ionic-react'];
     delete devDeps['@capacitor/cli'];
     delete devDeps['@types/react-router-dom'];
   }

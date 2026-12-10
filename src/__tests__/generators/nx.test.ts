@@ -51,9 +51,9 @@ const TEMPLATE_FILES = {
       'resend': '^6.0.0',
     },
     devDependencies: {
-      nx: '^19.0.0',
-      '@nx/next': '^22.0.0',
-      '@nxext/ionic-react': '^21.0.0',
+      nx: '^24.1.1',
+      '@nx/next': '^24.1.1',
+      '@capacitor/cli': '^8.0.0',
     },
   }),
   [join(TEMPLATE_DIR, 'nx.json')]: '{"$schema": "nx-schema.json"}',
@@ -135,6 +135,7 @@ describe('generateNxWorkspace', () => {
     await generateNxWorkspace('my-project', OUT_DIR, makeOptions({ mobile: 'ionic' }));
     const withMobile = JSON.parse(vol.readFileSync(join(OUT_DIR, 'package.json'), 'utf8') as string);
     expect(withMobile.dependencies).toHaveProperty(['@capacitor/android']);
+    expect(withMobile.devDependencies).toHaveProperty(['@capacitor/cli']);
 
     vol.reset();
     vol.fromJSON(TEMPLATE_FILES);
@@ -142,6 +143,7 @@ describe('generateNxWorkspace', () => {
     const withoutMobile = JSON.parse(vol.readFileSync(join(OUT_DIR, 'package.json'), 'utf8') as string);
     expect(withoutMobile.dependencies).not.toHaveProperty(['@capacitor/android']);
     expect(withoutMobile.dependencies).not.toHaveProperty(['@capacitor/core']);
+    expect(withoutMobile.devDependencies).not.toHaveProperty(['@capacitor/cli']);
   });
 
   it('creates required stub directories', async () => {

@@ -2,7 +2,7 @@
   "$schema": "./node_modules/nx/schemas/nx-schema.json",
   "//": [
     "Inputs. Without namedInputs every cached target hashes Nx's implicit default: every file of the project and of each dependency, and almost nothing at the workspace root. So a spec edit in a library invalidates an app's build, and a jest.preset.cjs or eslint.config.mjs change can be answered from a stale cache entry.",
-    "`production` is what a CONSUMER can observe of a project (no tests, stories, jest config, READMEs). `default` is what a project's OWN tools read. Lint also names the root config and the lockfile: a plugin bump changes its rules. For an @nx/* executor Nx hashes the executor package (@nx/eslint) and its dependencies, and ignores an externalDependencies input, so naming the plugins there let a plugin bump replay a stale lint; the lockfile changes whenever a plugin or one of its dependencies does. Typecheck names no externalDependencies, so Nx hashes every installed package for it: an @types/* bump that no import names (tsconfig `types`) still reruns it.",
+    "`production` is what a CONSUMER can observe of a project (no tests, stories, jest config, READMEs). `default` is what a project's OWN tools read. Lint also names the root config and the lockfile: a plugin bump changes its rules. Lint, test and typecheck run through nx:run-commands and name no externalDependencies, so Nx hashes every installed package for them: a plugin bump reruns lint, and an @types/* bump that no import names (tsconfig `types`) still reruns typecheck. The lockfile input also covers a lockfile change that moves no version.",
     "`test-coverage` stays uncached: it rewrites coverage-baseline.json, so a cache replay would skip the ratchet."
   ],
   "defaultBase": "main",
@@ -60,5 +60,9 @@
   "workspaceLayout": {
     "appsDir": "apps",
     "libsDir": "packages"
+  },
+  "affected": {
+    "//": "Set by Nx 24's 24-0-0-enable-legacy-affected migration. `nx affected` selects whole projects, as before Nx 24; without it Nx selects only the tasks whose inputs changed, which the generated CI and pre-push hook have not been checked against.",
+    "legacy": true
   }
 }

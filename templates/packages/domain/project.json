@@ -10,9 +10,9 @@
   "//": "Source-only (no build target): the hooks import {{scope}}/api, which re-exports the full Convex type graph, so a standalone tsc build can't own those files. Consumed via the {{scope}}/domain tsconfig path; the web/mobile app builds compile it.",
   "targets": {
     "test": {
-      "executor": "@nx/jest:jest",
+      "executor": "nx:run-commands",
       "options": {
-        "jestConfig": "packages/domain/jest.config.ts"
+        "command": "npx jest --config=packages/domain/jest.config.ts"
       }
     },
     "test-coverage": {
@@ -32,11 +32,9 @@
       ]
     },
     "lint": {
-      "executor": "@nx/eslint:lint",
+      "executor": "nx:run-commands",
       "options": {
-        "lintFilePatterns": [
-          "packages/domain/**/*.{ts,tsx}"
-        ]
+        "command": "eslint 'packages/domain/**/*.{ts,tsx}'"
       }
     },
     "typecheck": {
