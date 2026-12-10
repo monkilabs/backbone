@@ -27,7 +27,7 @@ interface Manifest {
 }
 
 const manifest = JSON.parse(
-  readFileSync(join(REPO, 'templates/SYNC-MANIFEST.json'), 'utf8'),
+  readFileSync(join(REPO, 'SYNC-MANIFEST.json'), 'utf8'),
 ) as Manifest;
 const templateOnly = manifest.templateOnly ?? [];
 
@@ -53,7 +53,7 @@ function filesUnder(rel: string): string[] {
 /** A mapping covers its own path and, for a directory mapping, everything under it. */
 const covers = (mapped: string, file: string) => file === mapped || file.startsWith(`${mapped}/`);
 
-describe('templates/SYNC-MANIFEST.json', () => {
+describe('SYNC-MANIFEST.json', () => {
   it('maps only template paths that exist', () => {
     for (const { template } of [...manifest.mappings, ...templateOnly]) {
       expect(existsSync(join(REPO, template)), `${template} is in the manifest but not in the repo`).toBe(

@@ -7,7 +7,7 @@
  * explicitly. So `some-command | tee log` exits with tee's status, always 0,
  * and the step reports success no matter what the command did.
  *
- * This is not a style rule. In MON-472 it made an alerting workflow incapable
+ * This is not a style rule. It once made an alerting workflow incapable
  * of ever failing: the probe piped its output into `tee` so the Telegram body
  * could be built from it, and a `down` verdict came back as a green run with no
  * message sent. Nothing in jest, tsc or eslint can see that.

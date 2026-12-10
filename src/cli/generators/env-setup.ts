@@ -127,7 +127,7 @@ function buildMcpJson(options: CliOptions): string {
  *
  * The static pieces (.env.d/, .envrc, sync/verify scripts) ship with the nx
  * workspace template. Self-hosted service definitions are not scaffolded: on
- * the Dokku path the infra factory (monkilabs/infra) owns them, so a compose
+ * the Dokku path the infrastructure repository owns them, so a compose
  * snapshot committed here would only drift away from the live config.
  */
 export async function generateEnvSetup(

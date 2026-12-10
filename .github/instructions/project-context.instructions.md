@@ -50,7 +50,7 @@ Versions used in more than one place live in `src/cli/versions.ts` (`TEMPLATE_VE
 | `src/cli/generators/` | 30 generators: one per stack choice (nx, turborepo, nextjs, astro, convex, supabase, prisma, drizzle, playwright, cypress, dokku, …) plus `github-actions`, `docs`, `env-setup`, `shared-libs`, `readme` |
 | `src/index.ts` | Interactive-only entry (package `exports`); `bin` uses `src/cli/index.ts` |
 | `src/__tests__/` | Vitest suites; `generators/` mirrors `src/cli/generators/` against memfs; `templates.test.ts` reads the real `templates/` |
-| `templates/` | Files copied into generated repos: `nx/`, `apps/`, `packages/`, `backend/`, `preset/`, `ci/`, `docs/`; `SYNC-MANIFEST.json` maps them to tinybear sources |
+| `templates/` | Files copied into generated repos: `nx/`, `apps/`, `packages/`, `backend/`, `preset/`, `ci/`, `docs/` |
 | `scripts/` | `check-template-drift.mjs` (tinybear drift), `verify-workflow-shells.mjs` (piped `run:` steps need `shell: bash`) |
 | `docs/` | Maintainer docs: template sync, tinybear alignment plan |
 | `panel/` | Panel-review verdicts for the staged-generators work |
@@ -87,7 +87,7 @@ No HTTP routes. CLI commands: `backbone <name> [flags]` scaffolds; `backbone che
 | `README.md` | CLI flags, stack choices, generated layout, generated CI/CD and Dokku wiring |
 | `docs/template-sync.md` | Drift check against tinybear, recording a sync with `--update`, adding mappings |
 | `docs/tinybear-template-alignment-plan.md` | Why the templates look as they do; phase-by-phase alignment status |
-| `templates/SYNC-MANIFEST.json` | Template → tinybear source map, last synced commit, deliberate divergences |
+| `SYNC-MANIFEST.json` | Template → tinybear source map, last synced commit, deliberate divergences. At the root so the npm package does not ship it |
 | `templates/docs/` | HLD/LLD/ADR skeletons copied into generated repos (not docs for this repo) |
 
 ## Domain Quick Reference
