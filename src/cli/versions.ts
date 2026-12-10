@@ -13,7 +13,7 @@ export const TEMPLATE_VERSIONS = {
   // backbone's devDependency matches, so the auth tests run on the release
   // generated apps install. Dependabot raises the devDependency; raise this
   // with it, or convex-auth/library.test.ts fails.
-  convex: '^1.51.1',
+  convex: '^1.51.2',
   // A caret on 0.0.x allows this release only. convex/auth.ts wraps the
   // library's internals (Password's options.authorize, its error strings), so
   // read the diff and run the auth tests before moving it. In 0.0.99 a sign-up
