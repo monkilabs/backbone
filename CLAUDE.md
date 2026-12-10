@@ -81,7 +81,6 @@ Versions used in more than one place live in `src/cli/versions.ts` (`TEMPLATE_VE
 | `scripts/` | `check-template-drift.mjs` (tinybear drift), `verify-workflow-shells.mjs` (piped `run:` steps need `shell: bash`) |
 | `docs/` | Maintainer docs: template sync, tinybear alignment plan |
 | `panel/` | Panel-review verdicts for the staged-generators work |
-| `test-app/` | Old Turborepo + Astro scaffold committed in `a02bf07`; in `.gitignore`, not run by Vitest |
 | `dist/` | `tsc` output (gitignored); published with `bin/`, `templates/`, `README.md` |
 
 ## Apps & Deployment
