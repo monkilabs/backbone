@@ -100,7 +100,7 @@ describe('generateEnvSetup', () => {
     expect(mcp.mcpServers['Nx']).toBeDefined();
   });
 
-  // Self-hosted service definitions are the infra factory's (monkilabs/infra),
+  // Self-hosted service definitions are the infrastructure's,
   // not the scaffold's — a compose snapshot committed here would only drift.
   it('scaffolds no infra/ directory on any deployment target', async () => {
     for (const deployment of ['dokku', 'vercel'] as const) {

@@ -248,7 +248,7 @@ the scaffold — a fresh repo is inert until they exist.
 | | `GHCR_READ_TOKEN` | PAT with `read:packages`. **Not optional:** `GITHUB_TOKEN` is refused for a private package's `.sig` tag at any scope, so signature verification fails without it |
 | | `DOKKU_ACCESS_CLIENT_SECRET` | Cloudflare Access service token |
 | | `CONVEX_SELF_HOSTED_ADMIN_KEY` | Self-hosted Convex admin key (`<instance>\|<secret>`), with `CONVEX_SELF_HOSTED_URL`. Or, for Convex Cloud, `CONVEX_DEPLOY_KEY` instead: that deployment's deploy key (`prod:<deployment>\|…`). Exactly one of the two, set on the environment: a repo-level key reaches both planes, and the check refuses it on the wrong one |
-| **Variables** | `DOKKU_APP`, `DOKKU_HOST` | The app name and node from the infra factory |
+| **Variables** | `DOKKU_APP`, `DOKKU_HOST` | The app name and node from your infrastructure |
 | | `DOKKU_SSH_KNOWN_HOSTS` | Pinned host key line(s). The deploy **refuses to run** if empty — an unauthenticated channel to production is MITM-able |
 | | `DOKKU_ACCESS_CLIENT_ID` | Cloudflare Access service token ID |
 | | `NEXT_PUBLIC_CONVEX_URL`, `NEXT_PUBLIC_SITE_URL`, `CONVEX_SELF_HOSTED_URL` | Per-environment URLs. Self-hosted, `NEXT_PUBLIC_CONVEX_URL` and `CONVEX_SELF_HOSTED_URL` must be the same backend, named `db.<zone>` on production and `db-staging.<zone>` on staging unless `CONVEX_INSTANCE_NAME` is set. On Convex Cloud, `NEXT_PUBLIC_CONVEX_URL` is the deployment's `https://<deployment>.convex.cloud`. The smoke check needs the site to answer `/` publicly, without redirecting to another host |

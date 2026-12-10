@@ -39,6 +39,6 @@ Staging deploys from `main`; production deploys when a GitHub release is
 published (see `.github/workflows/`). The image is pushed to GHCR by digest,
 signed with keyless cosign, and deployed to Dokku by that digest — the deploy
 seam refuses an unsigned or tag-pinned image. Self-hosted service definitions
-(Convex, databases) are owned by the infra factory, not this repo.
+(Convex, databases) are owned by your infrastructure code, not this repo.
 
 ## 6. Open questions / risks

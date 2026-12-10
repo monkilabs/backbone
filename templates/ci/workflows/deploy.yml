@@ -197,7 +197,7 @@ jobs:
           host: ${{ vars.DOKKU_HOST }}
           ssh-private-key: ${{ secrets.DOKKU_DEPLOY_SSH_KEY }}
           ssh-known-hosts: ${{ vars.DOKKU_SSH_KNOWN_HOSTS }}
-          # Must match the infra factory's value for this product.
+          # Must match the identity your infrastructure verifies for this product.
           cosign-identity-regexp: ^https://github.com/${{ github.repository }}/
           registry-username: ${{ github.actor }}
           registry-password: ${{ secrets.GHCR_READ_TOKEN }}
