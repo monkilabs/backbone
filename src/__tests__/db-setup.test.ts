@@ -1,23 +1,31 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { execFile, spawnSync } from 'node:child_process';
 import { createPrivateKey, createPublicKey, sign, verify } from 'node:crypto';
+import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
+import { tmpdir } from 'node:os';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import {
+  addressIn,
   answers,
   deploymentProblem,
   envNames,
-  localDeploymentFor,
+  isLoopback,
   parseEnv,
   signingKeys,
+  watchCommand,
   withEnvLine,
+  withoutEnvLines,
 } from '../../templates/backend/convex-scripts/db-setup.mjs';
 
-// The helpers of the generated app's `npm run db:setup`. The script itself is
-// run end to end against a real local backend by hand (MON-784); these pin
-// the decisions it makes before it touches anything.
+// The generated app's `npm run db:setup`: its helpers, then the script run as
+// a black box in a scratch checkout, with a fake `npx` on PATH standing in for
+// the Convex CLI. The run against a real local backend is by hand (MON-784).
 
 describe('parseEnv', () => {
-  it('reads NAME=value lines, unquoting values and skipping the rest', () => {
+  it('reads lines as dotenv does: = or a colon, quotes and comments dropped', () => {
     const env = parseEnv(
       [
         '# AUTO-GENERATED from .env.d/*.env',
@@ -25,13 +33,26 @@ describe('parseEnv', () => {
         '',
         'export NEXT_PUBLIC_CONVEX_URL="http://127.0.0.1:3210"',
         "SITE='http://localhost:4200'",
+        'CONVEX_SELF_HOSTED_URL: https://db.example.test # staging',
+        "QUOTED='a # b'",
+        'EMPTY=',
         'not a line',
+        'TRAILING="anonymous:x" # "dev:y"',
       ].join('\n'),
     );
     expect([...env]).toEqual([
       ['CONVEX_DEPLOYMENT', 'anonymous:anonymous-shop'],
       ['NEXT_PUBLIC_CONVEX_URL', 'http://127.0.0.1:3210'],
       ['SITE', 'http://localhost:4200'],
+      ['CONVEX_SELF_HOSTED_URL', 'https://db.example.test'],
+      ['QUOTED', 'a # b'],
+      ['EMPTY', ''],
+      ['TRAILING', 'anonymous:x'],
+    ]);
+    // Old Mac line endings: one line each, as dotenv reads them.
+    expect([...parseEnv('A=1\rCONVEX_DEPLOYMENT=dev:foo\r')]).toEqual([
+      ['A', '1'],
+      ['CONVEX_DEPLOYMENT', 'dev:foo'],
     ]);
   });
 });
@@ -45,18 +66,45 @@ describe('deploymentProblem', () => {
 
   // Keys, a log-only mailer and seeding, set on a real deployment, would be a
   // change to what its users rely on.
-  it('refuses a cloud or self-hosted deployment', () => {
-    expect(deploymentProblem(new Map([['CONVEX_DEPLOYMENT', 'dev:happy-otter-123']]))).toMatch(/cloud deployment/);
-    expect(deploymentProblem(new Map([['CONVEX_SELF_HOSTED_URL', 'https://db.example.com']]))).toMatch(/CONVEX_SELF_HOSTED_URL is set/);
-    expect(deploymentProblem(new Map([['CONVEX_DEPLOY_KEY', 'prod:x|y']]))).toMatch(/CONVEX_DEPLOY_KEY is set/);
+  it.each([
+    ['CONVEX_SELF_HOSTED_URL', 'https://db.example.com'],
+    ['CONVEX_SELF_HOSTED_ADMIN_KEY', 'key'],
+    ['CONVEX_DEPLOY_KEY', 'prod:x|y'],
+    ['CONVEX_DEPLOYMENT_TOKEN', 'prod:x|y'],
+  ])('refuses %s, which points the CLI at a real deployment', (name, value) => {
+    expect(deploymentProblem(new Map([[name, value]]))).toContain(`${name} is set`);
+  });
+
+  it.each(['dev:happy-otter-123', 'anonymous:happy-animal-123', 'anonymous:dev:happy-animal-123', 'anonymous:local-foo', 'local:', 'dev:anonymous-agent'])(
+    'refuses %s, which is not how the CLI names a local deployment',
+    (deployment) => {
+      expect(deploymentProblem(new Map([['CONVEX_DEPLOYMENT', deployment]]))).toMatch(/a cloud deployment/);
+    },
+  );
+});
+
+describe('isLoopback', () => {
+  it('is true only for this machine', () => {
+    expect(isLoopback('http://127.0.0.1:3210')).toBe(true);
+    expect(isLoopback('http://localhost:3210')).toBe(true);
+    expect(isLoopback('http://[::1]:3210')).toBe(true);
+    expect(isLoopback('https://db.example.test')).toBe(false);
+    expect(isLoopback('not a url')).toBe(false);
   });
 });
 
-describe('localDeploymentFor', () => {
-  it('names the deployment the way `convex dev` names one without an account', () => {
-    expect(localDeploymentFor('shop')).toBe('anonymous:anonymous-shop');
-    expect(localDeploymentFor('@acme/Shop_App')).toBe('anonymous:anonymous-shop-app');
-    expect(localDeploymentFor(undefined)).toBe('anonymous:anonymous-app');
+describe('addressIn', () => {
+  it("reads the web app's name first, and else the one `convex dev` wrote for the framework it found", () => {
+    const vars = new Map([
+      ['CONVEX_URL', 'http://127.0.0.1:3210'],
+      ['CONVEX_SITE_URL', 'http://127.0.0.1:3211'],
+    ]);
+    expect(addressIn(vars, 'CONVEX_URL')).toEqual(['CONVEX_URL', 'http://127.0.0.1:3210']);
+    expect(addressIn(vars, 'CONVEX_SITE_URL')).toEqual(['CONVEX_SITE_URL', 'http://127.0.0.1:3211']);
+    vars.set('NEXT_PUBLIC_CONVEX_URL', 'http://127.0.0.1:3220');
+    expect(addressIn(vars, 'CONVEX_URL')).toEqual(['NEXT_PUBLIC_CONVEX_URL', 'http://127.0.0.1:3220']);
+    // An empty line names no address.
+    expect(addressIn(new Map([['NEXT_PUBLIC_CONVEX_URL', '']]), 'CONVEX_URL')).toEqual([undefined, undefined]);
   });
 });
 
@@ -91,12 +139,28 @@ describe('envNames', () => {
 });
 
 describe('withEnvLine', () => {
-  it('replaces the line that sets a name, or appends one', () => {
+  it('replaces the line that sets a name, in either syntax, or appends one', () => {
     expect(withEnvLine('A=1\nB=2\n', 'A', '3')).toBe('A=3\nB=2\n');
+    expect(withEnvLine('A=1\n\nB: 2\n', 'B', '3')).toBe('A=1\n\nB=3\n');
     expect(withEnvLine('A=1', 'B', '2')).toBe('A=1\nB=2\n');
     expect(withEnvLine('', 'B', '2')).toBe('B=2\n');
     // A value is written as given, `$` and all.
     expect(withEnvLine('A=1\n', 'A', 'x$&y')).toBe('A=x$&y\n');
+  });
+});
+
+describe('withoutEnvLines', () => {
+  it('takes out the lines that set the names, and keeps the rest', () => {
+    expect(withoutEnvLines('# head\nA=1\n\nURL=x\nB=2\nURL: y\n', ['URL'])).toBe('# head\nA=1\n\nB=2\n');
+  });
+});
+
+describe('watchCommand', () => {
+  it('runs an account-free deployment in agent mode without a time zone, and any other through the workspace', () => {
+    expect(watchCommand('anonymous:anonymous-shop', true)).toBe('env -u TZ CONVEX_AGENT_MODE=anonymous npx convex dev');
+    expect(watchCommand('anonymous:anonymous-shop', false)).toBe('env -u TZ CONVEX_AGENT_MODE=anonymous npx convex dev');
+    expect(watchCommand('local:local-ada-shop', true)).toBe('npx nx run convex:dev');
+    expect(watchCommand('local:local-ada-shop', false)).toBe('npx convex dev');
   });
 });
 
@@ -113,5 +177,331 @@ describe('answers', () => {
       await new Promise((done) => server.close(done));
     }
     expect(await answers(`http://127.0.0.1:${port}`)).toBe(false);
+  });
+});
+
+const TEMPLATES = resolve(dirname(fileURLToPath(import.meta.url)), '../../templates');
+const SCRIPT = join(TEMPLATES, 'backend/convex-scripts/db-setup.mjs');
+const SYNC = join(TEMPLATES, 'nx/scripts/sync-env-local.sh');
+
+// Records each call with the deployment and credentials it was given, plays
+// `convex dev --once` writing .env.local the way the real CLI does, and keeps
+// the names `convex env set` was given.
+const FAKE_NPX = `#!/usr/bin/env bash
+echo "$* | TZ=\${TZ-unset} AGENT=\${CONVEX_AGENT_MODE-unset} ALLOW=\${CONVEX_ALLOW_ANONYMOUS-unset} DEPLOYMENT=\${CONVEX_DEPLOYMENT-unset} CREDS=[\${CONVEX_SELF_HOSTED_URL-unset}|\${CONVEX_SELF_HOSTED_ADMIN_KEY-unset}|\${CONVEX_DEPLOY_KEY-unset}|\${CONVEX_DEPLOYMENT_TOKEN-unset}]" >> "$FAKE_DIR/calls"
+case "$1 $2" in
+  "convex dev")
+    if [ -n "\${FAKE_DEV_FAILS-}" ]; then exit 3; fi
+    # As the CLI does: a new deployment's name only when none is named, the
+    # address only where .env.local has no name for it at all, under the
+    # framework's prefix, and the site address under CONVEX_SITE_URL when
+    # .env.local already has that name.
+    if [ -z "\${CONVEX_DEPLOYMENT-}" ] && ! grep -q '^CONVEX_DEPLOYMENT=.' .env.local 2>/dev/null; then
+      echo "CONVEX_DEPLOYMENT=\${FAKE_DEPLOYMENT:-anonymous:anonymous-agent}" >> .env.local
+    fi
+    if ! grep -qE '^[A-Z_]*CONVEX_URL=' .env.local 2>/dev/null; then
+      prefix="\${FAKE_PREFIX-NEXT_PUBLIC_}"
+      site="\${prefix}CONVEX_SITE_URL"
+      if grep -qE '^CONVEX_SITE_URL=' .env.local 2>/dev/null; then site=CONVEX_SITE_URL; fi
+      printf '%sCONVEX_URL=%s\\n%s=http://127.0.0.1:3211\\n' "$prefix" "\${FAKE_URL:-http://127.0.0.1:3210}" "$site" >> .env.local
+    fi ;;
+  "convex env")
+    if [ "$3" = list ]; then
+      cat "$FAKE_DIR/env-names" 2>/dev/null || true
+    else
+      value="$(cat)"
+      echo "$4" >> "$FAKE_DIR/env-names"
+      printf '%s\\t%s\\n' "$4" "$value" >> "$FAKE_DIR/env-values"
+    fi ;;
+  "convex run")
+    case "$3" in
+      seed:user) echo '{"created":true,"password":"the-password-shown-once"}' ;;
+    esac ;;
+esac
+`;
+
+/** What every call gets: no time zone, no prompt, anonymous mode on, and every deployment credential emptied. */
+const PINNED = 'TZ=unset AGENT=anonymous ALLOW=true DEPLOYMENT=anonymous:anonymous-agent CREDS=[|||]';
+/** The same before any deployment exists: pinned to none. */
+const UNNAMED = 'TZ=unset AGENT=anonymous ALLOW=true DEPLOYMENT= CREDS=[|||]';
+const GENERATED = '# AUTO-GENERATED from .env.d/*.env\n';
+const RUNTIME = '.env.d/app-runtime.env';
+const FRONTEND = '.env.d/app-frontend.env';
+
+describe('npm run db:setup', () => {
+  let dir: string;
+  let fake: string;
+
+  // A scaffolded Nx checkout: .env.local built from .env.d/, in a folder
+  // named differently from the package, as `backbone shop` run elsewhere is.
+  beforeEach(() => {
+    dir = mkdtempSync(join(tmpdir(), 'db-setup-'));
+    fake = join(dir, '.fake');
+    mkdirSync(fake);
+    writeFileSync(join(fake, 'npx'), FAKE_NPX);
+    chmodSync(join(fake, 'npx'), 0o755);
+    writeFileSync(join(dir, 'package.json'), JSON.stringify({ name: '@acme/shop', scripts: {} }));
+    writeFileSync(join(dir, 'nx.json'), '{}');
+    mkdirSync(join(dir, '.env.d'));
+    mkdirSync(join(dir, 'scripts'));
+    copyFileSync(SYNC, join(dir, 'scripts', 'sync-env-local.sh'));
+  });
+  afterEach(() => rmSync(dir, { recursive: true, force: true }));
+
+  /** Only PATH and what the test gives it reach the script: none of this shell's Convex variables. */
+  const childEnv = (env: Record<string, string>) => ({ PATH: `${fake}:${process.env['PATH'] ?? ''}`, FAKE_DIR: fake, TZ: 'Europe/Prague', ...env });
+
+  function setup(args: string[] = [], env: Record<string, string> = {}) {
+    const r = spawnSync(process.execPath, [SCRIPT, ...args], { cwd: dir, encoding: 'utf8', env: childEnv(env) });
+    return { code: r.status, out: r.stdout, err: r.stderr };
+  }
+
+  /** The same, without blocking this process: for a test that serves something the script calls. */
+  function setupAsync(args: string[] = [], env: Record<string, string> = {}) {
+    return new Promise<{ code: number; out: string; err: string }>((done) => {
+      execFile(process.execPath, [SCRIPT, ...args], { cwd: dir, encoding: 'utf8', env: childEnv(env) }, (error, out, err) =>
+        done({ code: error ? Number(error.code ?? 1) : 0, out, err }),
+      );
+    });
+  }
+
+  const write = (file: string, text: string) => writeFileSync(join(dir, file), text);
+  const read = (file: string) => (existsSync(join(dir, file)) ? readFileSync(join(dir, file), 'utf8') : '');
+  const calls = () => read('.fake/calls').split('\n').filter(Boolean);
+  const setNames = () => read('.fake/env-values').split('\n').filter(Boolean).map((line) => line.split('\t')[0]);
+
+  it.each([
+    ['a self-hosted backend in another .env.d file', () => write('.env.d/ops.env', 'CONVEX_SELF_HOSTED_URL=https://db.example.test\n'), {}, '.env.d/ops.env: CONVEX_SELF_HOSTED_URL is set'],
+    // The Convex CLI reads .env after .env.local.
+    ['a self-hosted backend in .env', () => write('.env', 'CONVEX_SELF_HOSTED_URL=https://db.example.test\nCONVEX_SELF_HOSTED_ADMIN_KEY=key\n'), {}, '.env: CONVEX_SELF_HOSTED_URL is set'],
+    ['an admin key in .env.local', () => write('.env.local', `${GENERATED}CONVEX_SELF_HOSTED_ADMIN_KEY=key\n`), {}, '.env.local: CONVEX_SELF_HOSTED_ADMIN_KEY is set'],
+    ['a deploy key in the environment', () => undefined, { CONVEX_DEPLOY_KEY: 'prod:abc' }, 'the environment: CONVEX_DEPLOY_KEY is set'],
+    ["the CLI's other name for a deploy key", () => undefined, { CONVEX_DEPLOYMENT_TOKEN: 'prod:abc' }, 'the environment: CONVEX_DEPLOYMENT_TOKEN is set'],
+    ['a cloud deployment, written with a colon', () => write(RUNTIME, 'CONVEX_DEPLOYMENT: prod:shop-123\n'), {}, 'CONVEX_DEPLOYMENT is prod:shop-123, a cloud deployment'],
+    ['a hand-kept .env.local where .env.d builds it', () => write('.env.local', 'CONVEX_DEPLOYMENT=anonymous:x\n'), {}, '.env.local was not built from .env.d/'],
+  ])('refuses %s, before running anything', (_label, arrange, env, message) => {
+    arrange();
+    const { code, err } = setup([], env);
+    expect(code).toBe(1);
+    expect(err).toContain(message);
+    expect(calls()).toEqual([]);
+  });
+
+  it('sets up a fresh checkout: a local deployment, the keys through stdin, log-only email and seeding', () => {
+    mkdirSync(join(dir, 'apps', 'mobile'), { recursive: true });
+    const { code, out, err } = setup();
+    expect(err).toBe('');
+    expect(code).toBe(0);
+
+    // The deployment `convex dev` made, read back into .env.d so the next sync keeps it.
+    expect(read(RUNTIME)).toBe('CONVEX_DEPLOYMENT=anonymous:anonymous-agent\n');
+    expect(read(FRONTEND)).toBe(
+      'NEXT_PUBLIC_CONVEX_URL=http://127.0.0.1:3210\nNEXT_PUBLIC_CONVEX_SITE_URL=http://127.0.0.1:3211\nVITE_CONVEX_URL=http://127.0.0.1:3210\n',
+    );
+    // .env.d holds keys: a file the script makes is as private as .env.local.
+    expect(statSync(join(dir, RUNTIME)).mode & 0o777).toBe(0o600);
+    expect(statSync(join(dir, FRONTEND)).mode & 0o777).toBe(0o600);
+    expect(read('.env.local')).toMatch(/^# AUTO-GENERATED from \.env\.d/);
+
+    const [dev, ...rest] = calls();
+    // Pinned to no deployment, so the CLI reads none from a file; never a time zone (the backend refuses one).
+    expect(dev).toBe(`convex dev --once --tail-logs disable | ${UNNAMED}`);
+    // From then on, every call is pinned to the deployment it made.
+    expect(rest.length).toBeGreaterThan(0);
+    expect(rest.every((call) => call.endsWith(PINNED))).toBe(true);
+    expect(rest[0]).toBe(`convex env list --names-only | ${PINNED}`);
+    expect(setNames()).toEqual(['JWT_PRIVATE_KEY', 'JWKS', 'SITE_URL', 'EMAIL_LOG_ONLY', 'AUTH_RESEND_KEY', 'SEED_ALLOWED']);
+    expect(read('.fake/env-values')).toContain('SEED_ALLOWED\ttrue');
+    expect(read('.fake/env-values')).toContain('EMAIL_LOG_ONLY\ttrue');
+    expect(read('.fake/env-values')).toContain('SITE_URL\thttp://localhost:4200');
+    // Values travel through stdin: none is on a command line.
+    expect(read('.fake/calls')).not.toMatch(/PRIVATE KEY|"keys"|localhost:4200|log-only/);
+
+    expect(out).toContain('db:setup: the local backend is ready at http://127.0.0.1:3210.');
+    expect(out).toContain('`npx convex env set EMAIL_LOG_ONLY false`');
+    expect(out).toContain('  env -u TZ CONVEX_AGENT_MODE=anonymous npx convex dev\n');
+    expect(out).not.toContain('Admin:');
+  });
+
+  it('keeps the name the CLI gave the deployment, never one made from the package or the folder', () => {
+    const { code } = setup([], { FAKE_DEPLOYMENT: 'anonymous:anonymous-elsewhere' });
+    expect(code).toBe(0);
+    expect(read(RUNTIME)).toBe('CONVEX_DEPLOYMENT=anonymous:anonymous-elsewhere\n');
+    expect(read('.env.local')).toContain('CONVEX_DEPLOYMENT=anonymous:anonymous-elsewhere\n');
+    expect(read('.env.local')).not.toContain('anonymous-shop');
+  });
+
+  it('changes nothing that is already set when run again', () => {
+    expect(setup().code).toBe(0);
+    const setBefore = setNames();
+    const frontend = read(FRONTEND);
+
+    const { code, out } = setup();
+    expect(code).toBe(0);
+    expect(setNames()).toEqual(setBefore);
+    // The deployment is named now, and pinned.
+    expect(calls().filter((call) => call.startsWith('convex dev')).at(-1)).toBe(`convex dev --once --tail-logs disable | ${PINNED}`);
+    expect(read(RUNTIME)).toBe('CONVEX_DEPLOYMENT=anonymous:anonymous-agent\n');
+    expect(read(FRONTEND)).toBe(frontend);
+    expect(out).not.toContain(' was ');
+  });
+
+  it('writes no VITE_CONVEX_URL without a mobile app', () => {
+    expect(setup().code).toBe(0);
+    expect(read(FRONTEND)).not.toContain('VITE_CONVEX_URL');
+  });
+
+  it('fills an empty CONVEX_DEPLOYMENT line where it stands', () => {
+    write(RUNTIME, 'CONVEX_DEPLOYMENT=\nOTHER=1\n');
+    expect(setup().code).toBe(0);
+    expect(read(RUNTIME)).toBe('CONVEX_DEPLOYMENT=anonymous:anonymous-agent\nOTHER=1\n');
+  });
+
+  it('points the apps at the local backend when .env.d pointed them elsewhere, and says so', () => {
+    mkdirSync(join(dir, 'apps', 'mobile'), { recursive: true });
+    write(FRONTEND, 'NEXT_PUBLIC_CONVEX_URL=https://db.example.test\nVITE_CONVEX_URL=https://db.example.test\n');
+    const { code, out } = setup();
+    expect(code).toBe(0);
+    expect(read(FRONTEND)).toBe(
+      'NEXT_PUBLIC_CONVEX_URL=http://127.0.0.1:3210\nVITE_CONVEX_URL=http://127.0.0.1:3210\nNEXT_PUBLIC_CONVEX_SITE_URL=http://127.0.0.1:3211\n',
+    );
+    expect(out).toContain(`NEXT_PUBLIC_CONVEX_URL in ${FRONTEND} was https://db.example.test; it is http://127.0.0.1:3210 now.`);
+  });
+
+  it('replaces a stale site address when .env.d also has the name CONVEX_SITE_URL', () => {
+    // The CLI writes under a name .env.local already has.
+    write(FRONTEND, 'CONVEX_SITE_URL=\nNEXT_PUBLIC_CONVEX_SITE_URL=https://old.example.test\n');
+    const { code, out } = setup();
+    expect(code).toBe(0);
+    expect(read(FRONTEND)).toContain('NEXT_PUBLIC_CONVEX_SITE_URL=http://127.0.0.1:3211\n');
+    expect(read(FRONTEND)).toContain('CONVEX_SITE_URL=\n');
+    expect(out).toContain(`NEXT_PUBLIC_CONVEX_SITE_URL in ${FRONTEND} was https://old.example.test`);
+  });
+
+  it('reads the address under the name the CLI picked for the framework, and gives the apps theirs', () => {
+    // A root package.json without `next`: the CLI writes CONVEX_URL.
+    const { code, out } = setup([], { FAKE_PREFIX: '' });
+    expect(code).toBe(0);
+    expect(read(FRONTEND)).toBe('NEXT_PUBLIC_CONVEX_URL=http://127.0.0.1:3210\nNEXT_PUBLIC_CONVEX_SITE_URL=http://127.0.0.1:3211\n');
+    expect(out).toContain('ready at http://127.0.0.1:3210.');
+  });
+
+  it('refuses a cloud deployment the CLI chose, before setting anything on it', () => {
+    const { code, err } = setup([], { FAKE_DEPLOYMENT: 'dev:happy-cat-123' });
+    expect(code).toBe(1);
+    expect(err).toContain('`npx convex dev` chose a deployment: CONVEX_DEPLOYMENT is dev:happy-cat-123');
+    expect(setNames()).toEqual([]);
+    expect(read(RUNTIME)).toBe('');
+  });
+
+  it('refuses an address the CLI left that is not local', () => {
+    const { code, err } = setup([], { FAKE_URL: 'https://db.example.test' });
+    expect(code).toBe(1);
+    expect(err).toContain('`npx convex dev` left no local NEXT_PUBLIC_CONVEX_URL in .env.local (it holds https://db.example.test)');
+    expect(setNames()).toEqual([]);
+  });
+
+  it.each([
+    ['only .env.local named', {}],
+    // direnv exports .env.local (.envrc), so the environment holds the same name.
+    ['.env.local named, and direnv exported', { CONVEX_DEPLOYMENT: 'local:local-ada-shop' }],
+  ])("keeps the team's local deployment that %s, and starts it through Nx", (_label, env) => {
+    write('.env.local', `${GENERATED}CONVEX_DEPLOYMENT=local:local-ada-shop\n`);
+    const { code, out } = setup([], env);
+    expect(code).toBe(0);
+    expect(read(RUNTIME)).toBe('CONVEX_DEPLOYMENT=local:local-ada-shop\n');
+    expect(calls()).toContain('convex dev --once --tail-logs disable | TZ=unset AGENT=unset ALLOW=true DEPLOYMENT=local:local-ada-shop CREDS=[|||]');
+    expect(out).toContain('  npx nx run convex:dev\n');
+  });
+
+  it('keeps anonymous mode on when the shell turned it off, so the CLI never opens its project picker', () => {
+    expect(setup([], { CONVEX_ALLOW_ANONYMOUS: 'false' }).code).toBe(0);
+    expect(calls().every((call) => call.includes(' ALLOW=true '))).toBe(true);
+  });
+
+  it('finds the backend `convex dev` runs when only .env.local held its address', async () => {
+    const server = createServer((request, response) => {
+      response.writeHead(request.url === '/version' ? 200 : 404).end();
+    });
+    await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
+    const address = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+    try {
+      // Under the name the CLI picks without `next` in package.json.
+      write('.env.local', `${GENERATED}CONVEX_DEPLOYMENT=anonymous:anonymous-shop\nCONVEX_URL=${address}\nCONVEX_SITE_URL=http://127.0.0.1:3211\n`);
+      const { code, out } = await setupAsync();
+      expect(code).toBe(0);
+      expect(out).toContain(`the local backend at ${address} is already running`);
+      expect(calls().some((call) => call.startsWith('convex dev'))).toBe(false);
+      expect(read(FRONTEND)).toBe(`NEXT_PUBLIC_CONVEX_URL=${address}\nNEXT_PUBLIC_CONVEX_SITE_URL=http://127.0.0.1:3211\n`);
+      expect(read(RUNTIME)).toBe('CONVEX_DEPLOYMENT=anonymous:anonymous-shop\n');
+    } finally {
+      await new Promise((done) => server.close(done));
+    }
+  });
+
+  it('runs when started through a symlink', () => {
+    symlinkSync(SCRIPT, join(dir, 'linked-db-setup.mjs'));
+    const r = spawnSync(process.execPath, [join(dir, 'linked-db-setup.mjs'), '--help'], { encoding: 'utf8' });
+    expect(r.stdout).toContain('Usage: npm run db:setup');
+  });
+
+  it('says so when --site-url meets a SITE_URL already set', () => {
+    expect(setup().code).toBe(0);
+    const { code, out } = setup(['--site-url', 'http://localhost:4300']);
+    expect(code).toBe(0);
+    expect(setNames().filter((name) => name === 'SITE_URL')).toHaveLength(1);
+    expect(out).toContain('SITE_URL was already set and is unchanged');
+  });
+
+  it('makes the --admin address an admin and prints its password once', () => {
+    const { code, out } = setup(['--admin', ' ada@example.com ']);
+    expect(code).toBe(0);
+    expect(calls()).toContain(`convex run seed:user {"email":"ada@example.com","role":"admin"} | ${PINNED}`);
+    expect(out).toContain('— password the-password-shown-once (shown once; change it in the app)');
+  });
+
+  describe('in a checkout that keeps .env.local by hand', () => {
+    beforeEach(() => {
+      for (const path of ['.env.d', 'scripts', 'nx.json']) rmSync(join(dir, path), { recursive: true });
+    });
+
+    it('lets the CLI write .env.local, and points each name it had for the address at the local backend', () => {
+      write('.env.local', 'OTHER=1\nNEXT_PUBLIC_CONVEX_URL=https://old.example.test\n');
+      const { code, out, err } = setup([], { FAKE_PREFIX: '' });
+      expect(err).toBe('');
+      expect(code).toBe(0);
+      expect(parseEnv(read('.env.local'))).toEqual(
+        new Map([
+          ['OTHER', '1'],
+          ['CONVEX_DEPLOYMENT', 'anonymous:anonymous-agent'],
+          ['CONVEX_URL', 'http://127.0.0.1:3210'],
+          ['CONVEX_SITE_URL', 'http://127.0.0.1:3211'],
+          ['NEXT_PUBLIC_CONVEX_URL', 'http://127.0.0.1:3210'],
+        ]),
+      );
+      expect(existsSync(join(dir, '.env.d'))).toBe(false);
+      expect(out).toContain('NEXT_PUBLIC_CONVEX_URL in .env.local was https://old.example.test; it is http://127.0.0.1:3210 now.');
+      expect(out).toContain('  env -u TZ CONVEX_AGENT_MODE=anonymous npx convex dev\n');
+    });
+
+    it('leaves .env.local as it found it when the push fails', () => {
+      write('.env.local', 'OTHER=1\nNEXT_PUBLIC_CONVEX_URL=https://old.example.test\n');
+      const { code, err } = setup([], { FAKE_DEV_FAILS: '1' });
+      expect(code).toBe(1);
+      expect(err).toContain('`npx convex dev --once` failed (exit 3)');
+      expect(parseEnv(read('.env.local'))).toEqual(
+        new Map([
+          ['OTHER', '1'],
+          ['NEXT_PUBLIC_CONVEX_URL', 'https://old.example.test'],
+        ]),
+      );
+    });
+
+    it('starts a team deployment with plain `npx convex dev` outside Nx', () => {
+      write('.env.local', 'CONVEX_DEPLOYMENT=local:local-ada-shop\n');
+      const { code, out } = setup();
+      expect(code).toBe(0);
+      expect(out).toContain('  npx convex dev\n');
+    });
   });
 });
