@@ -90,3 +90,70 @@ describe('generateDocs', () => {
     );
   });
 });
+
+describe('selectDocBlocks', () => {
+  beforeEach(() => {
+    vol.reset();
+  });
+
+  const template = [
+    'shared',
+    '<!-- >>> dokku -->',
+    'dokku only',
+    '<!-- >>> convex -->',
+    'dokku and convex',
+    '<!-- <<< convex -->',
+    '<!-- <<< dokku -->',
+    '<!-- >>> other-host -->',
+    'any other host',
+    '<!-- <<< other-host -->',
+    '<!-- >>> mobile -->',
+    'with the mobile app',
+    '<!-- <<< mobile -->',
+    'end',
+  ].join('\n');
+
+  it('keeps the blocks that apply, without their markers', async () => {
+    const { selectDocBlocks } = await import('../../cli/generators/docs.js');
+    expect(selectDocBlocks(template, makeOptions({ deployment: 'dokku', backend: 'convex', mobile: 'ionic' }))).toBe(
+      'shared\ndokku only\ndokku and convex\nwith the mobile app\nend',
+    );
+  });
+
+  it('drops the blocks that do not, and a block inside a dropped one', async () => {
+    const { selectDocBlocks } = await import('../../cli/generators/docs.js');
+    expect(selectDocBlocks(template, makeOptions({ deployment: 'vercel', backend: 'convex', mobile: 'none' }))).toBe(
+      'shared\nany other host\nend',
+    );
+    expect(selectDocBlocks(template, makeOptions({ deployment: 'dokku', backend: 'supabase', mobile: 'none' }))).toBe(
+      'shared\ndokku only\nend',
+    );
+  });
+
+  // Left in, a marker the generator does not know ships text meant for
+  // another stack, so it fails the scaffold instead.
+  it.each([
+    ['an unknown block', '<!-- >>> vercel -->\nx\n<!-- <<< vercel -->', /unknown block "vercel"/],
+    ['an unclosed block', '<!-- >>> dokku -->\nx', /unclosed block "dokku"/],
+    ['a close with no open', 'x\n<!-- <<< dokku -->', /closes no open block/],
+    ['crossed blocks', '<!-- >>> dokku -->\n<!-- >>> convex -->\n<!-- <<< dokku -->\n<!-- <<< convex -->', /closes no open block/],
+  ])('throws on %s', async (_, content, error) => {
+    const { selectDocBlocks } = await import('../../cli/generators/docs.js');
+    expect(() => selectDocBlocks(content, makeOptions())).toThrow(error);
+  });
+
+  it('applies to every docs template the generator writes', async () => {
+    vol.fromJSON({
+      [join(DOCS_DIR, 'README.md')]: '# Docs index',
+      [join(DOCS_DIR, 'HLD.md')]: '# HLD',
+      [join(DOCS_DIR, 'LLD.md')]: '# LLD',
+      [join(DOCS_DIR, 'env-vars-management.md')]: template,
+      [join(OUT_DIR, '.keep')]: '',
+    });
+    const { generateDocs } = await import('../../cli/generators/docs.js');
+    await generateDocs('my-project', OUT_DIR, makeOptions({ deployment: 'netlify', preset: undefined }));
+
+    const guide = vol.readFileSync(join(OUT_DIR, 'docs/env-vars-management.md'), 'utf8') as string;
+    expect(guide).toBe('shared\nany other host\nwith the mobile app\nend');
+  });
+});

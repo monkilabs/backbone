@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { dirname, join, posix, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { selectDocBlocks } from '../cli/generators/docs.js';
 import { buildSimpleWorkflow } from '../cli/generators/github-actions.js';
 import type { CliOptions } from '../cli/types.js';
 
@@ -585,6 +586,58 @@ function dockerIgnores(patterns: string[], path: string): boolean {
   }
   return ignored;
 }
+
+describe('templates/docs/env-vars-management.md', () => {
+  const variant = (overrides: Partial<CliOptions>): string =>
+    selectDocBlocks(read('docs/env-vars-management.md'), {
+      projectName: 'demo', monorepo: 'nx', framework: 'nextjs', backend: 'convex', cms: 'none',
+      testing: 'playwright', deployment: 'dokku', mobile: 'ionic',
+      packages: { uiLib: true, emailLib: true, llmLib: true }, payments: 'none', observability: 'none',
+      ...overrides,
+    } as CliOptions);
+  const variants: Array<[string, Partial<CliOptions>]> = [
+    ['dokku + convex + mobile', {}],
+    ['dokku + supabase', { backend: 'supabase', mobile: 'none' }],
+    ['vercel + convex', { deployment: 'vercel' }],
+    ['none + prisma', { deployment: 'none', backend: 'prisma', mobile: 'none' }],
+  ];
+
+  // The guide says what the generated workflows do, so every action and
+  // workflow it names has to be one the scaffold writes.
+  it.each(variants)('on %s, names only actions and workflows the templates ship', (_, overrides) => {
+    const guide = variant(overrides);
+    expect(guide).not.toMatch(/<!--/);
+    for (const [, action] of guide.matchAll(/`\.github\/actions\/([\w-]+)`/g)) {
+      expect(existsSync(join(TEMPLATES, 'ci/actions', action, 'action.yml')), action).toBe(true);
+    }
+    for (const [, workflow] of guide.matchAll(/`([\w-]+\.yml)`/g)) {
+      expect(existsSync(join(TEMPLATES, 'ci/workflows', workflow)), workflow).toBe(true);
+    }
+  });
+
+  // Next.js inlines NEXT_PUBLIC_* into server code too, and the Dockerfile
+  // sets them in the builder stage only: nothing reads a runtime copy.
+  it.each(variants)('on %s, asks for no runtime copy of a build-time value', (_, overrides) => {
+    expect(variant(overrides)).not.toMatch(/runtime cop(y|ies) in|keep the runtime/i);
+    expect(read('ci/Dockerfile').split('AS runner')[1]).not.toContain('NEXT_PUBLIC_');
+  });
+
+  it('describes the Docker build args and the Dokku app on the Dokku seam only', () => {
+    expect(variant({})).toContain('`.github/actions/build-web-image`');
+    expect(variant({})).toContain('dokku config:set');
+    expect(variant({ deployment: 'vercel' })).not.toMatch(/Dokku|Dockerfile|build-web-image/);
+  });
+
+  // The deploy runs `convex deploy` and nothing else on the backend, so a
+  // deployed plane's variables are set by hand, with that plane's credentials.
+  it('says the deploy sets no Convex variable, and how to set one on a deployed backend', () => {
+    const guide = variant({});
+    expect(read('ci/actions/deploy-convex/action.yml')).not.toMatch(/convex env (set|remove)/);
+    expect(guide).toContain('sets no variable');
+    expect(guide).toContain('npx convex env set --env-file');
+    expect(variant({ backend: 'supabase', mobile: 'none' })).not.toMatch(/convex/i);
+  });
+});
 
 describe('templates/ci .dockerignore', () => {
   const patterns = () => read('ci/dockerignore').split('\n');
