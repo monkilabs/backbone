@@ -122,6 +122,7 @@ export async function generateNxWorkspace(
   const pkg = JSON.parse(pkgRaw) as {
     dependencies?: Record<string, string>;
     devDependencies?: Record<string, string>;
+    overrides?: Record<string, unknown>;
     [key: string]: unknown;
   };
   const deps = pkg.dependencies ?? {};
@@ -135,6 +136,8 @@ export async function generateNxWorkspace(
     delete deps['react-router-dom'];
     delete devDeps['@capacitor/cli'];
     delete devDeps['@types/react-router-dom'];
+    // Only @capacitor/cli asks for tar 7; without it the override pins nothing.
+    delete pkg.overrides?.['tar@7'];
   }
 
   if (!options.packages.emailLib) {

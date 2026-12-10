@@ -55,6 +55,7 @@ const TEMPLATE_FILES = {
       '@nx/next': '^24.1.1',
       '@capacitor/cli': '^8.0.0',
     },
+    overrides: { 'minimatch@11': '^11.0.10', 'tar@7': '^8.1.6' },
   }),
   [join(TEMPLATE_DIR, 'nx.json')]: '{"$schema": "nx-schema.json"}',
   [join(TEMPLATE_DIR, 'tsconfig.base.json')]: '{"compilerOptions": {}}',
@@ -136,6 +137,7 @@ describe('generateNxWorkspace', () => {
     const withMobile = JSON.parse(vol.readFileSync(join(OUT_DIR, 'package.json'), 'utf8') as string);
     expect(withMobile.dependencies).toHaveProperty(['@capacitor/android']);
     expect(withMobile.devDependencies).toHaveProperty(['@capacitor/cli']);
+    expect(withMobile.overrides).toHaveProperty(['tar@7']);
 
     vol.reset();
     vol.fromJSON(TEMPLATE_FILES);
@@ -144,6 +146,8 @@ describe('generateNxWorkspace', () => {
     expect(withoutMobile.dependencies).not.toHaveProperty(['@capacitor/android']);
     expect(withoutMobile.dependencies).not.toHaveProperty(['@capacitor/core']);
     expect(withoutMobile.devDependencies).not.toHaveProperty(['@capacitor/cli']);
+    expect(withoutMobile.overrides).not.toHaveProperty(['tar@7']);
+    expect(withoutMobile.overrides).toHaveProperty(['minimatch@11']);
   });
 
   it('creates required stub directories', async () => {

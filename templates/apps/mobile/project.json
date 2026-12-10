@@ -27,7 +27,11 @@
     },
     "cap-sync": {
       "executor": "nx:run-commands",
+      "dependsOn": [
+        "build"
+      ],
       "options": {
+        "cwd": "apps/mobile",
         "command": "npx cap sync"
       }
     },

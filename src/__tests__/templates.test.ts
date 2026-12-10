@@ -844,6 +844,16 @@ describe('templates/apps mobile build and web build cache (MON-791)', () => {
   // An nx:run-commands target caches only the outputs it declares: without
   // this one, a cache hit on `nx build mobile` restores nothing and the
   // workflow uploads an empty bundle.
+  // Capacitor reads capacitor.config.ts from the folder it runs in: from the
+  // workspace root `npx cap sync` finds no project. It copies what Vite built,
+  // so the build runs first.
+  it('runs cap sync in the mobile app, after the build it copies', () => {
+    const capSync = JSON.parse(read('apps/mobile/project.json')).targets['cap-sync'];
+    expect(capSync.options.cwd).toBe('apps/mobile');
+    expect(existsSync(join(TEMPLATES, capSync.options.cwd, 'capacitor.config.ts'))).toBe(true);
+    expect(capSync.dependsOn).toContain('build');
+  });
+
   it('caches the folder Vite builds the mobile app into', () => {
     const build = JSON.parse(read('apps/mobile/project.json')).targets.build;
     const outDir = /outDir:\s*'([^']+)'/.exec(read('apps/mobile/vite.config.ts'))?.[1];
