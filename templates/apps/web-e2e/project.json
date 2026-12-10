@@ -6,21 +6,20 @@
   "implicitDependencies": ["web"],
   "targets": {
     "e2e": {
-      "executor": "@nx/playwright:playwright",
+      "executor": "nx:run-commands",
       "outputs": ["{workspaceRoot}/dist/.playwright/apps/web-e2e"],
       "options": {
-        "config": "apps/web-e2e/playwright.config.ts",
-        "skipInstall": true
+        "command": "playwright test --config=apps/web-e2e/playwright.config.ts --pass-with-no-tests"
       },
       "configurations": {
         "ci": {
-          "forbidOnly": true
+          "command": "playwright test --config=apps/web-e2e/playwright.config.ts --pass-with-no-tests --forbid-only"
         }
       }
     },
     "lint": {
-      "executor": "@nx/eslint:lint",
-      "options": { "lintFilePatterns": ["apps/web-e2e/**/*.{ts,tsx}"] }
+      "executor": "nx:run-commands",
+      "options": { "command": "eslint 'apps/web-e2e/**/*.{ts,tsx}'" }
     },
     "typecheck": {
       "executor": "nx:run-commands",

@@ -17,9 +17,9 @@
       }
     },
     "test": {
-      "executor": "@nx/jest:jest",
+      "executor": "nx:run-commands",
       "options": {
-        "jestConfig": "packages/ui/jest.config.ts"
+        "command": "npx jest --config=packages/ui/jest.config.ts"
       }
     },
     "test-coverage": {
@@ -39,11 +39,9 @@
       ]
     },
     "lint": {
-      "executor": "@nx/eslint:lint",
+      "executor": "nx:run-commands",
       "options": {
-        "lintFilePatterns": [
-          "packages/ui/**/*.{ts,tsx}"
-        ]
+        "command": "eslint 'packages/ui/**/*.{ts,tsx}'"
       }
     },
     "storybook": {

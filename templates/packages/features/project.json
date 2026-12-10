@@ -10,9 +10,9 @@
   "//": "Shared smart screen components/hooks \u2014 composes @ui + {{scope}}/domain + {{scope}}/platform + {{scope}}/i18n so web/mobile pages are thin shells. Source-only for the app builds (transitively pulls Convex via {{scope}}/api); consumed via the {{scope}}/features alias.",
   "targets": {
     "test": {
-      "executor": "@nx/jest:jest",
+      "executor": "nx:run-commands",
       "options": {
-        "jestConfig": "packages/features/jest.config.ts"
+        "command": "npx jest --config=packages/features/jest.config.ts"
       }
     },
     "test-coverage": {
@@ -32,11 +32,9 @@
       ]
     },
     "lint": {
-      "executor": "@nx/eslint:lint",
+      "executor": "nx:run-commands",
       "options": {
-        "lintFilePatterns": [
-          "packages/features/**/*.{ts,tsx}"
-        ]
+        "command": "eslint 'packages/features/**/*.{ts,tsx}'"
       }
     },
     "typecheck": {

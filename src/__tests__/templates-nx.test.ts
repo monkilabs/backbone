@@ -18,7 +18,10 @@ interface NxJson {
 }
 interface ProjectJson {
   name: string;
-  targets: Record<string, { executor: string; options?: { command?: string } }>;
+  targets: Record<
+    string,
+    { executor: string; options?: { command?: string }; configurations?: Record<string, { command?: string }> }
+  >;
 }
 
 function projectJsons(dir = TEMPLATES): string[] {
@@ -80,14 +83,14 @@ describe('templates/nx/nx.json inputs', () => {
     expect(inputsOf('typecheck').filter((input) => typeof input !== 'string')).toEqual([]);
   });
 
-  // For an @nx/* executor Nx hashes the executor's package and what it depends
-  // on, and ignores an externalDependencies input: with eslint-plugin-react-hooks
-  // listed there, a bump of it replayed lint from cache (Nx 22.7, measured with
-  // HashPlanInspector and a lockfile edit). @nx/eslint itself is always hashed.
-  // The lockfile is what changes when any plugin, or a plugin's dependency, does.
+  // Lint runs ESLint through nx:run-commands. With no externalDependencies
+  // input Nx hashes every installed package for it (AllExternalDependencies in
+  // HashPlanInspector, Nx 24.1); naming some would narrow that, and a bump of
+  // an unnamed plugin would replay a stale lint. The lockfile is what changes
+  // when any plugin, or a plugin's dependency, does.
   it('reruns lint when ESLint or one of its plugins changes', () => {
     expect(inputsOf('lint')).toContain('{workspaceRoot}/package-lock.json');
-    expect(inputsOf('lint').filter((input) => typeof input !== 'string'), 'ignored for @nx/eslint:lint').toEqual([]);
+    expect(inputsOf('lint').filter((input) => typeof input !== 'string'), 'narrows the hash to the packages named').toEqual([]);
   });
 
   it('never replays the coverage ratchet from cache', () => {
@@ -132,6 +135,33 @@ describe('templates/nx/eslint.config.mjs rules', () => {
   });
 });
 
+describe('dependency changes in nx affected', () => {
+  const nxJson = JSON.parse(read('nx/nx.json')) as { pluginsConfig?: Record<string, Record<string, unknown>> };
+  const pkg = JSON.parse(read('nx/package.json')) as { devDependencies: Record<string, string> };
+  const ci = read('ci/workflows/ci.yml');
+
+  it('marks only the projects a lockfile change reaches', () => {
+    expect(nxJson.pluginsConfig?.['@nx/js']?.['projectsAffectedByDependencyUpdates']).toBe('auto');
+  });
+
+  it('ships the guard and what runs it', () => {
+    expect(existsSync(join(TEMPLATES, 'nx/scripts/nx-affected.ts'))).toBe(true);
+    expect(existsSync(join(TEMPLATES, 'nx/scripts/nx-scope.ts'))).toBe(true);
+    expect(pkg.devDependencies['tsx']).toBeDefined();
+  });
+
+  it('runs every nx affected of the generated CI through the guard, deciding the scope first', () => {
+    expect(ci).not.toMatch(/npx nx affected/);
+    const scope = ci.indexOf('npx tsx scripts/nx-affected.ts --scope-only --base=origin/main --head=HEAD');
+    expect(scope).toBeGreaterThan(-1);
+    expect(ci).toContain('echo "AFFECTED_SCOPE=$scope" >> "$GITHUB_ENV"');
+    for (const target of ['lint', 'typecheck', 'test-coverage', 'build', 'e2e']) {
+      const call = ci.search(new RegExp(`npx tsx scripts/nx-affected\\.ts \\\\?\\s*--target=${target}\\b`));
+      expect(call, target).toBeGreaterThan(scope);
+    }
+  });
+});
+
 describe('templates/nx/.githooks/pre-push', () => {
   const hook = read('nx/.githooks/pre-push');
   const pkg = JSON.parse(read('nx/package.json')) as { scripts: Record<string, string> };
@@ -140,12 +170,24 @@ describe('templates/nx/.githooks/pre-push', () => {
   // workspace, select nothing here, and pass every step vacuously.
   it('unsets NX_WORKSPACE_ROOT_PATH before any Nx command', () => {
     const unset = hook.indexOf('\nunset NX_WORKSPACE_ROOT_PATH\n');
+    const firstNx = hook.search(/npx (nx|tsx scripts\/nx-affected\.ts)\b/);
     expect(unset).toBeGreaterThan(-1);
-    expect(unset).toBeLessThan(hook.indexOf('npx nx'));
+    expect(firstNx).toBeGreaterThan(-1);
+    expect(unset).toBeLessThan(firstNx);
   });
 
   it('type-checks the affected projects', () => {
-    expect(hook).toContain('npx nx affected --target=typecheck --base="$BASE" --head="$HEAD"');
+    expect(hook).toContain('npx tsx scripts/nx-affected.ts --target=typecheck --base="$BASE" --head="$HEAD"');
+  });
+
+  // nx.json's "auto" leaves a root-tooling bump (jest, eslint, nx) selecting
+  // nothing; scripts/nx-affected.ts runs every project then.
+  it('runs nx affected only through scripts/nx-affected.ts, deciding the scope once', () => {
+    expect(hook).not.toMatch(/npx nx affected/);
+    const scope = hook.indexOf('npx tsx scripts/nx-affected.ts --scope-only');
+    expect(scope).toBeGreaterThan(-1);
+    expect(hook).toContain('export AFFECTED_SCOPE');
+    expect(scope).toBeLessThan(hook.indexOf('npx tsx scripts/nx-affected.ts --target='));
   });
 
   it('only calls npm scripts the workspace defines', () => {
@@ -174,6 +216,29 @@ describe('templates/apps/web-e2e/playwright.config.ts', () => {
   it('sends the HTML report and the test results there, locally and in CI', () => {
     expect(config.match(/'html', \{[^}]*outputFolder: REPORT_DIR[^}]*\}/g)).toHaveLength(2);
     expect(config).toContain('outputDir: RESULTS_DIR,');
+  });
+});
+
+describe('template project.json executors', () => {
+  // Nx 24 removed the @nx/eslint, @nx/jest, @nx/next, @nx/vite and
+  // @nx/playwright executors. A target that still names one fails when it
+  // runs, so the templates call ESLint, Jest, Next, Vite and Playwright
+  // through nx:run-commands. @nx/js:tsc is still shipped.
+  const SHIPPED = ['nx:run-commands', '@nx/js:tsc'];
+
+  it.each(projectJsons())('%s uses only executors Nx 24 ships', (file) => {
+    const project = JSON.parse(read(file)) as ProjectJson;
+    for (const [name, target] of Object.entries(project.targets)) {
+      expect(SHIPPED, `${project.name}:${name} runs ${target.executor}`).toContain(target.executor);
+    }
+  });
+
+  // The generated CI runs e2e with --configuration=ci, where a stray test.only
+  // must fail the run instead of skipping every other test.
+  it.each(projectJsons().filter((file) => file.includes('-e2e/')))('%s forbids test.only on CI', (file) => {
+    const e2e = (JSON.parse(read(file)) as ProjectJson).targets.e2e;
+    expect(e2e.configurations?.ci?.command).toMatch(/^playwright test .*--forbid-only\b/);
+    expect(e2e.options?.command).not.toContain('--forbid-only');
   });
 });
 

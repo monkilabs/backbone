@@ -114,7 +114,7 @@ export async function generateNxWorkspace(
       version: '0.0.1',
       private: true,
       dependencies: {} as Record<string, string>,
-      devDependencies: { nx: '^19.0.0' } as Record<string, string>,
+      devDependencies: { nx: TEMPLATE_VERSIONS.nx } as Record<string, string>,
     };
     await writeFile(pkgPath, JSON.stringify(minimalPkg, null, 2) + '\n', 'utf8');
     pkgRaw = await readFile(pkgPath, 'utf8');
@@ -122,6 +122,7 @@ export async function generateNxWorkspace(
   const pkg = JSON.parse(pkgRaw) as {
     dependencies?: Record<string, string>;
     devDependencies?: Record<string, string>;
+    overrides?: Record<string, unknown>;
     [key: string]: unknown;
   };
   const deps = pkg.dependencies ?? {};
@@ -133,9 +134,10 @@ export async function generateNxWorkspace(
     delete deps['@capacitor/core'];
     delete deps['@capacitor/android'];
     delete deps['react-router-dom'];
-    delete devDeps['@nxext/ionic-react'];
     delete devDeps['@capacitor/cli'];
     delete devDeps['@types/react-router-dom'];
+    // Only @capacitor/cli asks for tar 7; without it the override pins nothing.
+    delete pkg.overrides?.['tar@7'];
   }
 
   if (!options.packages.emailLib) {

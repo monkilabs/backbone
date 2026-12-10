@@ -9,26 +9,27 @@
   ],
   "targets": {
     "build": {
-      "executor": "@nx/next:build",
+      "executor": "nx:run-commands",
       "options": {
-        "outputPath": "dist/apps/web"
+        "cwd": "apps/web",
+        "command": "next build"
       },
       "outputs": [
-        "{options.outputPath}",
-        "{projectRoot}/.next"
+        "{projectRoot}/.next",
+        "!{projectRoot}/.next/cache"
       ]
     },
     "serve": {
-      "executor": "@nx/next:server",
+      "executor": "nx:run-commands",
       "options": {
-        "buildTarget": "web:build",
-        "dev": true
+        "cwd": "apps/web",
+        "command": "next dev --port=4200"
       }
     },
     "test": {
-      "executor": "@nx/jest:jest",
+      "executor": "nx:run-commands",
       "options": {
-        "jestConfig": "apps/web/jest.config.ts"
+        "command": "npx jest --config=apps/web/jest.config.ts"
       }
     },
     "test-coverage": {
@@ -48,11 +49,9 @@
       ]
     },
     "lint": {
-      "executor": "@nx/eslint:lint",
+      "executor": "nx:run-commands",
       "options": {
-        "lintFilePatterns": [
-          "apps/web/**/*.{ts,tsx}"
-        ]
+        "command": "eslint 'apps/web/**/*.{ts,tsx}'"
       }
     },
     "typecheck": {

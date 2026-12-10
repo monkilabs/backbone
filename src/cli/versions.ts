@@ -10,6 +10,13 @@
  */
 export const TEMPLATE_VERSIONS = {
   stripe: '^22.0.0',
+  // nx and every @nx/* package move together: Nx refuses mismatched plugin
+  // versions. Nx 24 pins minimatch 11 exactly (11.0.8 in 24.1.1); the
+  // `minimatch@11` override in templates/nx/package.json lifts it past
+  // GHSA-3924-r96c-gp9w. Nx 24 also removed the @nx/eslint,
+  // @nx/jest, @nx/next, @nx/vite and @nx/playwright executors, so the
+  // project.json templates run those tools through nx:run-commands.
+  nx: '^24.1.1',
   // backbone's devDependency matches, so the auth tests run on the release
   // generated apps install. Dependabot raises the devDependency; raise this
   // with it, or convex-auth/library.test.ts fails.

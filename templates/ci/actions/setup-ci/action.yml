@@ -60,12 +60,10 @@ runs:
 
     # PIN THE NX CACHE INTO THE CHECKOUT, before it needs pinning.
     #
-    # On Nx 22 the cache already resolves to `.nx/cache`, so this changes nothing
-    # today. It matters at the next major: Nx 23's `resolveSharedDataLocation`
-    # moves both the cache and its index under `~/.nx/<workspace-hash>/` unless
-    # this is set, and `actions/cache` reports a path that does not exist only as
-    # a WARNING. Every save is then skipped and every run rebuilds from scratch,
-    # all of it green.
+    # Since Nx 23, `resolveSharedDataLocation` puts both the cache and its index
+    # under `~/.nx/<workspace-hash>/` unless this is set, and `actions/cache`
+    # reports a path that does not exist only as a WARNING. Every save is then
+    # skipped and every run rebuilds from scratch, all of it green.
     #
     # Set here rather than in nx.json so local development keeps Nx's shared
     # location across worktrees; CI is the only place that needs the cache
