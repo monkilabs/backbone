@@ -1,6 +1,6 @@
 {
   "name": "@monkilabs/backbone",
-  "version": "1.0.16",
+  "version": "1.0.17",
   "description": "Scaffold a production-ready Nx monorepo for MonkiLabs projects",
   "type": "module",
   "bin": {
