@@ -291,6 +291,25 @@ describe('templates/ci deploy seam', () => {
     expect(pw.slice(0, 200)).not.toContain('@nx/playwright');
   });
 
+  it('runs every Dependabot entry monthly on the project day, with a 5-day cooldown', () => {
+    const entries = read('ci/dependabot.yml').split(/^ {2}- package-ecosystem: /m).slice(1);
+    expect(entries.map((e) => e.split('\n')[0])).toEqual(['npm', 'github-actions', 'docker']);
+    for (const entry of entries) {
+      const name = entry.split('\n')[0];
+      expect(entry, name).toMatch(/^ {6}interval: cron\n {6}cronjob: '0 6 \{\{dependabotDay\}\} \* \*'$/m);
+      expect(entry, name).toMatch(/^ {4}cooldown:\n {6}default-days: 5$/m);
+      expect(entry, name).not.toMatch(/interval: (daily|weekly)/);
+    }
+  });
+
+  it('has Dependabot update the composite actions as well as the workflows', () => {
+    // `directory: /` reads .github/workflows only, and the setup-ci and deploy
+    // composites pin actions too.
+    expect(read('ci/dependabot.yml')).toMatch(
+      /package-ecosystem: github-actions\n(?: {4}#.*\n)*? {4}directories:\n {6}- \/\n {6}- \/\.github\/actions\/\*\n/,
+    );
+  });
+
   it('keeps the release-bump pipeline off pipefail, with a recorded reason', () => {
     // `grep -q` exits on first match and SIGPIPEs the writer; under pipefail
     // that 141 reads as "no match", so a BREAKING CHANGE would cut a patch.

@@ -176,7 +176,8 @@ my-app/
 │   │                   # mobile-build.yml
 │   ├── actions/        # setup-ci + the deploy seam: build-web-image,
 │   │                   # deploy-convex, deploy-dokku, smoke-check
-│   └── dependabot.yml  # npm + actions (+ docker with Dokku), majors ignored
+│   └── dependabot.yml  # npm + actions and composites (+ docker with Dokku), monthly
+│                       # on a day taken from the project name, majors ignored
 ├── .env.d/ + .env.local.example + .envrc + .mcp.json
 ├── .githooks/pre-push  # nx affected lint, workflow shells, typecheck, coverage, build
 ├── eslint.config.mjs   # typescript-eslint, react-hooks, storybook, module boundaries

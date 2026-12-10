@@ -69,6 +69,9 @@ describe('a scaffold\'s Docker files', () => {
     const dependabot = readFileSync(join(app, '.github/dependabot.yml'), 'utf8');
     expect(dependabot).toMatch(/^\s*- package-ecosystem: docker\n\s+directory: \/apps\/web$/m);
     expect(dependabot).not.toMatch(/# (>>>|<<<) /);
+    // Every entry's schedule placeholder is filled, the docker one included.
+    expect(dependabot).not.toContain('{{');
+    expect(dependabot.match(/cronjob: '0 6 \d+ \* \*'/g)).toHaveLength(3);
     const ignore = readFileSync(join(app, '.dockerignore'), 'utf8');
     expect(ignore).toMatch(/^\*\*\/node_modules$/m);
     expect(ignore).toMatch(/^\*\*\/\.env\*$/m);
