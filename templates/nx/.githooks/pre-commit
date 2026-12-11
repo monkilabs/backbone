@@ -23,8 +23,10 @@ fi
 
 # --verbose names the file, line and rule of each finding: without it the scan
 # only exits non-zero. --redact keeps the secret itself out of the terminal and
-# out of any log that captures it.
-scan=(infisical scan git-changes --staged --verbose --redact --no-color)
+# out of any log that captures it. The CLI sends usage telemetry to Infisical
+# unless told not to (`--telemetry`, default true), and this runs on every
+# commit, so it opts out.
+scan=(infisical scan git-changes --staged --verbose --redact --no-color --telemetry=false)
 if [ -f .infisical-scan.toml ]; then
   scan+=(--config .infisical-scan.toml)
 fi

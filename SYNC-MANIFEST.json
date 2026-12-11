@@ -44,7 +44,7 @@
     {
       "template": "templates/nx/.githooks/pre-commit",
       "source": ".githooks/pre-commit",
-      "notes": "Added Dec 2026: the secret-scan half only, the same Infisical CLI scan of the staged changes. Beyond upstream: --verbose, because without it the scan only exits non-zero and names no file; --redact, so the secret stays out of the terminal; --config only when .infisical-scan.toml exists (the rich CI path writes it, other Nx scaffolds scan with the default rules); npm install -g @infisical/cli as a second install route. NOT ported: ESLint on the staged files and the workflow-shell/workflow-YAML guards on a staged .github file, which pre-push and CI already run. The generated README lists the CLI under Prerequisites."
+      "notes": "Added Dec 2026: the secret-scan half only, the same Infisical CLI scan of the staged changes. Beyond upstream: --verbose, because without it the scan only exits non-zero and names no file; --redact, so the secret stays out of the terminal; --telemetry=false, since the CLI reports usage by default and the hook runs on every commit; --config only when .infisical-scan.toml exists (the rich CI path writes it, other Nx scaffolds scan with the default rules); npm install -g @infisical/cli as a second install route. NOT ported: ESLint on the staged files and the workflow-shell/workflow-YAML guards on a staged .github file, which pre-push and CI already run. The generated README lists the CLI under Prerequisites."
     },
     {
       "template": "templates/nx/scripts/check-coverage.ts",

@@ -56,7 +56,21 @@ describe('templates/nx/.githooks/pre-commit', () => {
     const r = runHook();
 
     expect(r.status, r.stderr).toBe(0);
-    expect(recordedArgs()).toEqual(['scan', 'git-changes', '--staged', '--verbose', '--redact', '--no-color']);
+    expect(recordedArgs()).toEqual([
+      'scan', 'git-changes', '--staged', '--verbose', '--redact', '--no-color', '--telemetry=false',
+    ]);
+  });
+
+  // The CLI reports usage by default, and the hook runs on every commit of
+  // every repository made from the scaffold.
+  it("opts out of the CLI's telemetry", () => {
+    fakeInfisical(0);
+    writeFileSync(join(repo, '.infisical-scan.toml'), '[extend]\nuseDefault = true\n');
+    const r = runHook();
+
+    expect(r.status, r.stderr).toBe(0);
+    expect(recordedArgs()).toContain('--telemetry=false');
+    expect(recordedArgs().filter((arg) => arg.startsWith('--telemetry'))).toEqual(['--telemetry=false']);
   });
 
   it("uses the repository's allowlist when it has one", () => {
