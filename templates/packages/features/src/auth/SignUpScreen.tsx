@@ -8,6 +8,7 @@ import { z } from 'zod';
 import { AuthCard, Input, Button, FormAlert } from '@ui';
 import { Link } from '{{scope}}/platform';
 import { useTranslations, type TFunction } from '{{scope}}/i18n';
+import { authHref, useRedirectBack } from './authRedirect';
 import { useAuth } from './useAuth';
 import { useAuthErrorMessage } from './useAuthErrorMessage';
 import { VerifyEmailStep } from './VerifyEmailStep';
@@ -35,6 +36,8 @@ export function SignUpScreen() {
   const t = useTranslations('auth');
   const { signUp, signIn } = useAuth();
   const authError = useAuthErrorMessage();
+  // Carried to sign-in, and followed by the code step once the account is verified.
+  const redirect = useRedirectBack();
   const schema = useMemo(() => signUpSchema(t), [t]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
@@ -97,9 +100,12 @@ export function SignUpScreen() {
     <AuthCard title={t('signUp')} description={t('createAccount')}>
       <form noValidate onSubmit={handleSubmit(onSubmit)}>
         {error && <FormAlert type="error" message={authError(error)} />}
+        {/* Autofill purposes (WCAG 1.3.5); new-password lets a password
+            manager offer a strong one and save it. */}
         <Input
           label={t('firstName')}
           type="text"
+          autoComplete="given-name"
           error={errors.firstName?.message}
           required
           {...register('firstName')}
@@ -107,6 +113,7 @@ export function SignUpScreen() {
         <Input
           label={t('lastName')}
           type="text"
+          autoComplete="family-name"
           error={errors.lastName?.message}
           required
           {...register('lastName')}
@@ -114,6 +121,7 @@ export function SignUpScreen() {
         <Input
           label={t('email')}
           type="email"
+          autoComplete="email"
           error={errors.email?.message}
           required
           {...register('email')}
@@ -121,6 +129,10 @@ export function SignUpScreen() {
         <Input
           label={t('password')}
           type="password"
+          autoComplete="new-password"
+          // The rule shows before the first try, not only as the error after
+          // a refused one (WCAG 3.3.2).
+          note={t('passwordHint')}
           error={errors.password?.message}
           required
           {...register('password')}
@@ -128,6 +140,7 @@ export function SignUpScreen() {
         <Input
           label={t('confirmPassword')}
           type="password"
+          autoComplete="new-password"
           error={errors.confirmPassword?.message}
           required
           {...register('confirmPassword')}
@@ -136,7 +149,7 @@ export function SignUpScreen() {
           {loading ? t('creatingAccount') : t('signUp')}
         </Button>
         <p>
-          {t('haveAccount')} <Link href="/sign-in">{t('signIn')}</Link>
+          {t('haveAccount')} <Link href={authHref('/sign-in', redirect)}>{t('signIn')}</Link>
         </p>
       </form>
     </AuthCard>

@@ -8,6 +8,7 @@ import { z } from 'zod';
 import { AuthCard, Input, Button, FormAlert } from '@ui';
 import { Link, useRouter } from '{{scope}}/platform';
 import { useTranslations, type TFunction } from '{{scope}}/i18n';
+import { authHref, useRedirectBack } from './authRedirect';
 import { useAuth } from './useAuth';
 import { useAuthErrorMessage } from './useAuthErrorMessage';
 import { VerifyCodeActions } from './VerifyCodeActions';
@@ -44,6 +45,8 @@ export function ForgotPasswordScreen() {
   const t = useTranslations('auth');
   const { resetPassword } = useAuth();
   const authError = useAuthErrorMessage();
+  // Sign-in's way back: the reset signs the account in, and leads there.
+  const redirect = useRedirectBack();
   const schema = useMemo(() => forgotPasswordSchema(t), [t]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
@@ -97,6 +100,7 @@ export function ForgotPasswordScreen() {
         <Input
           label={t('email')}
           type="email"
+          autoComplete="email"
           error={errors.email?.message}
           required
           {...register('email')}
@@ -105,7 +109,7 @@ export function ForgotPasswordScreen() {
           {loading ? t('sending') : t('sendResetCode')}
         </Button>
         <p>
-          {t('rememberPassword')} <Link href="/sign-in">{t('signIn')}</Link>
+          {t('rememberPassword')} <Link href={authHref('/sign-in', redirect)}>{t('signIn')}</Link>
         </p>
       </form>
     </AuthCard>
@@ -118,6 +122,7 @@ function ResetCodeStep({ email, onChangeEmail }: { email: string; onChangeEmail:
   const { resetPassword, confirmPasswordReset } = useAuth();
   const authError = useAuthErrorMessage();
   const router = useRouter();
+  const redirect = useRedirectBack();
   const schema = useMemo(() => resetCodeSchema(t), [t]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
@@ -146,7 +151,7 @@ function ResetCodeStep({ email, onChangeEmail }: { email: string; onChangeEmail:
       setError(result.error);
       setLoading(false);
     } else {
-      router.push(result.signingIn ? '/' : '/sign-in');
+      router.push(result.signingIn ? (redirect ?? '/') : authHref('/sign-in', redirect));
     }
   }
 
@@ -186,6 +191,8 @@ function ResetCodeStep({ email, onChangeEmail }: { email: string; onChangeEmail:
           label={t('newPassword')}
           type="password"
           autoComplete="new-password"
+          // The rule up front, as on sign-up (WCAG 3.3.2).
+          note={t('passwordHint')}
           error={errors.newPassword?.message}
           required
           {...register('newPassword')}

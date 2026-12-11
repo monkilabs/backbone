@@ -8,6 +8,7 @@ import { z } from 'zod';
 import { AuthCard, Input, Button, FormAlert } from '@ui';
 import { Link, useRouter } from '{{scope}}/platform';
 import { useTranslations, type TFunction } from '{{scope}}/i18n';
+import { authHref, useRedirectBack } from './authRedirect';
 import { useAuth } from './useAuth';
 import { useAuthErrorMessage } from './useAuthErrorMessage';
 import { VerifyEmailStep } from './VerifyEmailStep';
@@ -34,6 +35,8 @@ export function SignInScreen() {
   const { signIn } = useAuth();
   const authError = useAuthErrorMessage();
   const router = useRouter();
+  // Where a link opened signed out leads once signed in (`?redirect=`).
+  const redirect = useRedirectBack();
   const schema = useMemo(() => signInSchema(t), [t]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
@@ -75,7 +78,7 @@ export function SignInScreen() {
       setStep('verify');
       setLoading(false);
     } else {
-      router.push('/');
+      router.push(redirect ?? '/');
     }
   }
 
@@ -99,9 +102,12 @@ export function SignInScreen() {
     <AuthCard title={t('signIn')} description={t('welcomeBack')}>
       <form noValidate onSubmit={handleSubmit(onSubmit)}>
         {error && <FormAlert type="error" message={authError(error)} />}
+        {/* Autofill purposes, so browsers and password managers fill the
+            form instead of the user typing it all (WCAG 1.3.5). */}
         <Input
           label={t('email')}
           type="email"
+          autoComplete="email"
           error={errors.email?.message}
           required
           {...register('email')}
@@ -109,18 +115,20 @@ export function SignInScreen() {
         <Input
           label={t('password')}
           type="password"
+          autoComplete="current-password"
           error={errors.password?.message}
           required
           {...register('password')}
         />
         <div>
-          <Link href="/forgot-password">{t('forgotPassword')}</Link>
+          {/* A reset signs the account in too: it keeps the way back. */}
+          <Link href={authHref('/forgot-password', redirect)}>{t('forgotPassword')}</Link>
         </div>
         <Button type="submit" disabled={loading}>
           {loading ? t('signingIn') : t('signIn')}
         </Button>
         <p>
-          {t('noAccount')} <Link href="/sign-up">{t('signUp')}</Link>
+          {t('noAccount')} <Link href={authHref('/sign-up', redirect)}>{t('signUp')}</Link>
         </p>
       </form>
     </AuthCard>

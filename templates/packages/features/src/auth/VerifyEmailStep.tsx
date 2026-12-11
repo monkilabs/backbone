@@ -5,6 +5,7 @@ import { AuthCard, Input, Button, FormAlert } from '@ui';
 import { useRouter } from '{{scope}}/platform';
 import { useTranslations } from '{{scope}}/i18n';
 import type { AuthErrorCode } from './authErrors';
+import { useRedirectBack } from './authRedirect';
 import { useAuth } from './useAuth';
 import { useAuthErrorMessage } from './useAuthErrorMessage';
 import { VerifyCodeActions } from './VerifyCodeActions';
@@ -27,6 +28,7 @@ export function VerifyEmailStep({ email, onResend, onChangeEmail }: VerifyEmailS
   const { verifyEmail } = useAuth();
   const authError = useAuthErrorMessage();
   const router = useRouter();
+  const redirect = useRedirectBack();
   const [code, setCode] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
@@ -49,7 +51,7 @@ export function VerifyEmailStep({ email, onResend, onChangeEmail }: VerifyEmailS
       setError(result.error);
       setLoading(false);
     } else {
-      router.push('/');
+      router.push(redirect ?? '/');
     }
   }
 
@@ -63,7 +65,7 @@ export function VerifyEmailStep({ email, onResend, onChangeEmail }: VerifyEmailS
       setLoading(false);
     } else if (result.signingIn) {
       // Verified meanwhile (in another tab, say): the sign-in went through.
-      router.push('/');
+      router.push(redirect ?? '/');
     } else {
       setNotice(t('codeResent'));
       setLoading(false);

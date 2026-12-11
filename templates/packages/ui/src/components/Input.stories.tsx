@@ -8,6 +8,7 @@ const meta: Meta<typeof Input> = {
     label: { control: 'text' },
     type: { control: 'select', options: ['text', 'email', 'password'] },
     error: { control: 'text' },
+    note: { control: 'text' },
     placeholder: { control: 'text' },
   },
 };
@@ -29,4 +30,8 @@ export const WithError: Story = {
 
 export const Password: Story = {
   args: { label: 'Password', type: 'password' },
+};
+
+export const WithNote: Story = {
+  args: { label: 'Password', type: 'password', autoComplete: 'new-password', note: 'At least 8 characters' },
 };
