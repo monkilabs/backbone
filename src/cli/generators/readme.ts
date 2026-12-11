@@ -562,7 +562,7 @@ function buildRichReadme(projectName: string, options: CliOptions): string {
     '',
     '- Run tests: `npx nx test features` (or any project)',
     '- Coverage ratchet: `npm run test:coverage` (baseline in `coverage-baseline.json`)',
-    '- Lint (typescript-eslint, react-hooks, module boundaries): `npm run lint`',
+    '- Lint (typescript-eslint, react-hooks, jsx-a11y, module boundaries): `npm run lint`',
     '- E2E: `npx nx e2e web-e2e`' + (hasMobile ? ' / `npx nx e2e mobile-e2e`' : ''),
     ...(packages.uiLib ? ['- Storybook: `npx nx storybook ui`'] : []),
     '- Project graph: `npx nx graph`',

@@ -32,12 +32,14 @@ function WebLink({ href, children, ...rest }: PlatformLinkProps) {
   );
 }
 
-function WebImage({ priority, ...props }: PlatformImageProps) {
+// `alt` is named, not spread, so jsx-a11y's alt-text rule can see that every
+// image carries one (PlatformImageProps requires it).
+function WebImage({ priority, alt, ...props }: PlatformImageProps) {
   if (props.width && props.height) {
-    return <NextImage priority={priority} {...props} />;
+    return <NextImage priority={priority} alt={alt} {...props} />;
   }
   // next/image requires dimensions; fall back to a plain img without them.
-  return <img {...props} />;
+  return <img alt={alt} {...props} />;
 }
 
 const platformAdapter: PlatformAdapter = {

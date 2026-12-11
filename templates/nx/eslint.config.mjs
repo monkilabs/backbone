@@ -9,6 +9,7 @@ import tsPlugin from '@typescript-eslint/eslint-plugin';
 import nxPlugin from '@nx/eslint-plugin';
 import storybook from 'eslint-plugin-storybook';
 import reactHooks from 'eslint-plugin-react-hooks';
+import jsxA11y from 'eslint-plugin-jsx-a11y';
 
 export default [
   {
@@ -71,6 +72,18 @@ export default [
       'react-hooks/exhaustive-deps': 'warn',
     },
   },
+  {
+    // Otherwise nothing checks accessibility, and an unlabelled icon button or
+    // a clickable div merges green. jsx-a11y's recommended set, as errors, on
+    // every file with JSX.
+    files: ['**/*.tsx', '**/*.jsx'],
+    // Unit tests render stand-ins (a next/link that is a bare `<a>`, an
+    // `<img>` that spreads its props): the rules belong on the components
+    // they stand in for, which are linted.
+    ignores: ['**/__tests__/**', '**/*.test.tsx', '**/*.spec.tsx'],
+    plugins: { 'jsx-a11y': jsxA11y },
+    rules: jsxA11y.flatConfigs.recommended.rules,
+  },
   // Scoped by the plugin to story files anywhere, so every package that grows
   // stories is covered without opting in.
   ...storybook.configs['flat/recommended'],
@@ -125,10 +138,14 @@ export default [
           // {{scope}}/api is a source-only pass-through lib (no build target),
           // so we don't require dependents to be buildable.
           enforceBuildableLibDependency: false,
+          // Imports the rule skips entirely (regex matched against the import
+          // specifier). An entry here skips the tag and scope checks too, for
+          // every project. `convex/_generated` is deliberately not on it: it
+          // would let any lib, util libs included, import the generated Convex
+          // api by relative path with nothing reported. The legitimate imports
+          // ({{scope}}/api's re-export, and the web app's auth actions in a
+          // scaffold without it) each carry an eslint-disable with the reason.
           allow: [
-            // The {{scope}}/api lib re-exports the generated Convex api by
-            // relative path (generated code).
-            '.*convex/_generated.*',
             // The convex backend deep-imports the email package by relative
             // path: `npx convex deploy` bundles with esbuild, which doesn't
             // resolve tsconfig path aliases, so `@email` can't be used there.
@@ -146,7 +163,10 @@ export default [
             { sourceTag: 'type:feature', onlyDependOnLibsWithTags: ['type:feature', 'type:ui', 'type:data-access', 'type:util', 'type:backend'] },
             { sourceTag: 'type:ui', onlyDependOnLibsWithTags: ['type:ui', 'type:util'] },
             { sourceTag: 'type:data-access', onlyDependOnLibsWithTags: ['type:data-access', 'type:util', 'type:backend'] },
-            { sourceTag: 'type:util', onlyDependOnLibsWithTags: ['type:util', 'type:backend'] },
+            // Util libs are the floor every layer builds on, so they import only
+            // each other. Reaching Convex is the data layer's job, which is why
+            // {{scope}}/api is tagged data-access.
+            { sourceTag: 'type:util', onlyDependOnLibsWithTags: ['type:util'] },
             { sourceTag: 'type:backend', onlyDependOnLibsWithTags: ['type:backend', 'type:util'] },
             // Scope rules: shared code may only depend on shared code, and
             // platform-specific packages can't leak into it — shared code

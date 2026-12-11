@@ -27,8 +27,10 @@ function MobileLink({ href, children, ...rest }: PlatformLinkProps) {
   );
 }
 
-function MobileImage({ priority: _priority, ...props }: PlatformImageProps) {
-  return <img {...props} />;
+// `alt` is named, not spread, so jsx-a11y's alt-text rule can see that every
+// image carries one (PlatformImageProps requires it).
+function MobileImage({ priority: _priority, alt, ...props }: PlatformImageProps) {
+  return <img alt={alt} {...props} />;
 }
 
 const platformAdapter: PlatformAdapter = {

@@ -124,6 +124,35 @@ describe('templates/nx/eslint.config.mjs rules', () => {
     expect(config).toContain("'react-hooks/rules-of-hooks': 'error'");
   });
 
+  // Otherwise an unlabelled icon button or a clickable div merges green.
+  it("lints every file with JSX against jsx-a11y's recommended rules, outside unit tests", () => {
+    expect(config).toContain("import jsxA11y from 'eslint-plugin-jsx-a11y';");
+    expect(config).toMatch(
+      /files: \['\*\*\/\*\.tsx', '\*\*\/\*\.jsx'\],(?:\n\s*\/\/.*)*\n\s*ignores: \['\*\*\/__tests__\/\*\*', '\*\*\/\*\.test\.tsx', '\*\*\/\*\.spec\.tsx'\],\n\s*plugins: \{ 'jsx-a11y': jsxA11y \},\n\s*rules: jsxA11y\.flatConfigs\.recommended\.rules,/,
+    );
+  });
+
+  // An `allow` entry skips every check for the import, so `convex/_generated`
+  // there let any lib, util libs included, reach the backend unreported.
+  it('lets util libs depend only on util libs, with no exemption for the generated Convex api', () => {
+    expect(config).toContain("{ sourceTag: 'type:util', onlyDependOnLibsWithTags: ['type:util'] },");
+    const allow = config.match(/allow: \[([\s\S]*?)\n {10}\],/)?.[1] ?? '';
+    expect(allow).toContain('jest\\\\.coverage');
+    expect(allow).not.toMatch(/^\s*'[^']*_generated[^']*',$/m);
+  });
+
+  // It re-exports the generated api, which depends on convex: the data layer.
+  it('tags the api lib data-access, with the one relative import into convex disabled by name', () => {
+    const api = JSON.parse(read('packages/api/project.json')) as { tags: string[] };
+    expect(api.tags).toEqual(['scope:shared', 'type:data-access']);
+    const index = read('packages/api/src/index.ts');
+    for (const from of ['_generated/api', '_generated/dataModel']) {
+      expect(index).toMatch(
+        new RegExp(`// eslint-disable-next-line @nx/enforce-module-boundaries -- .+\\nexport (type )?\\{[^}]+\\} from '\\.\\./\\.\\./\\.\\./convex/${from}';`),
+      );
+    }
+  });
+
   it('lints stories with the storybook rules', () => {
     expect(config).toContain("...storybook.configs['flat/recommended']");
   });
