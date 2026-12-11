@@ -67,11 +67,12 @@ export const ResendOTP = {
       // still pending when the action returns may never run.
       await ctx.runMutation(internal.emailLocale.deleteLocale, { email });
     }
-    const { subject, html } = verificationCodeEmail(token, locale);
+    const { subject, html, text } = verificationCodeEmail(token, locale);
     await sendEmail({
       to: email,
       subject,
       html,
+      text,
       apiKey: process.env.AUTH_RESEND_KEY ?? '',
       from: process.env.AUTH_EMAIL_FROM ?? 'noreply@example.com',
     });

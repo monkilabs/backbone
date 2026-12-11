@@ -59,11 +59,12 @@ export const requestPasswordChange = action({
     const codeHash = await sha256Hex(code);
     await ctx.runMutation(internal.userSettings.storePasswordChangeCode, { userId, codeHash, expiresAt });
 
-    const { subject, html } = passwordResetEmail(code, locale);
+    const { subject, html, text } = passwordResetEmail(code, locale);
     await sendEmail({
       to: email,
       subject,
       html,
+      text,
       apiKey: process.env.AUTH_RESEND_KEY ?? '',
       from: process.env.AUTH_EMAIL_FROM ?? 'noreply@example.com',
     });

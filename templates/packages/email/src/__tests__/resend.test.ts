@@ -1,5 +1,6 @@
 /** @jest-environment node */
-import { DEFAULT_SEND_TIMEOUT_MS, emailApiUrl, isLocalDeployment, sendEmail } from '../resend';
+import { createHash } from 'node:crypto';
+import { DEFAULT_SEND_TIMEOUT_MS, MAX_IDEMPOTENCY_KEY_LENGTH, emailApiUrl, isLocalDeployment, sendEmail } from '../resend';
 
 const message = { to: 'ada@example.com', subject: 'Reset', html: '<p>24681357</p>', apiKey: 'test-key', from: 'noreply@example.com' };
 
@@ -50,6 +51,20 @@ describe('sendEmail', () => {
         body: JSON.stringify({ from: 'noreply@example.com', to: ['ada@example.com'], subject: 'Reset', html: '<p>24681357</p>' }),
       }),
     );
+  });
+
+  it('passes text through as the plain-text part when given', async () => {
+    const fetchMock = jest.spyOn(globalThis, 'fetch').mockResolvedValue(new Response('{}', { status: 200 }));
+    await sendEmail({ ...message, text: 'Your code: 24681357' });
+    const body = JSON.parse((fetchMock.mock.calls[0]?.[1] as RequestInit).body as string) as Record<string, unknown>;
+    expect(body.text).toBe('Your code: 24681357');
+  });
+
+  it('omits text when not given, so Resend derives it from the HTML', async () => {
+    const fetchMock = jest.spyOn(globalThis, 'fetch').mockResolvedValue(new Response('{}', { status: 200 }));
+    await sendEmail(message);
+    const body = JSON.parse((fetchMock.mock.calls[0]?.[1] as RequestInit).body as string) as Record<string, unknown>;
+    expect(body).not.toHaveProperty('text');
   });
 
   it("fails with Resend's answer when it refuses the message", async () => {
@@ -129,6 +144,76 @@ describe('sendEmail', () => {
   });
 });
 
+// https://resend.com/docs/dashboard/emails/idempotency-keys
+describe('sendEmail with an idempotency key', () => {
+  /** What one send posted: its `Idempotency-Key` header and its body. */
+  const sent = (fetchMock: jest.SpyInstance, call = 0) => {
+    const init = fetchMock.mock.calls[call]?.[1] as RequestInit;
+    return { key: (init.headers as Record<string, string>)['Idempotency-Key'], body: init.body as string };
+  };
+  const sha256 = (text: string) => createHash('sha256').update(text).digest('hex');
+  const ok = () => jest.spyOn(globalThis, 'fetch').mockImplementation(async () => new Response('{}', { status: 200 }));
+
+  it('sends no Idempotency-Key header without a key', async () => {
+    const fetchMock = ok();
+    await sendEmail(message);
+    expect(sent(fetchMock).key).toBeUndefined();
+  });
+
+  // Resend holds back a retry only when its body is the same: another body
+  // under a key it has seen is a 409 `invalid_idempotent_request`.
+  it('sends the key followed by the digest of the exact body it posts', async () => {
+    const fetchMock = ok();
+    await sendEmail({ ...message, idempotencyKey: 'scheduled-email/e1' });
+    const { key, body } = sent(fetchMock);
+    expect(key).toBe(`scheduled-email/e1/${sha256(body)}`);
+  });
+
+  it('sends the same header for every retry of the same email', async () => {
+    const fetchMock = ok();
+    await sendEmail({ ...message, idempotencyKey: 'scheduled-email/e1' });
+    await sendEmail({ ...message, idempotencyKey: 'scheduled-email/e1' });
+    expect(sent(fetchMock, 1).key).toBe(sent(fetchMock, 0).key);
+  });
+
+  // A retry builds the email again; a fixed AUTH_EMAIL_FROM changes every
+  // email. Under the same header Resend would refuse the retry.
+  it.each([
+    ['the body', { html: '<p>Hi, with a new link</p>' }],
+    ['the plain text', { text: 'Your code: 24681357' }],
+    ['the sender', { from: 'Example <noreply@example.com>' }],
+    ['the recipient', { to: 'other@example.com' }],
+  ])('sends another header when %s changed between tries', async (_what, change) => {
+    const fetchMock = ok();
+    await sendEmail({ ...message, idempotencyKey: 'stripe-event/evt_1/payment-failed' });
+    await sendEmail({ ...message, ...change, idempotencyKey: 'stripe-event/evt_1/payment-failed' });
+    expect(sent(fetchMock, 1).key).not.toBe(sent(fetchMock, 0).key);
+    expect(sent(fetchMock, 1).key.startsWith('stripe-event/evt_1/payment-failed/')).toBe(true);
+  });
+
+  it('keeps the header within the 256 characters Resend takes', async () => {
+    const fetchMock = ok();
+    await sendEmail({ ...message, idempotencyKey: 'k'.repeat(MAX_IDEMPOTENCY_KEY_LENGTH) });
+    expect(sent(fetchMock).key).toHaveLength(256);
+  });
+
+  // No address, name or code may ride in a key: one with an `@` is refused,
+  // and the refusal does not quote it.
+  it.each([
+    ['an address', 'welcome/ada@example.com'],
+    ['nothing', ''],
+    ['a space', 'welcome u1'],
+    ['too many characters', 'k'.repeat(MAX_IDEMPOTENCY_KEY_LENGTH + 1)],
+  ])('refuses a key holding %s, before sending', async (_what, idempotencyKey) => {
+    const fetchMock = jest.spyOn(globalThis, 'fetch');
+    const refusal = await sendEmail({ ...message, idempotencyKey }).catch((error: unknown) => error);
+    expect(refusal).toBeInstanceOf(Error);
+    expect((refusal as Error).message).toMatch(/^sendEmail: an idempotency key is 1 to 191 characters/);
+    if (idempotencyKey) expect((refusal as Error).message).not.toContain(idempotencyKey);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+});
+
 describe('local development (EMAIL_LOG_ONLY)', () => {
   const saved = { log: process.env.EMAIL_LOG_ONLY, url: process.env.CONVEX_CLOUD_URL };
   afterEach(() => {
@@ -155,6 +240,22 @@ describe('local development (EMAIL_LOG_ONLY)', () => {
     await sendEmail({ ...message, html: '<style>p{}</style><p>Your code:&nbsp;<b>24681357</b></p>' });
     expect(fetchMock).not.toHaveBeenCalled();
     expect(log).toHaveBeenCalledWith('[email] not sent (EMAIL_LOG_ONLY), to ada@example.com: Reset\nYour code: 24681357');
+  });
+
+  it('logs the plain-text part when there is one', async () => {
+    process.env.EMAIL_LOG_ONLY = 'true';
+    process.env.CONVEX_CLOUD_URL = 'http://localhost:3210';
+    const log = jest.spyOn(console, 'log').mockImplementation(() => undefined);
+    await sendEmail({ ...message, text: 'Your code: 24681357' });
+    expect(log).toHaveBeenCalledWith('[email] not sent (EMAIL_LOG_ONLY), to ada@example.com: Reset\nYour code: 24681357');
+  });
+
+  it('still refuses a bad idempotency key, as a real send would', async () => {
+    process.env.EMAIL_LOG_ONLY = 'true';
+    process.env.CONVEX_CLOUD_URL = 'http://127.0.0.1:3210';
+    const log = jest.spyOn(console, 'log').mockImplementation(() => undefined);
+    await expect(sendEmail({ ...message, idempotencyKey: 'ada@example.com' })).rejects.toThrow('an idempotency key is');
+    expect(log).not.toHaveBeenCalled();
   });
 
   it('sends as usual anywhere else, whatever the variable says', async () => {

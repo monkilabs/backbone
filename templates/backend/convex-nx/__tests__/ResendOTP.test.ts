@@ -14,13 +14,14 @@ jest.mock('../random', () => {
   const actual = jest.requireActual<typeof import('../random')>('../random');
   return { ...actual, randomString: jest.fn(actual.randomString) };
 });
-const mockSendEmail = jest.fn(async (_message: { to: string; html: string; timeoutMs?: number }) => undefined);
+type Message = { to: string; html: string; text?: string; timeoutMs?: number };
+const mockSendEmail = jest.fn(async (_message: Message) => undefined);
 jest.mock('../../packages/email/src/resend', () => ({
-  sendEmail: (message: { to: string; html: string; timeoutMs?: number }) => mockSendEmail(message),
+  sendEmail: (message: Message) => mockSendEmail(message),
 }));
 jest.mock('../../packages/email/src/templates', () => ({
-  verificationCodeEmail: (code: string) => ({ subject: 'Verify', html: `<p>${code}</p>` }),
-  passwordResetEmail: (code: string) => ({ subject: 'Reset', html: `<p>${code}</p>` }),
+  verificationCodeEmail: (code: string) => ({ subject: 'Verify', html: `<p>${code}</p>`, text: `Code: ${code}` }),
+  passwordResetEmail: (code: string) => ({ subject: 'Reset', html: `<p>${code}</p>`, text: `Code: ${code}` }),
 }));
 
 const NOW = Date.UTC(2026, 0, 15, 12);
@@ -60,7 +61,11 @@ describe.each([
 
     await provider.sendVerificationRequest({ identifier: 'ada@example.com', token: '24681357' }, slowContext(t) as never);
 
-    expect(mockSendEmail).toHaveBeenCalledWith(expect.objectContaining({ to: 'ada@example.com', html: '<p>24681357</p>' }));
+    // The plain-text part goes too: without it Resend derives one from the
+    // HTML, with the code below the heading and the body.
+    expect(mockSendEmail).toHaveBeenCalledWith(
+      expect.objectContaining({ to: 'ada@example.com', html: '<p>24681357</p>', text: 'Code: 24681357' }),
+    );
     // Awaited: a deletion still pending when the action returns may never run.
     expect(rowsWhenSent).toBe(0);
   });

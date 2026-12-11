@@ -18,12 +18,13 @@ jest.mock('../random', () => {
   const actual = jest.requireActual<typeof import('../random')>('../random');
   return { ...actual, randomString: jest.fn(actual.randomString) };
 });
-const mockSendEmail = jest.fn(async (_message: { to: string; html: string }) => undefined);
+type Message = { to: string; html: string; text?: string };
+const mockSendEmail = jest.fn(async (_message: Message) => undefined);
 jest.mock('../../packages/email/src/resend', () => ({
-  sendEmail: (message: { to: string; html: string }) => mockSendEmail(message),
+  sendEmail: (message: Message) => mockSendEmail(message),
 }));
 jest.mock('../../packages/email/src/templates', () => ({
-  passwordResetEmail: (code: string) => ({ subject: 'Reset', html: `<p>${code}</p>` }),
+  passwordResetEmail: (code: string) => ({ subject: 'Reset', html: `<p>${code}</p>`, text: `Code: ${code}` }),
   verificationCodeEmail: (code: string) => ({ subject: 'Verify', html: `<p>${code}</p>` }),
   welcomeEmail: () => ({ subject: 'Welcome', html: '<p>Welcome</p>' }),
 }));
@@ -71,7 +72,8 @@ describe('requestPasswordChange', () => {
     await t.run(passwordChange.requestPasswordChange, {}, { userId: user });
 
     const code = emailedCode();
-    expect(mockSendEmail).toHaveBeenCalledWith(expect.objectContaining({ to: 'ada@example.com' }));
+    // With the plain-text part, which opens with the code.
+    expect(mockSendEmail).toHaveBeenCalledWith(expect.objectContaining({ to: 'ada@example.com', text: `Code: ${code}` }));
     expect(code).toMatch(/^\d{8}$/);
     expect(randomString).toHaveBeenCalledTimes(1);
     expect(randomString).toHaveBeenCalledWith(8, DIGIT_ALPHABET);
