@@ -155,8 +155,8 @@ describe('generateConvex', () => {
     expect(pkg.dependencies?.convex).toBe('^1.51.2');
     // A caret on 0.0.x pins one release: convex/auth.ts wraps the library's
     // internals, so a newer one must be checked before projects get it.
-    expect(pkg.dependencies?.['@convex-dev/auth']).toBe('^0.0.99');
-    // 0.0.99's peer range.
+    expect(pkg.dependencies?.['@convex-dev/auth']).toBe('^0.0.100');
+    // 0.0.100's peer range.
     expect(pkg.dependencies?.['@auth/core']).toBe('^0.41.2');
     // The codes come from convex/random.ts: the deprecated oslo is gone.
     expect(pkg.dependencies).not.toHaveProperty('oslo');

@@ -304,6 +304,8 @@ describe('a code that does not verify', () => {
   it.each([
     ['email-verification', "a wrong, expired or another account's code", throwing('Could not verify code')],
     ['email-verification', 'an unknown address', throwing('InvalidAccountId')],
+    // 0.0.100 refuses an already verified account before it checks the code.
+    ['email-verification', 'an address whose account is already verified', throwing('Email is already verified')],
     ['reset-verification', "a wrong, expired or another account's code", throwing('Could not verify code')],
     // The library's own check: the code verified for another user than the address's.
     ['reset-verification', "a code for another address's user", throwing('Invalid code')],

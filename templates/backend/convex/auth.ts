@@ -18,8 +18,10 @@ const CREDENTIAL_ERRORS = new Set(['InvalidAccountId', 'InvalidSecret', 'TooMany
 
 // The library's plain errors for an emailed code that doesn't verify: wrong,
 // expired or already used. Redacted to "Server Error" too, a typo would read
-// as an outage.
-const CODE_ERRORS = new Set(['Invalid code', 'Could not verify code']);
+// as an outage. Since 0.0.100 email-verification refuses an address whose
+// account is already verified before it looks at the code. Answered as it
+// is, that would tell a caller which addresses have a verified account.
+const CODE_ERRORS = new Set(['Invalid code', 'Could not verify code', 'Email is already verified']);
 
 // The library's plain errors when two sign-ups for one address race each
 // other and the second finds the first's account: the address is taken, and
