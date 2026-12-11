@@ -1,0 +1,38 @@
+#!/bin/bash
+# Secret scan of what is being committed. A secret that reaches a commit is in
+# the reflog, and once pushed it stays in the remote's history until that is
+# rewritten; from then on only rotating it helps. Same scanner as the
+# secret-scan workflow (the Infisical CLI, gitleaks rules), with the
+# repository's allowlist when it has one, scoped to the staged changes.
+# Advisory like pre-push: `--no-verify` skips it, and CI stays the gate.
+set -euo pipefail
+
+if [ "${CI:-}" = "true" ]; then
+  exit 0
+fi
+
+cd "$(git rev-parse --show-toplevel)"
+
+if ! command -v infisical >/dev/null 2>&1; then
+  echo "pre-commit: the Infisical CLI is required for the secret scan." >&2
+  echo "  Install: brew install infisical/get-cli/infisical, or npm install -g @infisical/cli" >&2
+  echo "  (other systems: https://infisical.com/docs/cli/overview)." >&2
+  echo "  Bypass once with git commit --no-verify." >&2
+  exit 1
+fi
+
+# --verbose names the file, line and rule of each finding: without it the scan
+# only exits non-zero. --redact keeps the secret itself out of the terminal and
+# out of any log that captures it. The CLI sends usage telemetry to Infisical
+# unless told not to (`--telemetry`, default true), and this runs on every
+# commit, so it opts out.
+scan=(infisical scan git-changes --staged --verbose --redact --no-color --telemetry=false)
+if [ -f .infisical-scan.toml ]; then
+  scan+=(--config .infisical-scan.toml)
+fi
+if ! "${scan[@]}"; then
+  echo "pre-commit: the secret scan failed on the staged changes (see above)." >&2
+  echo "  Unstage the secret and rotate it if it was ever real. A finding that is not" >&2
+  echo "  a secret goes in .infisical-scan.toml's allowlist, kept as narrow as it is." >&2
+  exit 1
+fi

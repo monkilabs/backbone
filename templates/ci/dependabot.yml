@@ -1,6 +1,5 @@
-# Dependency updates. Renovate is deliberately NOT used: the MonkiLabs org
-# uninstalled the Renovate GitHub App in 2026-09, so this file is the whole of
-# dependency updates.
+# Dependency updates. No Renovate config ships with the scaffold: this file is
+# the whole of dependency updates.
 #
 # ⚠️ WHY MAJORS ARE IGNORED
 #   .github/workflows/tag.yml derives the release bump from the conventional
@@ -18,6 +17,14 @@
 # NOTE ON SCOPE: this file only governs VERSION updates. Dependabot's CVE half —
 # alerts and security PRs — is a repository setting, not config, and is OFF by
 # default. Turn it on in Settings → Code security.
+#
+# SCHEDULE. Version updates come once a month, at 06:00 on day {{dependabotDay}}.
+# The scaffold picks the day from the project name, so several repositories
+# made from it open their monthly PRs on different days instead of all queuing
+# for CI at once. Move it freely; keep every entry below on the same cron. The
+# 5-day cooldown skips releases younger than that: most broken releases are
+# pulled or patched within the window. Security updates ignore both the
+# schedule and the cooldown, so they still open as soon as an advisory is out.
 version: 2
 
 updates:
@@ -27,10 +34,11 @@ updates:
   - package-ecosystem: npm
     directory: /
     schedule:
-      interval: weekly
-      day: monday
-      time: '06:00'
+      interval: cron
+      cronjob: '0 6 {{dependabotDay}} * *'
       timezone: Europe/Prague
+    cooldown:
+      default-days: 5
     open-pull-requests-limit: 5
     versioning-strategy: increase
     commit-message:
@@ -97,11 +105,11 @@ updates:
         patterns:
           - playwright
           - '@playwright/test'
-      # Everything else, as one PR per dependency type a week instead of one per
-      # package. Each Dependabot PR runs the whole CI (a lockfile change marks
-      # every Nx project affected) and, once merged, everything that follows a
-      # merge, so one PR per package soon becomes the largest line on the
-      # Actions bill. A package goes to the FIRST group it matches, so the named
+      # Everything else, as one PR per dependency type a month instead of one
+      # per package. Each Dependabot PR runs the whole CI (a lockfile change
+      # marks every Nx project affected) and, once merged, everything that
+      # follows a merge, so one PR per package soon becomes the largest line on
+      # the Actions bill. A package goes to the FIRST group it matches, so the named
       # groups above keep their sets together and these two take the rest.
       # Production and development are split so that a red bump of one kind
       # never holds up the other. Majors stay out, as above.
@@ -119,13 +127,20 @@ updates:
   # ── GitHub Actions ───────────────────────────────────────────────────────
   # The workflows are SHA-pinned with the version in a trailing comment.
   # Dependabot understands that form and updates both together.
+  #
+  # `directories`, because `directory: /` reads .github/workflows only: the
+  # composite actions under .github/actions pin actions too, and without the
+  # second entry they fall a release behind the workflows and stay there.
   - package-ecosystem: github-actions
-    directory: /
+    directories:
+      - /
+      - /.github/actions/*
     schedule:
-      interval: weekly
-      day: monday
-      time: '06:00'
+      interval: cron
+      cronjob: '0 6 {{dependabotDay}} * *'
       timezone: Europe/Prague
+    cooldown:
+      default-days: 5
     open-pull-requests-limit: 3
     commit-message:
       prefix: fix(ci)
@@ -161,10 +176,11 @@ updates:
   - package-ecosystem: docker
     directory: /apps/web
     schedule:
-      interval: weekly
-      day: monday
-      time: '06:00'
+      interval: cron
+      cronjob: '0 6 {{dependabotDay}} * *'
       timezone: Europe/Prague
+    cooldown:
+      default-days: 5
     open-pull-requests-limit: 2
     commit-message:
       prefix: fix(docker)

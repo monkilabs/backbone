@@ -122,6 +122,25 @@ describe('generateReadme()', () => {
     });
   });
 
+  // .githooks/pre-commit, which every Nx scaffold gets, refuses a commit
+  // until the Infisical CLI is installed.
+  it.each([
+    ['Nx + Next.js + Convex', { monorepo: 'nx' }],
+    ['Nx + Next.js + Supabase', { monorepo: 'nx', backend: 'supabase' }],
+  ] as const)('in an %s scaffold, lists the Infisical CLI as a prerequisite', async (_, overrides) => {
+    await generateReadme('my-app', OUT_DIR, makeOptions(overrides));
+    const readme = vol.readFileSync(`${OUT_DIR}/README.md`, 'utf8') as string;
+    const prerequisites = readme.slice(readme.indexOf('## Prerequisites'));
+    expect(prerequisites.slice(0, prerequisites.indexOf('\n## ', 1))).toContain(
+      'secret scan: `brew install infisical/get-cli/infisical` or `npm install -g @infisical/cli`',
+    );
+  });
+
+  it('in a Turborepo scaffold, which has no git hooks, does not ask for the Infisical CLI', async () => {
+    await generateReadme('my-app', OUT_DIR, makeOptions({ monorepo: 'turborepo' }));
+    expect(vol.readFileSync(`${OUT_DIR}/README.md`, 'utf8')).not.toContain('Infisical');
+  });
+
   // The GATES guard lives in the Jest harness, which only Nx scaffolds get.
   it('in a Turborepo scaffold, documents roles without the guard it lacks', async () => {
     await generateReadme('my-app', OUT_DIR, makeOptions({ backend: 'convex', monorepo: 'turborepo' }));

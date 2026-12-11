@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { copyFile, mkdir, readFile, stat, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -24,11 +25,24 @@ const PINNED = {
 const NODE_VERSION = 24;
 
 /**
+ * The day of the month (1 to 28) a project's monthly Dependabot run falls on,
+ * taken from its name. With one fixed day, every repository scaffolded from
+ * this template would open its update PRs at the same hour and queue for the
+ * same Actions runners. The name gives each its own day, and the same one on
+ * every scaffold; 28 keeps the day inside every month.
+ */
+export function dependabotDay(projectName: string): number {
+  return (createHash('sha256').update(projectName).digest().readUInt32BE(0) % 28) + 1;
+}
+
+/**
  * True for the stack the rich CI pipeline is written against: Nx `affected`
  * fan-out, the per-app Playwright projects, and the Jest coverage-ratchet
- * targets all exist only on the Nx + Next.js + Playwright path.
+ * targets all exist only on the Nx + Next.js + Playwright path. Exported for
+ * the docs generator: the env guide names these workflows only where they are
+ * written.
  */
-function hasRichCi(options: CliOptions): boolean {
+export function hasRichCi(options: CliOptions): boolean {
   return (
     options.monorepo === 'nx' &&
     options.framework === 'nextjs' &&
@@ -332,9 +346,10 @@ export async function generateGithubActions(
     join(CI_TEMPLATE_DIR, 'dependabot.yml'),
     join(outDir, '.github', 'dependabot.yml'),
     (content) =>
-      options.deployment === 'dokku'
+      (options.deployment === 'dokku'
         ? unwrapMarkedBlock(content, 'dockerfile')
-        : stripMarkedBlock(content, 'dockerfile'),
+        : stripMarkedBlock(content, 'dockerfile')
+      ).replaceAll('{{dependabotDay}}', String(dependabotDay(projectName))),
   );
 
   const setupCiDir = join(outDir, '.github', 'actions', 'setup-ci');
@@ -373,9 +388,8 @@ export async function generateGithubActions(
     );
     // The release seam, in pipeline order: build + sign, deploy the backend
     // once the image exists, flip Dokku, then prove the plane serves.
-    // `deploy-dokku` is deliberately byte-identical across every MonkiLabs
-    // repo that carries it — don't customise it here; it is driven entirely by
-    // its inputs.
+    // `deploy-dokku` is driven entirely by its inputs and stays as close to
+    // its upstream as SYNC-MANIFEST.json records, so don't customise it here.
     const seam = [
       'build-web-image',
       ...(stripConvex ? [] : ['deploy-convex']),

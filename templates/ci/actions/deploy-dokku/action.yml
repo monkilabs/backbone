@@ -1,15 +1,15 @@
-name: Deploy app (Dokku, ADR-0002)
+name: Deploy app (Dokku)
 description: >
-  The ADR-0002 release seam: verify the signed manifest, then deploy it by
+  The release seam: verify the signed manifest, then deploy it by
   DIGEST as the `dokku` user.
 
   Why by digest and never by tag: a tag is mutable, so "deploy :production"
   can ship different bytes than the ones CI signed. The digest is what cosign
-  signed and what the infra factory pins, so both gates agree on one artifact.
+  signed and what the infrastructure pins, so both gates agree on one artifact.
 
   The `dokku` user can run app-level verbs only — no plugin installs, no host
-  access. A leaked key can redeploy apps; it cannot touch the node (ADR-0002
-  accepted limitations).
+  access. A leaked key can redeploy apps; it cannot touch the node (an accepted
+  limitation).
 
 inputs:
   image:
@@ -41,7 +41,7 @@ inputs:
       make a swapped host key invisible.
     required: true
   cosign-identity-regexp:
-    description: Must match the infra factory's value for this product.
+    description: Must match the identity your infrastructure verifies for this product.
     required: true
   cosign-oidc-issuer:
     description: OIDC issuer for keyless verification.

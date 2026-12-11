@@ -237,10 +237,12 @@ describe('generateGithubActions', () => {
           'updates:',
           '  - package-ecosystem: npm',
           '    directory: /',
+          "      cronjob: '0 6 {{dependabotDay}} * *'",
           '  # >>> dockerfile',
           '',
           '  - package-ecosystem: docker',
           '    directory: /apps/web',
+          "      cronjob: '0 6 {{dependabotDay}} * *'",
           '  # <<< dockerfile',
           '',
         ].join('\n'),
@@ -464,8 +466,12 @@ describe('generateGithubActions', () => {
         const { generateGithubActions } = await import('../../cli/generators/github-actions.js');
         await generateGithubActions('my-project', OUT_DIR, richOptions({ deployment }));
 
+        const { dependabotDay } = await import('../../cli/generators/github-actions.js');
         const config = vol.readFileSync(join(OUT_DIR, '.github/dependabot.yml'), 'utf8') as string;
-        expect(config).toBe('version: 2\nupdates:\n  - package-ecosystem: npm\n    directory: /\n');
+        expect(config).toBe(
+          'version: 2\nupdates:\n  - package-ecosystem: npm\n    directory: /\n' +
+            `      cronjob: '0 6 ${dependabotDay('my-project')} * *'\n`,
+        );
       },
     );
 
@@ -478,6 +484,23 @@ describe('generateGithubActions', () => {
       expect(config).toContain('  - package-ecosystem: docker\n    directory: /apps/web\n');
       expect(config).not.toContain('dockerfile');
     });
+
+    // The placeholder sits in every entry, the docker one included, so one
+    // left behind is a cron Dependabot rejects and the whole file stops working.
+    it.each(['dokku', 'vercel'] as const)(
+      'fills every Dependabot schedule with the project day on %s',
+      async (deployment) => {
+        await seedCiTemplates();
+        const { generateGithubActions, dependabotDay } = await import('../../cli/generators/github-actions.js');
+        await generateGithubActions('my-project', OUT_DIR, richOptions({ deployment }));
+
+        const config = vol.readFileSync(join(OUT_DIR, '.github/dependabot.yml'), 'utf8') as string;
+        expect(config).not.toContain('{{');
+        const days = [...config.matchAll(/cronjob: '0 6 (\d+) \* \*'/g)].map(([, day]) => Number(day));
+        const day = dependabotDay('my-project');
+        expect(days).toEqual(deployment === 'dokku' ? [day, day] : [day]);
+      },
+    );
 
     it('keeps the simple deploy.yml for non-dokku deployments', async () => {
       await seedCiTemplates();
@@ -499,6 +522,28 @@ describe('generateGithubActions', () => {
       await seedCiTemplates();
       await generateGithubActions('my-project', OUT_DIR, richOptions({ mobile: 'none' }));
       expect(vol.existsSync(join(OUT_DIR, '.github/workflows/mobile-build.yml'))).toBe(false);
+    });
+  });
+
+  describe('dependabotDay', () => {
+    it('gives a project the same day of the month on every scaffold', async () => {
+      const { dependabotDay } = await import('../../cli/generators/github-actions.js');
+      expect(dependabotDay('my-project')).toBe(dependabotDay('my-project'));
+    });
+
+    it('stays within 1 to 28, so the cron fires in every month', async () => {
+      const { dependabotDay } = await import('../../cli/generators/github-actions.js');
+      const days = Array.from({ length: 500 }, (_, i) => dependabotDay(`project-${i}`));
+      expect(Math.min(...days)).toBe(1);
+      expect(Math.max(...days)).toBe(28);
+      expect(days.every(Number.isInteger)).toBe(true);
+    });
+
+    // The point of the derived day: projects do not all land on one.
+    it('spreads different projects over different days', async () => {
+      const { dependabotDay } = await import('../../cli/generators/github-actions.js');
+      const days = new Set(Array.from({ length: 50 }, (_, i) => dependabotDay(`project-${i}`)));
+      expect(days.size).toBeGreaterThan(10);
     });
   });
 });

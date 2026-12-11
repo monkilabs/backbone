@@ -241,6 +241,24 @@ describe('writeFixCommands', () => {
     expect(ciCommand).not.toContain('undefined');
   });
 
+  // The fix command tells an agent to match the preset, so it has to say what
+  // the preset's dependabot.yml does, not what it used to.
+  it("describes the preset's Dependabot schedule in the dependency-updates command", async () => {
+    const real = await vi.importActual<typeof import('node:fs')>('node:fs');
+    const { fileURLToPath } = await import('node:url');
+    const preset = real.readFileSync(fileURLToPath(new URL('../../templates/ci/dependabot.yml', import.meta.url)), 'utf8');
+    vol.fromJSON({ [`${DIR}/.keep`]: '' });
+    await writeFixCommands(DIR, await runChecks(DIR));
+    const command = String(vol.readFileSync(`${DIR}/${FIX_COMMANDS_SUBDIR}/fix-dependency-updates.md`));
+    expect(command).not.toMatch(/weekly/i);
+    for (const setting of ['interval: cron', 'default-days: 5']) {
+      expect(command, setting).toContain(setting);
+      expect(preset, setting).toContain(setting);
+    }
+    expect(command).toContain('directories: [/, /.github/actions/*]');
+    expect(preset).toMatch(/directories:\n\s+- \/\n\s+- \/\.github\/actions\/\*\n/);
+  });
+
   it('writes nothing for a compliant repo and removes stale commands', async () => {
     vol.fromJSON(compliantRepo());
     vol.mkdirSync(`${DIR}/${FIX_COMMANDS_SUBDIR}`, { recursive: true });

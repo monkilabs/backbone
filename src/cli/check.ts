@@ -415,7 +415,7 @@ Activate it with a package.json prepare script: \`"prepare": "git rev-parse --gi
 Test it: make a trivial commit and push to a scratch branch (or run the hook directly) to confirm it executes and passes.`,
 
   'dependency-updates': `Add .github/dependabot.yml covering the ecosystems this repo actually has (npm at the root; github-actions; docker if there's a Dockerfile).
-Match the fullstack preset: weekly schedule, grouped minors/patches, and — the load-bearing rule — ignore ALL semver-majors.
+Match the fullstack preset. Every entry runs on a monthly cron schedule (\`interval: cron\`, on a day of the month of its own so repositories don't all run at once) with \`cooldown: default-days: 5\`. The github-actions entry lists \`directories: [/, /.github/actions/*]\` so composite actions are updated too. Minors and patches are grouped. The load-bearing rule: ignore ALL semver-majors.
 Why majors are ignored: tag.yml derives the release bump from the conventional-commit prefix, and Dependabot has exactly one prefix per ecosystem. Left unhandled, a breaking upgrade merges as \`fix(deps):\` and gets published as a PATCH. Use prefix \`fix(deps)\` (never \`feat(\`, which would make every bump cut a minor).
 If a renovate.json is present, delete it in the same change — the Renovate app is uninstalled org-wide, so it produces nothing and only looks like coverage.`,
 

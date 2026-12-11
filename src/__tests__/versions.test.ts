@@ -34,8 +34,16 @@ describe('TEMPLATE_VERSIONS ↔ templates/nx/package.json consistency', () => {
     expect(pkg.devDependencies['typescript']).toBe(TEMPLATE_VERSIONS.typescript);
   });
 
-  it('manifest entries are caret ranges', () => {
+  // Exact, so everyone's `opencastle sync` writes the same files.
+  it('opencastle matches the workspace template, as an exact devDependency', () => {
+    expect(pkg.devDependencies['opencastle']).toBe(TEMPLATE_VERSIONS.opencastle);
+    expect(TEMPLATE_VERSIONS.opencastle).toMatch(/^\d+\.\d+\.\d+$/);
+    expect(pkg.dependencies['opencastle']).toBeUndefined();
+  });
+
+  it('manifest entries are caret ranges, except the exact opencastle pin', () => {
     for (const [name, version] of Object.entries(TEMPLATE_VERSIONS)) {
+      if (name === 'opencastle') continue;
       expect(version, `${name} should be a caret range`).toMatch(/^\^\d+\.\d+\.\d+$/);
     }
   });

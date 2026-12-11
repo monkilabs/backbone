@@ -90,3 +90,111 @@ describe('generateDocs', () => {
     );
   });
 });
+
+describe('selectDocBlocks', () => {
+  beforeEach(() => {
+    vol.reset();
+  });
+
+  const template = [
+    'shared',
+    '<!-- >>> dokku-seam -->',
+    'the staging/production seam',
+    '<!-- >>> convex -->',
+    'seam and convex',
+    '<!-- <<< convex -->',
+    '<!-- <<< dokku-seam -->',
+    '<!-- >>> dokku-push -->',
+    'git push to dokku',
+    '<!-- <<< dokku-push -->',
+    '<!-- >>> hosted -->',
+    'vercel or netlify',
+    '<!-- <<< hosted -->',
+    '<!-- >>> no-deploy -->',
+    'no web deploy',
+    '<!-- <<< no-deploy -->',
+    '<!-- >>> mobile -->',
+    'with the mobile app',
+    '<!-- >>> rich-ci -->',
+    'mobile-build.yml',
+    '<!-- <<< rich-ci -->',
+    '<!-- >>> simple-ci -->',
+    'no mobile workflow',
+    '<!-- <<< simple-ci -->',
+    '<!-- <<< mobile -->',
+    'end',
+  ].join('\n');
+
+  it('keeps the blocks that apply, without their markers', async () => {
+    const { selectDocBlocks } = await import('../../cli/generators/docs.js');
+    expect(selectDocBlocks(template, makeOptions({ deployment: 'dokku', backend: 'convex', mobile: 'ionic' }))).toBe(
+      'shared\nthe staging/production seam\nseam and convex\nwith the mobile app\nmobile-build.yml\nend',
+    );
+  });
+
+  it('drops the blocks that do not, and a block inside a dropped one', async () => {
+    const { selectDocBlocks } = await import('../../cli/generators/docs.js');
+    expect(selectDocBlocks(template, makeOptions({ deployment: 'vercel', backend: 'convex', mobile: 'none' }))).toBe(
+      'shared\nvercel or netlify\nend',
+    );
+    expect(selectDocBlocks(template, makeOptions({ deployment: 'dokku', backend: 'supabase', mobile: 'none' }))).toBe(
+      'shared\nthe staging/production seam\nend',
+    );
+    expect(selectDocBlocks(template, makeOptions({ deployment: 'cloudflare', mobile: 'none' }))).toBe(
+      'shared\nno web deploy\nend',
+    );
+  });
+
+  // Off the Playwright path the generator writes one deploy.yml, which on
+  // Dokku pushes the code, and no mobile-build.yml: the guide must not send
+  // the reader to the seam's workflows and actions.
+  it('treats a Cypress scaffold as the simple path, on Dokku and with the mobile app', async () => {
+    const { selectDocBlocks } = await import('../../cli/generators/docs.js');
+    expect(selectDocBlocks(template, makeOptions({ testing: 'cypress', deployment: 'dokku', mobile: 'ionic' }))).toBe(
+      'shared\ngit push to dokku\nwith the mobile app\nno mobile workflow\nend',
+    );
+    expect(selectDocBlocks(template, makeOptions({ testing: 'cypress', deployment: 'vercel', mobile: 'ionic' }))).toBe(
+      'shared\nvercel or netlify\nwith the mobile app\nno mobile workflow\nend',
+    );
+  });
+
+  // Left in, a marker the generator does not know ships text meant for
+  // another stack, so it fails the scaffold instead.
+  it.each([
+    ['an unknown block', '<!-- >>> vercel -->\nx\n<!-- <<< vercel -->', /unknown block "vercel"/],
+    ['an unclosed block', '<!-- >>> hosted -->\nx', /unclosed block "hosted"/],
+    ['a close with no open', 'x\n<!-- <<< hosted -->', /closes no open block/],
+    ['crossed blocks', '<!-- >>> hosted -->\n<!-- >>> convex -->\n<!-- <<< hosted -->\n<!-- <<< convex -->', /closes no open block/],
+    ['an indented marker', '  <!-- >>> hosted -->\nx\n<!-- <<< hosted -->', /malformed block marker "<!-- >>> hosted -->"/],
+    ['a marker without its first space', '<!-- >>>hosted -->\nx\n<!-- <<< hosted -->', /malformed block marker/],
+    ['a marker without its last space', '<!-- >>> hosted-->\nx\n<!-- <<< hosted -->', /malformed block marker/],
+    ['a marker with text after it', '<!-- >>> hosted --> note\nx\n<!-- <<< hosted -->', /malformed block marker/],
+    ['a closing marker written off', '<!-- >>> hosted -->\nx\n<!--<<< hosted -->', /malformed block marker/],
+  ])('throws on %s', async (_, content, error) => {
+    const { selectDocBlocks } = await import('../../cli/generators/docs.js');
+    expect(() => selectDocBlocks(content, makeOptions())).toThrow(error);
+  });
+
+  it('reads markers in a CRLF file and keeps its line endings', async () => {
+    const { selectDocBlocks } = await import('../../cli/generators/docs.js');
+    const crlf = template.replaceAll('\n', '\r\n');
+    expect(selectDocBlocks(crlf, makeOptions({ deployment: 'vercel', backend: 'convex', mobile: 'none' }))).toBe(
+      'shared\r\nvercel or netlify\r\nend',
+    );
+  });
+
+  it('applies to every docs template the generator writes', async () => {
+    vol.fromJSON({
+      [join(DOCS_DIR, 'README.md')]: '# Docs index',
+      [join(DOCS_DIR, 'HLD.md')]: '# HLD',
+      [join(DOCS_DIR, 'LLD.md')]: '# LLD',
+      [join(DOCS_DIR, 'env-vars-management.md')]: template,
+      [join(OUT_DIR, '.keep')]: '',
+    });
+    const { generateDocs } = await import('../../cli/generators/docs.js');
+    await generateDocs('my-project', OUT_DIR, makeOptions({ deployment: 'netlify', preset: undefined }));
+
+    const guide = vol.readFileSync(join(OUT_DIR, 'docs/env-vars-management.md'), 'utf8') as string;
+    expect(guide).toBe('shared\nvercel or netlify\nwith the mobile app\nmobile-build.yml\nend');
+  });
+});

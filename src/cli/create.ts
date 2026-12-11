@@ -420,8 +420,10 @@ export async function create(options: CliOptions): Promise<void> {
           ]
         : []),
       `  ${options.monorepo === 'nx' ? 'npx nx serve web' : 'npx turbo dev'}`,
-      ...(options.monorepo === 'nx' && options.framework === 'nextjs'
-        ? ['', 'Agent layer: run `opencastle init` to add skills/lessons/observability.']
+      // Every Nx scaffold pins opencastle as a devDependency; `--no` runs that
+      // copy and never downloads another.
+      ...(options.monorepo === 'nx'
+        ? ['', 'Agent layer: run `npx --no opencastle init` to add skills/lessons/observability.']
         : []),
     ].join('\n'),
   );

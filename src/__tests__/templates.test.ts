@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { dirname, join, posix, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { selectDocBlocks } from '../cli/generators/docs.js';
 import { buildSimpleWorkflow } from '../cli/generators/github-actions.js';
 import type { CliOptions } from '../cli/types.js';
 
@@ -291,6 +292,25 @@ describe('templates/ci deploy seam', () => {
     expect(pw.slice(0, 200)).not.toContain('@nx/playwright');
   });
 
+  it('runs every Dependabot entry monthly on the project day, with a 5-day cooldown', () => {
+    const entries = read('ci/dependabot.yml').split(/^ {2}- package-ecosystem: /m).slice(1);
+    expect(entries.map((e) => e.split('\n')[0])).toEqual(['npm', 'github-actions', 'docker']);
+    for (const entry of entries) {
+      const name = entry.split('\n')[0];
+      expect(entry, name).toMatch(/^ {6}interval: cron\n {6}cronjob: '0 6 \{\{dependabotDay\}\} \* \*'$/m);
+      expect(entry, name).toMatch(/^ {4}cooldown:\n {6}default-days: 5$/m);
+      expect(entry, name).not.toMatch(/interval: (daily|weekly)/);
+    }
+  });
+
+  it('has Dependabot update the composite actions as well as the workflows', () => {
+    // `directory: /` reads .github/workflows only, and the setup-ci and deploy
+    // composites pin actions too.
+    expect(read('ci/dependabot.yml')).toMatch(
+      /package-ecosystem: github-actions\n(?: {4}#.*\n)*? {4}directories:\n {6}- \/\n {6}- \/\.github\/actions\/\*\n/,
+    );
+  });
+
   it('keeps the release-bump pipeline off pipefail, with a recorded reason', () => {
     // `grep -q` exits on first match and SIGPIPEs the writer; under pipefail
     // that 141 reads as "no match", so a BREAKING CHANGE would cut a patch.
@@ -473,16 +493,38 @@ describe('templates/ci secret scan', () => {
   });
 });
 
-describe('templates/ci stays generic', () => {
+describe('templates stay generic', () => {
+  const walk = (dir: string): string[] =>
+    readdirSync(join(TEMPLATES, dir), { withFileTypes: true }).flatMap((entry) =>
+      entry.isDirectory() ? walk(`${dir}/${entry.name}`) : [`${dir}/${entry.name}`],
+    );
+  const textFiles = () =>
+    readdirSync(TEMPLATES).flatMap(walk).filter((file) => !readFileSync(join(TEMPLATES, file)).includes(0));
+
   // Ported from a product repo, where comments name the product, its sibling
-  // repos and its tracker. None of that belongs in a scaffolded project.
-  it('names no upstream product, sibling repo or tracker id', () => {
-    const walk = (dir: string): string[] =>
-      readdirSync(join(TEMPLATES, dir), { withFileTypes: true }).flatMap((entry) =>
-        entry.isDirectory() ? walk(`${dir}/${entry.name}`) : [`${dir}/${entry.name}`],
-      );
-    for (const file of walk('ci')) {
-      expect(read(file), file).not.toMatch(/tinybear|reevo|hospitality-sites|\bMON-\d+|\bLES-\d+/i);
+  // repos, its tracker and its infrastructure repository. None of that
+  // belongs in a scaffolded project.
+  it('names no upstream product, sibling repo, tracker id or infrastructure repo', () => {
+    const files = textFiles();
+    expect(files).toContain('docs/env-vars-management.md');
+    expect(files).toContain('nx/.githooks/pre-commit');
+    for (const file of files) {
+      expect(read(file), file).not.toMatch(/tinybear|reevo|hospitality-sites|\bMON-\d+|\bLES-\d+|infra factory/i);
+    }
+  });
+
+  // An ADR number points at a decision record. The scaffold ships its own
+  // (docs/architecture/adr-NNNN-*.md), and a number with no such file is one
+  // from the upstream repository's records, which the user does not have.
+  it('cites only the ADRs the scaffold ships', () => {
+    const shipped = new Set(
+      readdirSync(join(TEMPLATES, 'docs/architecture')).flatMap((name) => name.match(/^adr-(\d+)-.*\.md$/)?.[1] ?? []),
+    );
+    expect(shipped).toContain('0001');
+    for (const file of textFiles()) {
+      for (const [ref, number] of read(file).matchAll(/\bADR-(\d+)/g)) {
+        expect(shipped.has(number), `${file}: ${ref}`).toBe(true);
+      }
     }
   });
 });
@@ -566,6 +608,83 @@ function dockerIgnores(patterns: string[], path: string): boolean {
   }
   return ignored;
 }
+
+describe('templates/docs/env-vars-management.md', () => {
+  const variant = (overrides: Partial<CliOptions>): string =>
+    selectDocBlocks(read('docs/env-vars-management.md'), {
+      projectName: 'demo', monorepo: 'nx', framework: 'nextjs', backend: 'convex', cms: 'none',
+      testing: 'playwright', deployment: 'dokku', mobile: 'ionic',
+      packages: { uiLib: true, emailLib: true, llmLib: true }, payments: 'none', observability: 'none',
+      ...overrides,
+    } as CliOptions);
+  const variants: Array<[string, Partial<CliOptions>]> = [
+    ['dokku + convex + mobile', {}],
+    ['dokku + supabase', { backend: 'supabase', mobile: 'none' }],
+    ['vercel + convex', { deployment: 'vercel' }],
+    ['none + prisma', { deployment: 'none', backend: 'prisma', mobile: 'none' }],
+    ['cypress + dokku + mobile', { testing: 'cypress' }],
+    ['cypress + vercel + mobile', { testing: 'cypress', deployment: 'vercel' }],
+  ];
+
+  // The guide says what the generated workflows do, so every action and
+  // workflow it names has to be one the scaffold writes.
+  it.each(variants)('on %s, names only actions and workflows the templates ship', (_, overrides) => {
+    const guide = variant(overrides);
+    expect(guide).not.toMatch(/<!--/);
+    for (const [, action] of guide.matchAll(/`\.github\/actions\/([\w-]+)`/g)) {
+      expect(existsSync(join(TEMPLATES, 'ci/actions', action, 'action.yml')), action).toBe(true);
+    }
+    for (const [, workflow] of guide.matchAll(/`([\w-]+\.yml)`/g)) {
+      expect(existsSync(join(TEMPLATES, 'ci/workflows', workflow)), workflow).toBe(true);
+    }
+  });
+
+  // Next.js inlines NEXT_PUBLIC_* into server code too, and the Dockerfile
+  // sets them in the builder stage only: nothing reads a runtime copy.
+  it.each(variants)('on %s, asks for no runtime copy of a build-time value', (_, overrides) => {
+    expect(variant(overrides)).not.toMatch(/runtime cop(y|ies) in|keep the runtime/i);
+    expect(read('ci/Dockerfile').split('AS runner')[1]).not.toContain('NEXT_PUBLIC_');
+  });
+
+  it('describes the Docker build args and the Dokku app on the Dokku seam only', () => {
+    expect(variant({})).toContain('`.github/actions/build-web-image`');
+    expect(variant({})).toContain('dokku config:set');
+    expect(variant({ deployment: 'vercel' })).not.toMatch(/Dokku|Dockerfile|build-web-image/);
+  });
+
+  // Off the Playwright path deploy.yml pushes the code and Dokku builds it on
+  // the server: no seam, no signed image, no production workflow.
+  it('describes the git push deploy, not the seam, on a Cypress scaffold on Dokku', () => {
+    const guide = variant({ testing: 'cypress' });
+    expect(guide).not.toMatch(/deploy-production|build-web-image|deploy-dokku|mobile-build|`prepare`|signed|digest/);
+    expect(guide).toContain('dokku builder-dockerfile:set <app> dockerfile-path apps/web/Dockerfile');
+    expect(guide).toContain("dokku docker-options:add <app> build '--build-arg NEXT_PUBLIC_SITE_URL'");
+    expect(guide).toContain('dokku config:set');
+  });
+
+  // An env change on Vercel or Netlify reaches only later deploys; on Dokku
+  // config:set restarts the app.
+  it('says how a server runtime change takes effect on each host', () => {
+    const runtime = (overrides: Partial<CliOptions>) =>
+      variant(overrides).split('## Server runtime values')[1].split('\n## ')[0];
+    for (const deployment of ['vercel', 'netlify'] as const) {
+      expect(runtime({ deployment }), deployment).toMatch(/redeploy/);
+      expect(runtime({ deployment }), deployment).not.toMatch(/restart/);
+    }
+    expect(runtime({})).toMatch(/restarts the app/);
+    expect(runtime({ testing: 'cypress' })).toMatch(/restarts the app/);
+  });
+
+  // The deploy runs `convex deploy` and nothing else on the backend, so a
+  // deployed plane's variables are set by hand, with that plane's credentials.
+  it('says the deploy sets no Convex variable, and how to set one on a deployed backend', () => {
+    const guide = variant({});
+    expect(read('ci/actions/deploy-convex/action.yml')).not.toMatch(/convex env (set|remove)/);
+    expect(guide).toContain('sets no variable');
+    expect(guide).toContain('npx convex env set --env-file');
+    expect(variant({ backend: 'supabase', mobile: 'none' })).not.toMatch(/convex/i);
+  });
+});
 
 describe('templates/ci .dockerignore', () => {
   const patterns = () => read('ci/dockerignore').split('\n');

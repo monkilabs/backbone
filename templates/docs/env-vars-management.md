@@ -1,23 +1,128 @@
 # Environment variables — where everything lives
 
 The canonical list of variables the app reads is
-[.env.local.example](../.env.local.example). This guide explains which
-*plane* each variable belongs to and how to add a new one.
+[.env.local.example](../.env.local.example). This guide says which *plane*
+each variable belongs to, where each environment's value is set, and how to
+add a new one.
 
 ## The planes
 
-| Plane | Mechanism | Examples |
+| Plane | Where the value is set | Examples |
 |---|---|---|
-| Web build-time | `NEXT_PUBLIC_*` inlined into the client bundle at `next build` | `NEXT_PUBLIC_CONVEX_URL`, `NEXT_PUBLIC_SITE_URL` |
-| Mobile build-time | `VITE_*` inlined by Vite | `VITE_CONVEX_URL` |
-| Web server runtime | Read from `process.env` at request time | LLM keys when called from API routes |
-| Convex backend | `npx convex env set KEY value` — never in `.env.local` | `AUTH_RESEND_KEY`, `STRIPE_SECRET_KEY` |
-| CI / deploy | GitHub Actions secrets/vars + deploy-platform env | `DOKKU_DEPLOY_SSH_KEY`, `GHCR_READ_TOKEN`, `CONVEX_SELF_HOSTED_ADMIN_KEY` |
+| Web build-time | The build's environment: `NEXT_PUBLIC_*` is inlined into the app at `next build` | `NEXT_PUBLIC_SITE_URL`, the backend's public URL |
+<!-- >>> mobile -->
+| Mobile build-time | The build's environment: `VITE_*` is inlined by Vite | `VITE_SITE_URL`, `VITE_CONVEX_URL` |
+<!-- <<< mobile -->
+| Web server runtime | The running app's environment, read from `process.env` at request time | Server-only API keys |
+<!-- >>> convex -->
+| Convex backend | Each Convex deployment's own variables, never `.env.local` | `AUTH_RESEND_KEY`, `AUTH_EMAIL_FROM`, `SITE_URL` |
+<!-- <<< convex -->
+| CI / deploy | GitHub Actions secrets and variables | Deploy credentials |
 
-Build-time values are **baked in** — changing them requires a rebuild, and
-the same value must also be present at runtime for server-side reads. The
-deploy workflows pass them as Docker build args; keep the runtime copies in
-your deploy platform in sync.
+## Build-time values are baked in
+
+Next.js replaces every `process.env.NEXT_PUBLIC_*` in the code with the value
+it had at `next build`, in the browser bundle and in server code alike (the
+security headers `next.config.ts` builds included). Changing one takes a new
+build. A copy set on the running app is never read, so there is no runtime
+copy to keep in sync.
+
+<!-- >>> dokku-seam -->
+The deploy workflows build one image per plane. `deploy.yml` (staging, on a
+push to `main`) and `deploy-production.yml` (production, when a release is
+published) read the values from the matching GitHub Environment, `staging` or
+`production`, and `.github/actions/build-web-image` passes them to
+`apps/web/Dockerfile` as build args. Each workflow's `prepare` job refuses to
+build while one it needs is unset. Set them as variables on each environment,
+never at repository level, where both planes would share one value.
+<!-- <<< dokku-seam -->
+<!-- >>> dokku-push -->
+`deploy.yml` pushes the code to Dokku, which builds the app on the server, so
+the values have to reach that build. Dokku looks for a `Dockerfile` at the
+repository root, and this one is `apps/web/Dockerfile`: point the app at it
+once with `dokku builder-dockerfile:set <app> dockerfile-path apps/web/Dockerfile`
+and `dokku builder:set <app> selected dockerfile`. A Dockerfile build sees a
+value only as a build argument. Set the value with
+`dokku config:set --no-restart <app> NEXT_PUBLIC_SITE_URL=…`, then pass it to
+the build once with
+`dokku docker-options:add <app> build '--build-arg NEXT_PUBLIC_SITE_URL'`.
+Repeat both for every `ARG` the builder stage of `apps/web/Dockerfile`
+declares: a value without one never reaches the build.
+<!-- <<< dokku-push -->
+<!-- >>> hosted -->
+`deploy.yml` deploys with the host's CLI, and the build reads its values from
+the host: set them in the host's environment variables, once for each
+environment.
+<!-- <<< hosted -->
+<!-- >>> no-deploy -->
+`deploy.yml` does not deploy the web app. Whatever builds it for an
+environment needs them in that build's environment.
+<!-- <<< no-deploy -->
+<!-- >>> mobile -->
+
+The mobile app works the same way with `VITE_*`.
+<!-- >>> rich-ci -->
+`mobile-build.yml` builds with the `VITE_CONVEX_URL` repository variable, or a
+loopback URL when it is unset.
+<!-- <<< rich-ci -->
+<!-- >>> simple-ci -->
+No workflow builds it: set them in the environment of the build that makes
+the store bundle. Vite reads `VITE_*` from that environment, and direnv loads
+`.env.local` into your shell.
+<!-- <<< simple-ci -->
+<!-- <<< mobile -->
+
+## Server runtime values
+
+Server code reads these from the running app's environment at request time,
+so none of them is baked into the build.
+
+<!-- >>> dokku-seam -->
+The deploy ships the signed image to Dokku by digest and sets no variables
+(`.github/actions/deploy-dokku`). Set them on the Dokku app, once for each
+plane, with `dokku config:set <app> KEY=value`, which restarts the app with the
+new value.
+<!-- <<< dokku-seam -->
+<!-- >>> dokku-push -->
+`deploy.yml` pushes the code and sets no variables. Set them on the Dokku app
+with `dokku config:set <app> KEY=value`, which restarts the app with the new
+value.
+<!-- <<< dokku-push -->
+<!-- >>> hosted -->
+Set them in the host's environment variables, once for each environment. A
+change reaches only the deploys made after it, so redeploy to apply one.
+<!-- <<< hosted -->
+<!-- >>> no-deploy -->
+Set them wherever the app runs, once for each environment.
+<!-- <<< no-deploy -->
+<!-- >>> convex -->
+
+## Convex backend values
+
+Convex functions read their variables from the deployment they run on.
+`.env.local.example` lists the names they read, as comments.
+
+- **Locally**, `npm run db:setup` sets the local backend's sign-in keys,
+  `SITE_URL` and log-only email. `npx convex env set KEY value` adds or
+  changes one. Without other options it acts on the deployment `.env.local`
+  names, which after `db:setup` is the local one.
+- **On each deployed backend**, set them yourself, once per deployment. The
+  deploy runs `npx convex deploy`, which pushes the functions and sets no
+  variable. Use the deployment's dashboard, or point the CLI at it with an env
+  file kept outside the repository:
+
+  ```bash
+  # convex-deploy.env holds the deployment's credentials: CONVEX_DEPLOY_KEY
+  # (Convex Cloud), or CONVEX_SELF_HOSTED_URL and CONVEX_SELF_HOSTED_ADMIN_KEY
+  # (self-hosted). Readable by you only.
+  npx convex env set --env-file ~/convex-deploy.env AUTH_EMAIL_FROM noreply@yourdomain.com
+  # Without a value it asks for one, which keeps a secret out of your shell history.
+  npx convex env set --env-file ~/convex-deploy.env AUTH_RESEND_KEY
+  ```
+
+  A function that reads a variable its deployment lacks fails there, after
+  the deploy itself has succeeded.
+<!-- <<< convex -->
 
 ## Local development
 
@@ -28,10 +133,33 @@ loads `.env.local` via direnv. Never commit either.
 ## Adding a new variable
 
 1. Decide the plane (table above). Browser-visible? It must be prefixed
-   `NEXT_PUBLIC_` / `VITE_` — and assume it is public knowledge.
+   `NEXT_PUBLIC_` / `VITE_`, and assume it is public knowledge.
 2. Add it to `.env.local.example` with a comment (committed, no real values).
 3. Add it to the matching `.env.d/` scoped file locally and run
    `npm run env:sync`.
-4. For CI/deploy: add the GitHub Actions secret/var and thread it through the
-   workflow → `deploy-app` action → Dockerfile `ARG`/`ENV` if build-time.
-5. For Convex: `npx convex env set` on each deployment (dev, staging, prod).
+4. Build-time:
+<!-- >>> dokku-seam -->
+   add it as a variable on the `staging` and `production` GitHub
+   Environments. Then thread it through: an input on
+   `.github/actions/build-web-image` passed in its `build-args`, an `ARG` and
+   `ENV` in the builder stage of `apps/web/Dockerfile`, and that input in the
+   build job of both `deploy.yml` and `deploy-production.yml`. If a build
+   without it is broken, add it to the `prepare` job's `required` list in both.
+<!-- <<< dokku-seam -->
+<!-- >>> dokku-push -->
+   set it on the Dokku app with `dokku config:set`, pass it to the build with
+   `dokku docker-options:add <app> build '--build-arg NAME'`, and add an `ARG`
+   and `ENV` for it to the builder stage of `apps/web/Dockerfile`.
+<!-- <<< dokku-push -->
+<!-- >>> hosted -->
+   set it in the host's environment variables for each environment.
+<!-- <<< hosted -->
+<!-- >>> no-deploy -->
+   set it in the environment of whatever builds the app, for each environment.
+<!-- <<< no-deploy -->
+5. Server runtime: set it where the app runs, for each environment (see
+   above). Nothing in CI changes.
+<!-- >>> convex -->
+6. Convex: `npx convex env set` locally, and on each deployed backend as
+   above, before the code that reads it is deployed there.
+<!-- <<< convex -->
