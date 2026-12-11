@@ -600,6 +600,8 @@ describe('templates/docs/env-vars-management.md', () => {
     ['dokku + supabase', { backend: 'supabase', mobile: 'none' }],
     ['vercel + convex', { deployment: 'vercel' }],
     ['none + prisma', { deployment: 'none', backend: 'prisma', mobile: 'none' }],
+    ['cypress + dokku + mobile', { testing: 'cypress' }],
+    ['cypress + vercel + mobile', { testing: 'cypress', deployment: 'vercel' }],
   ];
 
   // The guide says what the generated workflows do, so every action and
@@ -626,6 +628,29 @@ describe('templates/docs/env-vars-management.md', () => {
     expect(variant({})).toContain('`.github/actions/build-web-image`');
     expect(variant({})).toContain('dokku config:set');
     expect(variant({ deployment: 'vercel' })).not.toMatch(/Dokku|Dockerfile|build-web-image/);
+  });
+
+  // Off the Playwright path deploy.yml pushes the code and Dokku builds it on
+  // the server: no seam, no signed image, no production workflow.
+  it('describes the git push deploy, not the seam, on a Cypress scaffold on Dokku', () => {
+    const guide = variant({ testing: 'cypress' });
+    expect(guide).not.toMatch(/deploy-production|build-web-image|deploy-dokku|mobile-build|`prepare`|signed|digest/);
+    expect(guide).toContain('dokku builder-dockerfile:set <app> dockerfile-path apps/web/Dockerfile');
+    expect(guide).toContain("dokku docker-options:add <app> build '--build-arg NEXT_PUBLIC_SITE_URL'");
+    expect(guide).toContain('dokku config:set');
+  });
+
+  // An env change on Vercel or Netlify reaches only later deploys; on Dokku
+  // config:set restarts the app.
+  it('says how a server runtime change takes effect on each host', () => {
+    const runtime = (overrides: Partial<CliOptions>) =>
+      variant(overrides).split('## Server runtime values')[1].split('\n## ')[0];
+    for (const deployment of ['vercel', 'netlify'] as const) {
+      expect(runtime({ deployment }), deployment).toMatch(/redeploy/);
+      expect(runtime({ deployment }), deployment).not.toMatch(/restart/);
+    }
+    expect(runtime({})).toMatch(/restarts the app/);
+    expect(runtime({ testing: 'cypress' })).toMatch(/restarts the app/);
   });
 
   // The deploy runs `convex deploy` and nothing else on the backend, so a

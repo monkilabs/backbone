@@ -2,6 +2,7 @@ import { mkdir, readFile, stat, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { CliOptions } from '../types.js';
+import { hasRichCi } from './github-actions.js';
 
 const DOCS_TEMPLATE_DIR = join(
   dirname(fileURLToPath(import.meta.url)),
@@ -19,13 +20,25 @@ function interpolate(content: string, projectName: string): string {
 /**
  * The `<!-- >>> name -->` … `<!-- <<< name -->` blocks a docs template may
  * hold, and whether each applies to the scaffold. The env guide says what the
- * generated workflows do, and that differs between the Dokku seam and every
- * other host, and with the backend and the mobile app.
+ * generated workflows do, and only the rich CI path (generateGithubActions)
+ * writes the staging/production Dokku seam and mobile-build.yml. Everywhere
+ * else one deploy.yml runs, and on Dokku it pushes the code for the server to
+ * build.
  */
 function docBlocks(options: CliOptions): Record<string, boolean> {
+  const richCi = hasRichCi(options);
+  const dokku = options.deployment === 'dokku';
+  // These two hand the code to the host's CLI, and the host's settings hold
+  // what the build and the running app read.
+  const hosted = options.deployment === 'vercel' || options.deployment === 'netlify';
   return {
-    dokku: options.deployment === 'dokku',
-    'other-host': options.deployment !== 'dokku',
+    'dokku-seam': dokku && richCi,
+    'dokku-push': dokku && !richCi,
+    hosted,
+    // Cloudflare and none: deploy.yml deploys no web app.
+    'no-deploy': !dokku && !hosted,
+    'rich-ci': richCi,
+    'simple-ci': !richCi,
     convex: options.backend === 'convex',
     mobile: options.mobile === 'ionic',
   };

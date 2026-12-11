@@ -98,17 +98,29 @@ describe('selectDocBlocks', () => {
 
   const template = [
     'shared',
-    '<!-- >>> dokku -->',
-    'dokku only',
+    '<!-- >>> dokku-seam -->',
+    'the staging/production seam',
     '<!-- >>> convex -->',
-    'dokku and convex',
+    'seam and convex',
     '<!-- <<< convex -->',
-    '<!-- <<< dokku -->',
-    '<!-- >>> other-host -->',
-    'any other host',
-    '<!-- <<< other-host -->',
+    '<!-- <<< dokku-seam -->',
+    '<!-- >>> dokku-push -->',
+    'git push to dokku',
+    '<!-- <<< dokku-push -->',
+    '<!-- >>> hosted -->',
+    'vercel or netlify',
+    '<!-- <<< hosted -->',
+    '<!-- >>> no-deploy -->',
+    'no web deploy',
+    '<!-- <<< no-deploy -->',
     '<!-- >>> mobile -->',
     'with the mobile app',
+    '<!-- >>> rich-ci -->',
+    'mobile-build.yml',
+    '<!-- <<< rich-ci -->',
+    '<!-- >>> simple-ci -->',
+    'no mobile workflow',
+    '<!-- <<< simple-ci -->',
     '<!-- <<< mobile -->',
     'end',
   ].join('\n');
@@ -116,17 +128,33 @@ describe('selectDocBlocks', () => {
   it('keeps the blocks that apply, without their markers', async () => {
     const { selectDocBlocks } = await import('../../cli/generators/docs.js');
     expect(selectDocBlocks(template, makeOptions({ deployment: 'dokku', backend: 'convex', mobile: 'ionic' }))).toBe(
-      'shared\ndokku only\ndokku and convex\nwith the mobile app\nend',
+      'shared\nthe staging/production seam\nseam and convex\nwith the mobile app\nmobile-build.yml\nend',
     );
   });
 
   it('drops the blocks that do not, and a block inside a dropped one', async () => {
     const { selectDocBlocks } = await import('../../cli/generators/docs.js');
     expect(selectDocBlocks(template, makeOptions({ deployment: 'vercel', backend: 'convex', mobile: 'none' }))).toBe(
-      'shared\nany other host\nend',
+      'shared\nvercel or netlify\nend',
     );
     expect(selectDocBlocks(template, makeOptions({ deployment: 'dokku', backend: 'supabase', mobile: 'none' }))).toBe(
-      'shared\ndokku only\nend',
+      'shared\nthe staging/production seam\nend',
+    );
+    expect(selectDocBlocks(template, makeOptions({ deployment: 'cloudflare', mobile: 'none' }))).toBe(
+      'shared\nno web deploy\nend',
+    );
+  });
+
+  // Off the Playwright path the generator writes one deploy.yml, which on
+  // Dokku pushes the code, and no mobile-build.yml: the guide must not send
+  // the reader to the seam's workflows and actions.
+  it('treats a Cypress scaffold as the simple path, on Dokku and with the mobile app', async () => {
+    const { selectDocBlocks } = await import('../../cli/generators/docs.js');
+    expect(selectDocBlocks(template, makeOptions({ testing: 'cypress', deployment: 'dokku', mobile: 'ionic' }))).toBe(
+      'shared\ngit push to dokku\nwith the mobile app\nno mobile workflow\nend',
+    );
+    expect(selectDocBlocks(template, makeOptions({ testing: 'cypress', deployment: 'vercel', mobile: 'ionic' }))).toBe(
+      'shared\nvercel or netlify\nwith the mobile app\nno mobile workflow\nend',
     );
   });
 
@@ -134,9 +162,9 @@ describe('selectDocBlocks', () => {
   // another stack, so it fails the scaffold instead.
   it.each([
     ['an unknown block', '<!-- >>> vercel -->\nx\n<!-- <<< vercel -->', /unknown block "vercel"/],
-    ['an unclosed block', '<!-- >>> dokku -->\nx', /unclosed block "dokku"/],
-    ['a close with no open', 'x\n<!-- <<< dokku -->', /closes no open block/],
-    ['crossed blocks', '<!-- >>> dokku -->\n<!-- >>> convex -->\n<!-- <<< dokku -->\n<!-- <<< convex -->', /closes no open block/],
+    ['an unclosed block', '<!-- >>> hosted -->\nx', /unclosed block "hosted"/],
+    ['a close with no open', 'x\n<!-- <<< hosted -->', /closes no open block/],
+    ['crossed blocks', '<!-- >>> hosted -->\n<!-- >>> convex -->\n<!-- <<< hosted -->\n<!-- <<< convex -->', /closes no open block/],
   ])('throws on %s', async (_, content, error) => {
     const { selectDocBlocks } = await import('../../cli/generators/docs.js');
     expect(() => selectDocBlocks(content, makeOptions())).toThrow(error);
@@ -154,6 +182,6 @@ describe('selectDocBlocks', () => {
     await generateDocs('my-project', OUT_DIR, makeOptions({ deployment: 'netlify', preset: undefined }));
 
     const guide = vol.readFileSync(join(OUT_DIR, 'docs/env-vars-management.md'), 'utf8') as string;
-    expect(guide).toBe('shared\nany other host\nwith the mobile app\nend');
+    expect(guide).toBe('shared\nvercel or netlify\nwith the mobile app\nmobile-build.yml\nend');
   });
 });

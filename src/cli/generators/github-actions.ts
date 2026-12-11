@@ -38,9 +38,11 @@ export function dependabotDay(projectName: string): number {
 /**
  * True for the stack the rich CI pipeline is written against: Nx `affected`
  * fan-out, the per-app Playwright projects, and the Jest coverage-ratchet
- * targets all exist only on the Nx + Next.js + Playwright path.
+ * targets all exist only on the Nx + Next.js + Playwright path. Exported for
+ * the docs generator: the env guide names these workflows only where they are
+ * written.
  */
-function hasRichCi(options: CliOptions): boolean {
+export function hasRichCi(options: CliOptions): boolean {
   return (
     options.monorepo === 'nx' &&
     options.framework === 'nextjs' &&
