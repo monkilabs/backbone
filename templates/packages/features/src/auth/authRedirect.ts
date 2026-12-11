@@ -20,7 +20,8 @@ const MAX_REDIRECT_LENGTH = 2048;
  * null. Only a path on this site counts: `//host`, `/\host`, a scheme, or
  * anything else that resolves to another origin is refused, so it can't send
  * anyone off-site. The path is judged after resolving, so `/a/../sign-in` is
- * judged as `/sign-in`.
+ * judged as `/sign-in`. That holds for `//` too: `/..//host` resolves on this
+ * origin to the path `//host`, which a router given it reads as another site.
  */
 export function pathFromRedirect(redirect: string | null | undefined): string | null {
   if (
@@ -38,7 +39,7 @@ export function pathFromRedirect(redirect: string | null | undefined): string | 
   } catch {
     return null;
   }
-  if (url.origin !== PROBE_ORIGIN || AUTH_PATH.test(url.pathname)) return null;
+  if (url.origin !== PROBE_ORIGIN || url.pathname.startsWith('//') || AUTH_PATH.test(url.pathname)) return null;
   return `${url.pathname}${url.search}${url.hash}`;
 }
 

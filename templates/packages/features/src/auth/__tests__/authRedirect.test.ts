@@ -25,6 +25,24 @@ describe('pathFromRedirect', () => {
     expect(pathFromRedirect(redirect)).toBeNull();
   });
 
+  // Dot segments can turn a path into `//host` only once resolved, and the
+  // router reads a path starting `//` as another site.
+  it.each([
+    '/..//evil.example',
+    '/.//evil.example',
+    '/..//evil.example/path?q=1#h',
+    '/a/..//evil.example',
+    '/.%2e//evil.example',
+    '/%2e%2e//evil.example',
+  ])('refuses %s, which resolves to a protocol-relative address', (redirect) => {
+    expect(pathFromRedirect(redirect)).toBeNull();
+    expect(authHref('/sign-in', redirect)).toBe('/sign-in');
+  });
+
+  it('keeps a double slash inside a path on this site', () => {
+    expect(pathFromRedirect('/a//b')).toBe('/a//b');
+  });
+
   // Signing in must not end on a form again.
   it.each(['/sign-in', '/sign-up?redirect=%2Fsettings', '/forgot-password'])('refuses the auth page %s', (redirect) => {
     expect(pathFromRedirect(redirect)).toBeNull();
