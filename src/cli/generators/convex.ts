@@ -348,7 +348,6 @@ export async function generateConvex(
     convex: TEMPLATE_VERSIONS.convex,
     '@convex-dev/auth': TEMPLATE_VERSIONS.convexDevAuth,
     '@auth/core': TEMPLATE_VERSIONS.authCore,
-    oslo: TEMPLATE_VERSIONS.oslo,
   };
   pkg.dependencies = { ...pkg.dependencies, ...convexDeps };
   pkg.scripts = { ...(pkg.scripts as Record<string, string> | undefined), 'db:setup': 'node scripts/db-setup.mjs' };

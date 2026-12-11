@@ -158,9 +158,8 @@ describe('generateConvex', () => {
     expect(pkg.dependencies?.['@convex-dev/auth']).toBe('^0.0.99');
     // 0.0.99's peer range.
     expect(pkg.dependencies?.['@auth/core']).toBe('^0.41.2');
-    // The code senders import oslo/crypto, which @convex-dev/auth no longer
-    // brings along since it moved to @oslojs.
-    expect(pkg.dependencies?.oslo).toBe('^1.2.1');
+    // The codes come from convex/random.ts: the deprecated oslo is gone.
+    expect(pkg.dependencies).not.toHaveProperty('oslo');
   });
 
   it('adds `npm run db:setup`, as a root script that Convex never bundles', async () => {

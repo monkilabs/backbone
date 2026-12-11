@@ -3,6 +3,7 @@ import { ConvexError } from 'convex/values';
 import { getAuthSessionId, invalidateSessions, modifyAccountCredentials } from '@convex-dev/auth/server';
 import * as email from '../email';
 import * as passwordChange from '../passwordChange';
+import { DIGIT_ALPHABET, randomString } from '../random';
 import * as rateLimit from '../rateLimit';
 import * as userSettings from '../userSettings';
 import { fakeConvex } from './fakeConvex';
@@ -12,11 +13,11 @@ import { fakeConvex } from './fakeConvex';
 // email, and another account with a live code of its own sits beside it. Only
 // the email provider and the library's credential write are stand-ins.
 
-// oslo is ESM-only, which this CommonJS Jest cannot load.
-jest.mock('oslo/crypto', () => ({
-  alphabet: jest.fn(() => '0123456789'),
-  generateRandomString: jest.fn(() => '24681357'),
-}));
+// The real code generator, watched, so a test can check what a code is made of.
+jest.mock('../random', () => {
+  const actual = jest.requireActual<typeof import('../random')>('../random');
+  return { ...actual, randomString: jest.fn(actual.randomString) };
+});
 const mockSendEmail = jest.fn(async (_message: { to: string; html: string }) => undefined);
 jest.mock('../../packages/email/src/resend', () => ({
   sendEmail: (message: { to: string; html: string }) => mockSendEmail(message),
@@ -29,7 +30,13 @@ jest.mock('../../packages/email/src/templates', () => ({
 
 const NOW = Date.UTC(2026, 0, 15, 12);
 const MINUTE = 60 * 1000;
-const SENT_CODE = '24681357';
+/** The code the last email carried. */
+function emailedCode(): string {
+  const calls = mockSendEmail.mock.calls;
+  const code = /<p>(\d+)<\/p>/.exec(calls[calls.length - 1]?.[0].html ?? '')?.[1];
+  if (!code) throw new Error('no code was emailed');
+  return code;
+}
 const sha256 = (text: string) => createHash('sha256').update(text).digest('hex');
 
 beforeEach(() => {
@@ -63,10 +70,15 @@ describe('requestPasswordChange', () => {
 
     await t.run(passwordChange.requestPasswordChange, {}, { userId: user });
 
-    expect(mockSendEmail).toHaveBeenCalledWith(expect.objectContaining({ to: 'ada@example.com', html: `<p>${SENT_CODE}</p>` }));
+    const code = emailedCode();
+    expect(mockSendEmail).toHaveBeenCalledWith(expect.objectContaining({ to: 'ada@example.com' }));
+    expect(code).toMatch(/^\d{8}$/);
+    expect(randomString).toHaveBeenCalledTimes(1);
+    expect(randomString).toHaveBeenCalledWith(8, DIGIT_ALPHABET);
+    expect(code).toBe(jest.mocked(randomString).mock.results[0]?.value);
     const row = t.doc(settings)!;
-    expect(row.passwordChangeCode).toBe(sha256(SENT_CODE));
-    expect(JSON.stringify(row)).not.toContain(SENT_CODE);
+    expect(row.passwordChangeCode).toBe(sha256(code));
+    expect(JSON.stringify(row)).not.toContain(code);
     expect(row.passwordChangeCodeExpiresAt).toBe(NOW + 15 * MINUTE);
     neighbourUntouched();
   });
@@ -113,7 +125,7 @@ describe('confirmPasswordChange', () => {
     const { t, user, settings, neighbourUntouched } = backend();
     await t.run(passwordChange.requestPasswordChange, {}, { userId: user });
 
-    await confirm(t, user, SENT_CODE);
+    await confirm(t, user, emailedCode());
 
     expect(modifyAccountCredentials).toHaveBeenCalledWith(expect.anything(), {
       provider: 'password',
@@ -128,7 +140,7 @@ describe('confirmPasswordChange', () => {
     await t.run(passwordChange.requestPasswordChange, {}, { userId: user });
     jest.mocked(getAuthSessionId).mockResolvedValueOnce('session-1' as never);
 
-    await confirm(t, user, SENT_CODE);
+    await confirm(t, user, emailedCode());
 
     // A stolen session must not outlive the change.
     expect(invalidateSessions).toHaveBeenCalledWith(expect.anything(), { userId: user, except: ['session-1'] });
@@ -151,13 +163,13 @@ describe('confirmPasswordChange', () => {
   });
 
   it.each([
-    ['one digit short', SENT_CODE.slice(0, 7)],
-    ['the code with a digit added', `${SENT_CODE}0`],
-  ])('refuses a code of the wrong length: %s', async (_case, code) => {
+    ['one digit short', (code: string) => code.slice(0, 7)],
+    ['the code with a digit added', (code: string) => `${code}0`],
+  ])('refuses a code of the wrong length: %s', async (_case, alter) => {
     const { t, user } = backend();
     await t.run(passwordChange.requestPasswordChange, {}, { userId: user });
 
-    await expect(confirm(t, user, code)).rejects.toThrow('Invalid code');
+    await expect(confirm(t, user, alter(emailedCode()))).rejects.toThrow('Invalid code');
     expect(modifyAccountCredentials).not.toHaveBeenCalled();
   });
 
@@ -173,9 +185,9 @@ describe('confirmPasswordChange', () => {
   it('refuses a code stored in plain text by an earlier version', async () => {
     const { t, user } = backend();
     // What the settings row held before codes were hashed: the code itself.
-    await t.run(userSettings.storePasswordChangeCode, { userId: user, codeHash: SENT_CODE, expiresAt: NOW + 10 * MINUTE });
+    await t.run(userSettings.storePasswordChangeCode, { userId: user, codeHash: '24681357', expiresAt: NOW + 10 * MINUTE });
 
-    await expect(confirm(t, user, SENT_CODE)).rejects.toThrow('Invalid code');
+    await expect(confirm(t, user, '24681357')).rejects.toThrow('Invalid code');
     expect(modifyAccountCredentials).not.toHaveBeenCalled();
   });
 
@@ -184,7 +196,7 @@ describe('confirmPasswordChange', () => {
     await t.run(passwordChange.requestPasswordChange, {}, { userId: user });
     jest.spyOn(Date, 'now').mockReturnValue(NOW + 16 * MINUTE);
 
-    await expect(confirm(t, user, SENT_CODE)).rejects.toThrow('Code expired or not found');
+    await expect(confirm(t, user, emailedCode())).rejects.toThrow('Code expired or not found');
   });
 
   it('counts wrong guesses, and refuses even the right code after 10', async () => {
@@ -194,7 +206,7 @@ describe('confirmPasswordChange', () => {
       await expect(confirm(t, user, String(10000000 + i))).rejects.toThrow('Invalid code');
     }
 
-    const eleventh = await confirm(t, user, SENT_CODE).catch((e: unknown) => e);
+    const eleventh = await confirm(t, user, emailedCode()).catch((e: unknown) => e);
 
     expect((eleventh as ConvexError<{ code: string }>).data).toEqual(expect.objectContaining({ code: 'RateLimited' }));
     expect(modifyAccountCredentials).not.toHaveBeenCalled();
@@ -204,7 +216,7 @@ describe('confirmPasswordChange', () => {
     const { t, user } = backend();
     await t.run(passwordChange.requestPasswordChange, {}, { userId: user });
 
-    await expect(confirm(t, user, SENT_CODE, 'short')).rejects.toThrow('Invalid password');
+    await expect(confirm(t, user, emailedCode(), 'short')).rejects.toThrow('Invalid password');
     expect(modifyAccountCredentials).not.toHaveBeenCalled();
   });
 });
@@ -218,7 +230,7 @@ describe('cancelPasswordChange', () => {
 
     expect(t.doc(settings)!.passwordChangeCode).toBeUndefined();
     await expect(
-      t.run(passwordChange.confirmPasswordChange, { code: SENT_CODE, newPassword: 'correct horse' }, { userId: user }),
+      t.run(passwordChange.confirmPasswordChange, { code: emailedCode(), newPassword: 'correct horse' }, { userId: user }),
     ).rejects.toThrow('Code expired or not found');
   });
 });

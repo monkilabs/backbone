@@ -1,8 +1,8 @@
-import { alphabet, generateRandomString } from 'oslo/crypto';
 import { internal } from './_generated/api';
 import { passwordResetEmail } from '../packages/email/src/templates';
 import { sendEmail } from '../packages/email/src/resend';
 import { codeMustBelongToEmail } from './ResendOTP';
+import { DIGIT_ALPHABET, randomString } from './random';
 
 type ActionCtxLike = {
   runQuery: (ref: unknown, args: unknown) => Promise<unknown>;
@@ -51,6 +51,6 @@ export const ResendOTPPasswordReset = {
     });
   },
   generateVerificationToken() {
-    return generateRandomString(8, alphabet('0-9'));
+    return randomString(8, DIGIT_ALPHABET);
   },
 };

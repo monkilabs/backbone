@@ -3,16 +3,17 @@ import * as emailLocale from '../emailLocale';
 import * as rateLimit from '../rateLimit';
 import { ResendOTP } from '../ResendOTP';
 import { RESET_SEND_TIMEOUT_MS, ResendOTPPasswordReset } from '../ResendOTPPasswordReset';
+import { DIGIT_ALPHABET, randomString } from '../random';
 import { fakeConvex } from './fakeConvex';
 
 // The two code emails the auth library sends: a sign-up/verification code and
 // a password-reset code. Only the email provider is a stand-in.
 
-// oslo is ESM-only, which this CommonJS Jest cannot load.
-jest.mock('oslo/crypto', () => ({
-  alphabet: jest.fn(() => '0123456789'),
-  generateRandomString: jest.fn(() => '24681357'),
-}));
+// The real code generator, watched, so a test can check what a code is made of.
+jest.mock('../random', () => {
+  const actual = jest.requireActual<typeof import('../random')>('../random');
+  return { ...actual, randomString: jest.fn(actual.randomString) };
+});
 const mockSendEmail = jest.fn(async (_message: { to: string; html: string; timeoutMs?: number }) => undefined);
 jest.mock('../../packages/email/src/resend', () => ({
   sendEmail: (message: { to: string; html: string; timeoutMs?: number }) => mockSendEmail(message),
@@ -62,6 +63,15 @@ describe.each([
     expect(mockSendEmail).toHaveBeenCalledWith(expect.objectContaining({ to: 'ada@example.com', html: '<p>24681357</p>' }));
     // Awaited: a deletion still pending when the action returns may never run.
     expect(rowsWhenSent).toBe(0);
+  });
+
+  it('makes an 8-digit code from the cryptographic generator', () => {
+    const token = provider.generateVerificationToken();
+
+    expect(token).toMatch(/^[0-9]{8}$/);
+    expect(randomString).toHaveBeenCalledTimes(1);
+    expect(randomString).toHaveBeenCalledWith(8, DIGIT_ALPHABET);
+    expect(token).toBe(jest.mocked(randomString).mock.results[0]?.value);
   });
 
   // The library finds a code by its hash alone and then hands this check the

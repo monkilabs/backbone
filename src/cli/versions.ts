@@ -32,9 +32,6 @@ export const TEMPLATE_VERSIONS = {
   convexDevAuth: '^0.0.99',
   // The peer range @convex-dev/auth 0.0.99 asks for (unchanged since 0.0.96).
   authCore: '^0.41.2',
-  // The code senders import oslo/crypto. @convex-dev/auth brought it along
-  // until 0.0.96 moved to @oslojs, so the generated app now declares it.
-  oslo: '^1.2.1',
   // The generated useAuth tells "Supabase answered" from "no answer" by the
   // status supabase-js reports, whose error classes changed within 2.x
   // (2.110 reports a 5xx as AuthRetryableFetchError). backbone's devDependency

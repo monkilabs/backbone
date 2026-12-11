@@ -79,7 +79,7 @@ describe('sign-in', () => {
       throw outage;
     });
 
-    await expect(authorize({ flow: 'signIn' }, actionCtx())).rejects.toBe(outage);
+    await expect(authorize({ email: 'a@example.com', password: 'x', flow: 'signIn' }, actionCtx())).rejects.toBe(outage);
   });
 
   it('passes the arguments and the result through', async () => {
@@ -89,6 +89,86 @@ describe('sign-in', () => {
 
     await expect(authorize(params, ctx)).resolves.toEqual({ userId: 'user-1' });
     expect(providerAuthorize).toHaveBeenCalledWith(params, ctx);
+  });
+});
+
+describe('one address per account', () => {
+  // The library counts wrong codes per address exactly as it is given: another
+  // spelling of the same account would start a fresh count.
+  it.each([
+    ['signIn', { password: 'hunter2hunter2' }],
+    ['signUp', { password: 'hunter2hunter2' }],
+    ['email-verification', { code: '24681357' }],
+    ['reset-verification', { code: '24681357', newPassword: 'hunter2hunter2' }],
+  ])('%s hands the library the address trimmed and lower-cased', async (flow, rest) => {
+    const authorize = authorizeWith(async () => ({ userId: 'user-1' }));
+    const ctx = actionCtx();
+
+    await authorize({ ...rest, email: ' Ada@Example.COM ', flow }, ctx);
+
+    expect(providerAuthorize).toHaveBeenCalledWith({ ...rest, email: 'ada@example.com', flow }, ctx);
+  });
+
+  it('asks the library to send a reset code to the address in that spelling', async () => {
+    jest.useFakeTimers();
+    const authorize = authorizeWith(async () => null);
+    const ctx = actionCtx();
+
+    const answer = authorize({ email: 'Ada@Example.com', flow: 'reset' }, ctx);
+    await jest.advanceTimersByTimeAsync(RESET_MIN_DURATION_MS);
+
+    await expect(answer).resolves.toBeNull();
+    expect(providerAuthorize).toHaveBeenCalledWith({ email: 'ada@example.com', flow: 'reset' }, ctx);
+  });
+
+  const malformed: [string, Record<string, unknown>][] = [
+    ['no address', {}],
+    ['an address that is not a string', { email: ['a@example.com'] }],
+    ['a blank address', { email: '   ' }],
+    ['an address over 254 characters', { email: `${'a'.repeat(255 - '@example.com'.length)}@example.com` }],
+    // Given a phone, the library would send the code there.
+    ['a phone beside the address', { email: 'a@example.com', phone: '+15550100' }],
+  ];
+
+  it.each(malformed)('refuses a sign-in or sign-up with %s, without asking the library', async (_case, address) => {
+    const authorize = authorizeWith(async () => ({ userId: 'user-1' }));
+
+    for (const flow of ['signIn', 'signUp']) {
+      const caught = await authorize({ ...address, password: 'hunter2hunter2', flow }, actionCtx()).catch((e: unknown) => e);
+
+      expect(codeOf(caught)).toEqual({ code: 'InvalidCredentials' });
+    }
+    expect(providerAuthorize).not.toHaveBeenCalled();
+  });
+
+  it.each(malformed)('answers a code flow with %s as a wrong code, without asking the library', async (_case, address) => {
+    const authorize = authorizeWith(async () => ({ userId: 'user-1' }));
+
+    for (const flow of ['email-verification', 'reset-verification']) {
+      const caught = await authorize({ ...address, code: '24681357', newPassword: 'hunter2hunter2', flow }, actionCtx()).catch((e: unknown) => e);
+
+      expect(codeOf(caught)).toEqual({ code: 'InvalidCode' });
+    }
+    expect(providerAuthorize).not.toHaveBeenCalled();
+  });
+
+  it.each(malformed)('answers a reset with %s as every reset, counting and sending nothing', async (_case, address) => {
+    jest.useFakeTimers();
+    const authorize = authorizeWith(async () => null);
+    const t = fakeConvex({ functions: { rateLimit } });
+
+    const answer = authorize({ ...address, flow: 'reset' }, t.actionContext());
+    await jest.advanceTimersByTimeAsync(RESET_MIN_DURATION_MS);
+
+    await expect(answer).resolves.toBeNull();
+    expect(providerAuthorize).not.toHaveBeenCalled();
+    expect(t.rows('rateLimitAttempts')).toEqual([]);
+  });
+
+  it("stores and finds the app's accounts under that spelling", () => {
+    const { profile } = appConfig.providers[0]!.options as unknown as { profile: (params: Record<string, unknown>) => unknown };
+
+    expect(profile({ email: ' Ada@Example.COM ', password: 'hunter2hunter2' })).toEqual({ email: 'ada@example.com' });
   });
 });
 
@@ -425,7 +505,8 @@ describe('the wrapper', () => {
     expect(appConfig.providers).toHaveLength(1);
     providerAuthorize.mockRejectedValue(new Error('InvalidAccountId'));
 
-    await expect(appConfig.providers[0]!.options.authorize({ flow: 'signIn' }, actionCtx())).rejects.toBeInstanceOf(ConvexError);
+    await expect(appConfig.providers[0]!.options.authorize({ email: 'a@example.com', password: 'x', flow: 'signIn' }, actionCtx())).rejects.toBeInstanceOf(ConvexError);
+    expect(providerAuthorize).toHaveBeenCalledTimes(1);
   });
 
   it('leaves an error that names no credential problem alone', () => {
