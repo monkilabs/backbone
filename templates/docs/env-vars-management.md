@@ -43,10 +43,11 @@ repository root, and this one is `apps/web/Dockerfile`: point the app at it
 once with `dokku builder-dockerfile:set <app> dockerfile-path apps/web/Dockerfile`
 and `dokku builder:set <app> selected dockerfile`. A Dockerfile build sees a
 value only as a build argument. Set the value with
-`dokku config:set <app> NEXT_PUBLIC_SITE_URL=…`, then pass it to the build once
-with `dokku docker-options:add <app> build '--build-arg NEXT_PUBLIC_SITE_URL'`.
-The builder stage of `apps/web/Dockerfile` declares an `ARG` for each value
-it reads.
+`dokku config:set --no-restart <app> NEXT_PUBLIC_SITE_URL=…`, then pass it to
+the build once with
+`dokku docker-options:add <app> build '--build-arg NEXT_PUBLIC_SITE_URL'`.
+Repeat both for every `ARG` the builder stage of `apps/web/Dockerfile`
+declares: a value without one never reaches the build.
 <!-- <<< dokku-push -->
 <!-- >>> hosted -->
 `deploy.yml` deploys with the host's CLI, and the build reads its values from

@@ -19,9 +19,9 @@ WORKDIR /app
 COPY --from=deps /app/node_modules ./node_modules
 COPY . .
 
-# Build-time env vars (NEXT_PUBLIC_* are inlined into the client bundle and
-# baked into the initial SSG render). Server-side reads additionally use the
-# runtime values supplied by the deploy platform — keep both in sync.
+# Build-time env vars. Next.js inlines NEXT_PUBLIC_* into the build, server
+# code included, so the values these ARGs receive are the ones the app uses:
+# there is no runtime copy to keep in sync.
 ARG NEXT_PUBLIC_CONVEX_URL
 ARG NEXT_PUBLIC_SITE_URL
 # >>> supabase-deploy
