@@ -493,16 +493,38 @@ describe('templates/ci secret scan', () => {
   });
 });
 
-describe('templates/ci stays generic', () => {
+describe('templates stay generic', () => {
+  const walk = (dir: string): string[] =>
+    readdirSync(join(TEMPLATES, dir), { withFileTypes: true }).flatMap((entry) =>
+      entry.isDirectory() ? walk(`${dir}/${entry.name}`) : [`${dir}/${entry.name}`],
+    );
+  const textFiles = () =>
+    readdirSync(TEMPLATES).flatMap(walk).filter((file) => !readFileSync(join(TEMPLATES, file)).includes(0));
+
   // Ported from a product repo, where comments name the product, its sibling
-  // repos and its tracker. None of that belongs in a scaffolded project.
-  it('names no upstream product, sibling repo or tracker id', () => {
-    const walk = (dir: string): string[] =>
-      readdirSync(join(TEMPLATES, dir), { withFileTypes: true }).flatMap((entry) =>
-        entry.isDirectory() ? walk(`${dir}/${entry.name}`) : [`${dir}/${entry.name}`],
-      );
-    for (const file of walk('ci')) {
-      expect(read(file), file).not.toMatch(/tinybear|reevo|hospitality-sites|\bMON-\d+|\bLES-\d+/i);
+  // repos, its tracker and its infrastructure repository. None of that
+  // belongs in a scaffolded project.
+  it('names no upstream product, sibling repo, tracker id or infrastructure repo', () => {
+    const files = textFiles();
+    expect(files).toContain('docs/env-vars-management.md');
+    expect(files).toContain('nx/.githooks/pre-commit');
+    for (const file of files) {
+      expect(read(file), file).not.toMatch(/tinybear|reevo|hospitality-sites|\bMON-\d+|\bLES-\d+|infra factory/i);
+    }
+  });
+
+  // An ADR number points at a decision record. The scaffold ships its own
+  // (docs/architecture/adr-NNNN-*.md), and a number with no such file is one
+  // from the upstream repository's records, which the user does not have.
+  it('cites only the ADRs the scaffold ships', () => {
+    const shipped = new Set(
+      readdirSync(join(TEMPLATES, 'docs/architecture')).flatMap((name) => name.match(/^adr-(\d+)-.*\.md$/)?.[1] ?? []),
+    );
+    expect(shipped).toContain('0001');
+    for (const file of textFiles()) {
+      for (const [ref, number] of read(file).matchAll(/\bADR-(\d+)/g)) {
+        expect(shipped.has(number), `${file}: ${ref}`).toBe(true);
+      }
     }
   });
 });
