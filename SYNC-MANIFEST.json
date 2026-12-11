@@ -2,8 +2,8 @@
   "$comment": "Maps template files to their tinybear sources. scripts/check-template-drift.mjs reports upstream commits touching mapped sources since lastSyncedCommit; after porting (or consciously skipping) the changes, re-run with --update. Notes record deliberate divergences so reviewers don't re-sync them away. templateOnly lists files, in the folders src/__tests__/template-sync.test.ts requires to be fully accounted for, that have no tinybear source ({ template, notes }).",
   "upstream": {
     "repo": "MonkiLabs/tinybear",
-    "lastSyncedCommit": "a6fd9e6016acdf1270e0122af98c882135c99c26",
-    "lastSyncedDate": "2026-11-10"
+    "lastSyncedCommit": "31800173ab8cedb133fdc942c042f033e2965501",
+    "lastSyncedDate": "2026-12-11"
   },
   "mappings": [
     {
@@ -39,7 +39,7 @@
     {
       "template": "templates/packages/email/src/templates.ts",
       "source": "packages/email/src/templates",
-      "notes": "One file for upstream's templates/ directory and its English messages: the verification, reset and welcome emails only, in plain inline HTML (no shared layout, button, footer or request details). Dec 2026 sync: the two code emails are code-first as upstream's are. Each opens its body with a hidden preheader '<code label>: <code>' (what inbox previews and notifications show) and returns a plain-text part that opens with the same line and the expiry. The reset subject names the code ('Your password reset code'); the verification subject already did. Upstream's other emails (gifts, plans, nurture, alerts) are product."
+      "notes": "One file for upstream's templates/ directory and its English messages: the verification, reset and welcome emails only, in plain inline HTML (no shared layout, button, footer or request details). Dec 2026 sync: the two code emails are code-first as upstream's are. Each opens its body with a hidden preheader '<code label>: <code>' (what inbox previews and notifications show) and returns a plain-text part that opens with the same line and the expiry. The reset subject names the code ('Your password reset code'); the verification subject already did. Upstream's other emails (gifts, plans, nurture, alerts) are product. Also reviewed: upstream's layout tables marked role=presentation and its dark-mode buttons do not apply, since these emails have no tables or buttons; gift, plan and alert emails are product."
     },
     {
       "template": "templates/nx/.githooks/pre-push",
