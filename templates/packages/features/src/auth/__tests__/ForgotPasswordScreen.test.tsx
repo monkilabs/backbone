@@ -30,6 +30,7 @@ const messages = {
     resetCodeDescription: 'Enter the code from the email and choose a new password.',
     verificationCode: 'Verification code',
     newPassword: 'New password',
+    passwordHint: 'At least 8 characters',
     confirmNewPassword: 'Confirm new password',
     setNewPassword: 'Set new password',
     settingPassword: 'Setting password…',
@@ -62,13 +63,15 @@ const OUTAGE = new Error('[CONVEX A(auth:signIn)] [Request ID: 5f3a] Server Erro
 
 const push = jest.fn();
 
-function renderScreen() {
+/** Renders the screen at /forgot-password with `search` as its query string. */
+function renderScreen(search = '') {
+  const params = new URLSearchParams(search);
   const platform: PlatformAdapter = {
     Link: ({ href, children }) => <a href={href}>{children}</a>,
     Image: ({ alt }) => <img alt={alt} />,
     usePathname: () => '/forgot-password',
     useRouter: () => ({ push, replace: jest.fn(), back: jest.fn() }),
-    useSearchParams: () => ({ get: () => null }),
+    useSearchParams: () => ({ get: (key) => params.get(key) }),
     useParams: () => ({}),
     track: jest.fn(),
     replaceUrl: jest.fn(),
@@ -82,18 +85,18 @@ function renderScreen() {
   );
 }
 
-async function requestReset(email: string) {
+async function requestReset(email: string, search = '') {
   const user = userEvent.setup();
-  renderScreen();
+  renderScreen(search);
   await user.type(screen.getByLabelText(/Email/), email);
   await user.click(screen.getByRole('button', { name: 'Send reset code' }));
   return user;
 }
 
 /** Asks for a reset and lands on the code step. The reset itself succeeds. */
-async function toCodeStep(email = 'ada@example.com') {
+async function toCodeStep(email = 'ada@example.com', search = '') {
   convexSignIn.mockResolvedValueOnce({ signingIn: false });
-  const user = await requestReset(email);
+  const user = await requestReset(email, search);
   await screen.findByLabelText(/Verification code/);
   return user;
 }
@@ -131,6 +134,48 @@ describe('ForgotPasswordScreen', () => {
     expect(screen.getByLabelText('Confirm new password')).toBeInTheDocument();
     expect(screen.queryByText(/InvalidCredentials/)).not.toBeInTheDocument();
     expect(convexSignIn).toHaveBeenCalledWith('password', { email, flow: 'reset' });
+  });
+
+  // Browsers and password managers fill a form only when its fields say what they hold.
+  it('names the address for autofill', () => {
+    renderScreen();
+    expect(screen.getByLabelText(/Email/)).toHaveAttribute('autocomplete', 'email');
+  });
+
+  it('states the password rule before the first try, and offers to make a new one', async () => {
+    await toCodeStep();
+
+    const password = screen.getByLabelText('New password');
+    expect(password).toHaveAccessibleDescription('At least 8 characters');
+    expect(password).toHaveAttribute('autocomplete', 'new-password');
+    expect(screen.getByLabelText('Confirm new password')).toHaveAttribute('autocomplete', 'new-password');
+  });
+
+  describe('a link opened signed out (?redirect=)', () => {
+    const promised = '?redirect=%2Fsettings%3Ftab%3Dbilling%23plan';
+
+    it('keeps the way back on the way to sign-in', () => {
+      renderScreen(promised);
+      expect(screen.getByRole('link', { name: 'Sign in' })).toHaveAttribute('href', `/sign-in${promised}`);
+    });
+
+    it('leads to the page it promised once the new password signs the user in', async () => {
+      const user = await toCodeStep('ada@example.com', promised);
+      convexSignIn.mockResolvedValueOnce({ signingIn: true });
+
+      await setNewPassword(user, '123456', 'new-password-1');
+
+      await waitFor(() => expect(push).toHaveBeenCalledWith('/settings?tab=billing#plan'));
+    });
+
+    it('keeps the way back when the user still has to sign in', async () => {
+      const user = await toCodeStep('ada@example.com', promised);
+      convexSignIn.mockResolvedValueOnce({ signingIn: false });
+
+      await setNewPassword(user, '123456', 'new-password-1');
+
+      await waitFor(() => expect(push).toHaveBeenCalledWith(`/sign-in${promised}`));
+    });
   });
 
   it('takes the focus for the code, and lets a phone offer it from the email', async () => {

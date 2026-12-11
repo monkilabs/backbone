@@ -23,11 +23,10 @@ import * as access from '../access';
 import { fakeConvex } from './fakeConvex';
 import { FUNCTION_KIND, type FunctionKind } from './mocks/generated_server';
 
-// ESM-only packages this CommonJS Jest cannot load. Only their import-time
+// An ESM-only package this CommonJS Jest cannot load. Only its import-time
 // surface is needed: nothing here calls a function. auth.ts wraps the
 // provider's options.authorize as it loads, so the stand-in carries one, in
 // the shape auth.test.ts gives it.
-jest.mock('oslo/crypto', () => ({ generateRandomString: jest.fn(), alphabet: jest.fn() }));
 jest.mock('@convex-dev/auth/providers/Password', () => ({
   Password: jest.fn((config: object) => ({ id: 'password', options: { ...config, authorize: async () => null } })),
 }));

@@ -3,23 +3,25 @@ import * as emailLocale from '../emailLocale';
 import * as rateLimit from '../rateLimit';
 import { ResendOTP } from '../ResendOTP';
 import { RESET_SEND_TIMEOUT_MS, ResendOTPPasswordReset } from '../ResendOTPPasswordReset';
+import { DIGIT_ALPHABET, randomString } from '../random';
 import { fakeConvex } from './fakeConvex';
 
 // The two code emails the auth library sends: a sign-up/verification code and
 // a password-reset code. Only the email provider is a stand-in.
 
-// oslo is ESM-only, which this CommonJS Jest cannot load.
-jest.mock('oslo/crypto', () => ({
-  alphabet: jest.fn(() => '0123456789'),
-  generateRandomString: jest.fn(() => '24681357'),
-}));
-const mockSendEmail = jest.fn(async (_message: { to: string; html: string; timeoutMs?: number }) => undefined);
+// The real code generator, watched, so a test can check what a code is made of.
+jest.mock('../random', () => {
+  const actual = jest.requireActual<typeof import('../random')>('../random');
+  return { ...actual, randomString: jest.fn(actual.randomString) };
+});
+type Message = { to: string; html: string; text?: string; timeoutMs?: number };
+const mockSendEmail = jest.fn(async (_message: Message) => undefined);
 jest.mock('../../packages/email/src/resend', () => ({
-  sendEmail: (message: { to: string; html: string; timeoutMs?: number }) => mockSendEmail(message),
+  sendEmail: (message: Message) => mockSendEmail(message),
 }));
 jest.mock('../../packages/email/src/templates', () => ({
-  verificationCodeEmail: (code: string) => ({ subject: 'Verify', html: `<p>${code}</p>` }),
-  passwordResetEmail: (code: string) => ({ subject: 'Reset', html: `<p>${code}</p>` }),
+  verificationCodeEmail: (code: string) => ({ subject: 'Verify', html: `<p>${code}</p>`, text: `Code: ${code}` }),
+  passwordResetEmail: (code: string) => ({ subject: 'Reset', html: `<p>${code}</p>`, text: `Code: ${code}` }),
 }));
 
 const NOW = Date.UTC(2026, 0, 15, 12);
@@ -59,9 +61,22 @@ describe.each([
 
     await provider.sendVerificationRequest({ identifier: 'ada@example.com', token: '24681357' }, slowContext(t) as never);
 
-    expect(mockSendEmail).toHaveBeenCalledWith(expect.objectContaining({ to: 'ada@example.com', html: '<p>24681357</p>' }));
+    // The plain-text part goes too: without it Resend derives one from the
+    // HTML, with the code below the heading and the body.
+    expect(mockSendEmail).toHaveBeenCalledWith(
+      expect.objectContaining({ to: 'ada@example.com', html: '<p>24681357</p>', text: 'Code: 24681357' }),
+    );
     // Awaited: a deletion still pending when the action returns may never run.
     expect(rowsWhenSent).toBe(0);
+  });
+
+  it('makes an 8-digit code from the cryptographic generator', () => {
+    const token = provider.generateVerificationToken();
+
+    expect(token).toMatch(/^[0-9]{8}$/);
+    expect(randomString).toHaveBeenCalledTimes(1);
+    expect(randomString).toHaveBeenCalledWith(8, DIGIT_ALPHABET);
+    expect(token).toBe(jest.mocked(randomString).mock.results[0]?.value);
   });
 
   // The library finds a code by its hash alone and then hands this check the

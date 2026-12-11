@@ -47,13 +47,15 @@ const messages = {
 
 const push = jest.fn();
 
-function renderScreen() {
+/** Renders the screen at /sign-in with `search` as its query string. */
+function renderScreen(search = '') {
+  const params = new URLSearchParams(search);
   const platform: PlatformAdapter = {
     Link: ({ href, children }) => <a href={href}>{children}</a>,
     Image: ({ alt }) => <img alt={alt} />,
     usePathname: () => '/sign-in',
     useRouter: () => ({ push, replace: jest.fn(), back: jest.fn() }),
-    useSearchParams: () => ({ get: () => null }),
+    useSearchParams: () => ({ get: (key) => params.get(key) }),
     useParams: () => ({}),
     track: jest.fn(),
     replaceUrl: jest.fn(),
@@ -104,6 +106,64 @@ describe('SignInScreen', () => {
 
     await waitFor(() => expect(push).toHaveBeenCalledWith('/'));
     expect(signIn).toHaveBeenCalledWith('ada@example.com', 'hunter2hunter2');
+  });
+
+  // Browsers and password managers fill a form only when its fields say what they hold.
+  it('names its fields for autofill', () => {
+    renderScreen();
+    expect(screen.getByLabelText(/Email/)).toHaveAttribute('autocomplete', 'email');
+    expect(screen.getByLabelText(/Password/)).toHaveAttribute('autocomplete', 'current-password');
+  });
+
+  describe('a link opened signed out (?redirect=)', () => {
+    const promised = '?redirect=%2Fsettings%3Ftab%3Dbilling%23plan';
+
+    it('leads to the page it promised once signed in', async () => {
+      const user = userEvent.setup();
+      signIn.mockResolvedValue({ error: null, signingIn: true });
+      renderScreen(promised);
+
+      await user.type(screen.getByLabelText(/Email/), 'ada@example.com');
+      await user.type(screen.getByLabelText(/Password/), 'hunter2hunter2');
+      await user.click(screen.getByRole('button', { name: 'Sign in' }));
+
+      await waitFor(() => expect(push).toHaveBeenCalledWith('/settings?tab=billing#plan'));
+    });
+
+    // Encoded, so the page's own query and hash survive the hop.
+    it('keeps the way back on the way to sign-up or a reset', () => {
+      renderScreen(promised);
+      expect(screen.getByRole('link', { name: 'Sign up' })).toHaveAttribute('href', `/sign-up${promised}`);
+      expect(screen.getByRole('link', { name: 'Forgot password?' })).toHaveAttribute('href', `/forgot-password${promised}`);
+    });
+
+    it('leads to the promised page after the code step too', async () => {
+      const user = userEvent.setup();
+      signIn.mockResolvedValue({ error: null, signingIn: false });
+      verifyEmail.mockResolvedValue({ error: null });
+      renderScreen(promised);
+      await user.type(screen.getByLabelText(/Email/), 'ada@example.com');
+      await user.type(screen.getByLabelText(/Password/), 'hunter2hunter2');
+      await user.click(screen.getByRole('button', { name: 'Sign in' }));
+
+      await user.type(await screen.findByLabelText(/Verification code/), '123456');
+      await user.click(screen.getByRole('button', { name: 'Verify' }));
+
+      await waitFor(() => expect(push).toHaveBeenCalledWith('/settings?tab=billing#plan'));
+    });
+
+    it('goes home instead when the redirect leads off the site', async () => {
+      const user = userEvent.setup();
+      signIn.mockResolvedValue({ error: null, signingIn: true });
+      renderScreen('?redirect=%2F%2Fevil.example%2Fsign-in');
+
+      expect(screen.getByRole('link', { name: 'Sign up' })).toHaveAttribute('href', '/sign-up');
+      await user.type(screen.getByLabelText(/Email/), 'ada@example.com');
+      await user.type(screen.getByLabelText(/Password/), 'hunter2hunter2');
+      await user.click(screen.getByRole('button', { name: 'Sign in' }));
+
+      await waitFor(() => expect(push).toHaveBeenCalledWith('/'));
+    });
   });
 
   it('shows the error message when sign-in fails', async () => {

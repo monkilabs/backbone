@@ -27,14 +27,15 @@ export const TEMPLATE_VERSIONS = {
   // for an address with an account counts a wrong password toward the lockout
   // and refuses a locked account with a new error. convex/auth.ts refuses such
   // a sign-up before the library runs, and answers that error, which only two
-  // racing sign-ups can meet, as AccountExists. Password, the code checks and
-  // the auth tables are unchanged.
-  convexDevAuth: '^0.0.99',
-  // The peer range @convex-dev/auth 0.0.99 asks for (unchanged since 0.0.96).
+  // racing sign-ups can meet, as AccountExists. 0.0.100 fixes account-takeover
+  // advisories and refuses email-verification for an already verified account
+  // before it checks the code, which convex/auth.ts answers as a wrong code.
+  // Its other changes (a reset that carries a code, a code or address that
+  // isn't a string, account linking) need nothing from the wrapper, which
+  // already refuses the first two. The auth tables are unchanged.
+  convexDevAuth: '^0.0.100',
+  // The peer range @convex-dev/auth 0.0.100 asks for (unchanged since 0.0.96).
   authCore: '^0.41.2',
-  // The code senders import oslo/crypto. @convex-dev/auth brought it along
-  // until 0.0.96 moved to @oslojs, so the generated app now declares it.
-  oslo: '^1.2.1',
   // The generated useAuth tells "Supabase answered" from "no answer" by the
   // status supabase-js reports, whose error classes changed within 2.x
   // (2.110 reports a 5xx as AuthRetryableFetchError). backbone's devDependency

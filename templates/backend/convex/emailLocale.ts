@@ -1,6 +1,7 @@
 import { mutation, internalQuery, internalMutation } from './_generated/server';
 import { internal } from './_generated/api';
 import { v, ConvexError } from 'convex/values';
+import { normalizeAuthEmail } from './authEmail';
 
 // Add your supported locales here, e.g.: ['en', 'es', 'fr']
 const SUPPORTED_LOCALES = ['en'] as const;
@@ -22,8 +23,11 @@ const SWEEP_BATCH = 500;
 // The hourly sweep in crons.ts bounds what an anonymous caller can leave behind.
 export const storeLocale = mutation({
   args: { email: v.string(), locale: v.string() },
-  handler: async (ctx, { email, locale }) => {
-    if (email.length > MAX_EMAIL_LENGTH) throw new ConvexError('Invalid email');
+  handler: async (ctx, { email: typed, locale }) => {
+    if (typed.length > MAX_EMAIL_LENGTH) throw new ConvexError('Invalid email');
+    // Stored as the code email looks it up: sign-in hands the code senders the
+    // address in its one spelling, whatever capitals the user typed.
+    const email = normalizeAuthEmail(typed);
     const validLocale = isSupportedLocale(locale) ? locale : 'en';
     const existing = await ctx.db
       .query('emailLocales')
@@ -41,7 +45,7 @@ export const getLocale = internalQuery({
   handler: async (ctx, { email }) => {
     const record = await ctx.db
       .query('emailLocales')
-      .withIndex('by_email', (q) => q.eq('email', email))
+      .withIndex('by_email', (q) => q.eq('email', normalizeAuthEmail(email)))
       .first();
     return record?.locale ?? 'en';
   },
@@ -52,7 +56,7 @@ export const deleteLocale = internalMutation({
   handler: async (ctx, { email }) => {
     const record = await ctx.db
       .query('emailLocales')
-      .withIndex('by_email', (q) => q.eq('email', email))
+      .withIndex('by_email', (q) => q.eq('email', normalizeAuthEmail(email)))
       .first();
     if (record) {
       await ctx.db.delete(record._id);

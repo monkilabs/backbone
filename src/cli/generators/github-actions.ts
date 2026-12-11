@@ -18,7 +18,7 @@ const CI_TEMPLATE_DIR = join(
  */
 const PINNED = {
   checkout: 'actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7',
-  setupNode: 'actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7',
+  setupNode: 'actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7',
 } as const;
 
 /** Node major used across the generated workflows — matches templates/ci/**. */
@@ -122,6 +122,9 @@ export function buildSimpleWorkflow(projectName: string, options: CliOptions): s
     '  deploy:',
     `    name: Deploy ${projectName}`,
     '    runs-on: ubuntu-latest',
+    // Without one, a stalled install or deploy holds the runner for GitHub's
+    // six-hour default. An install and one deploy finish well inside 20.
+    '    timeout-minutes: 20',
     // Checkout only. A job without `permissions:` gets the repository's
     // default token, which on many repositories can write everything.
     '    permissions:',
@@ -280,15 +283,35 @@ async function addWorkflowYamlGuard(outDir: string): Promise<void> {
 }
 
 /**
+ * Installs the scripts ci.yml and pr-title.yml run, which import nothing:
+ * the production-dependency audit with its (empty) allowlist, and the
+ * conventional-title check tag.yml's version bump depends on.
+ */
+async function addCiScripts(outDir: string): Promise<void> {
+  const scriptsDir = join(outDir, 'scripts');
+  await mkdir(scriptsDir, { recursive: true });
+  for (const script of ['npm-audit-gate.mjs', 'check-pr-title.mjs']) {
+    await copyTemplate(join(CI_TEMPLATE_DIR, 'scripts', script), join(scriptsDir, script));
+  }
+  await copyTemplate(
+    join(CI_TEMPLATE_DIR, 'npm-audit-allowlist.json'),
+    join(outDir, 'npm-audit-allowlist.json'),
+  );
+}
+
+/**
  * Rich path (Nx + Next.js + Playwright): the full pipeline —
- * `ci.yml` (read-only: nx affected lint/typecheck/test-coverage/build + e2e
- * with browser caching), `coverage-baseline.yml` (the ratchet, committed on
- * main after the merge), `tag.yml` (semver + draft release), `secret-scan.yml`
+ * `ci.yml` (read-only: nx affected lint/typecheck/test-coverage/build held to
+ * main's coverage, the production-dependency audit, and e2e with browser
+ * caching), `coverage-baseline.yml` (the ratchet, committed on main after the
+ * merge), `tag.yml` (semver + draft release), `pr-title.yml` (the conventional
+ * titles tag.yml reads), `secret-scan.yml`
  * (the org's shared scan, with its `.infisical-scan.toml` allowlist), Dependabot
  * config, and — with Dokku — the staging/production deploy split built on the
  * `build-web-image` → `deploy-convex` → `deploy-dokku` → `smoke-check`
  * composite actions (a native image pushed by digest and cosign-signed, then
- * the Convex deploy, then that digest deployed and probed).
+ * the Convex deploy, then that digest deployed and probed), with
+ * `rollback-production-web.yml` to put an earlier production image back.
  * `mobile-build.yml` is added when Ionic is selected.
  *
  * Every other combination keeps the original single `deploy.yml`.
@@ -327,7 +350,11 @@ export async function generateGithubActions(
     join(workflowsDir, 'coverage-baseline.yml'),
   );
   await copyTemplate(join(CI_TEMPLATE_DIR, 'workflows', 'tag.yml'), join(workflowsDir, 'tag.yml'));
+  // tag.yml picks the version from the subjects merged since the last tag, so
+  // the check on them ships with it.
+  await copyTemplate(join(CI_TEMPLATE_DIR, 'workflows', 'pr-title.yml'), join(workflowsDir, 'pr-title.yml'));
   await addWorkflowYamlGuard(outDir);
+  await addCiScripts(outDir);
   // The shared scan fails when the caller has no allowlist file, so the two
   // ship together.
   await copyTemplate(
@@ -384,6 +411,13 @@ export async function generateGithubActions(
     await copyTemplate(
       join(CI_TEMPLATE_DIR, 'workflows', 'deploy-production.yml'),
       join(workflowsDir, 'deploy-production.yml'),
+      forBackend,
+    );
+    // Deploy Production's gate refuses an older commit once Convex moved on;
+    // this is how the website alone goes back.
+    await copyTemplate(
+      join(CI_TEMPLATE_DIR, 'workflows', 'rollback-production-web.yml'),
+      join(workflowsDir, 'rollback-production-web.yml'),
       forBackend,
     );
     // The release seam, in pipeline order: build + sign, deploy the backend

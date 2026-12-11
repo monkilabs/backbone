@@ -1,0 +1,68 @@
+name: PR Title
+
+# tag.yml picks each release's version from the conventional-commit types of
+# the subjects merged since the last tag, so a squash merge titled "Add
+# password reset" cuts a patch where a minor was due. This checks them.
+#
+# A workflow of its own rather than a job in ci.yml, for two reasons. It must
+# re-run when a title is edited, and ci.yml cannot listen for `edited` without
+# re-running its tests on every edit of a description. And it must run for
+# every pull request, while ci.yml skips the ones that change only docs.
+on:
+  pull_request:
+    branches:
+      - main
+    types: [opened, edited, reopened, synchronize, ready_for_review]
+
+concurrency:
+  group: pr-title-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  title:
+    if: github.event.pull_request.draft == false
+    name: Conventional title
+    # ubuntu-slim: 1 vCPU at $0.002 a minute against $0.005 for 2-core ARM. This
+    # job runs one Node script over the PR's commits and ends in seconds, but
+    # every job bills at least a whole minute.
+    runs-on: ubuntu-slim
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      # To list the pull request's commits.
+      pull-requests: read
+
+    steps:
+      # The one script, at the pull request's head commit.
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 1
+          persist-credentials: false
+          sparse-checkout: scripts/check-pr-title.mjs
+          sparse-checkout-cone-mode: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: 24
+
+      # The title and the subjects go in through env, never into the script's
+      # text, so neither can run as shell. Every commit subject is checked, as
+      # GitHub allows squash, rebase and merge-commit merges by default, and
+      # the last two land every subject on main. Merge commits are left out: the
+      # one GitHub's "Update branch" writes is not a change. One page of the
+      # API, so the first 100 commits; the script says when there are more.
+      - name: Check the title and the commit subjects
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PR_TITLE: ${{ github.event.pull_request.title }}
+          PR_COMMITS: ${{ github.event.pull_request.commits }}
+        run: |
+          PR_COMMIT_SUBJECTS="$(gh api "repos/${GITHUB_REPOSITORY}/pulls/${PR_NUMBER}/commits?per_page=100" \
+            --jq '.[] | select((.parents | length) < 2) | .commit.message | split("\n")[0]')"
+          export PR_COMMIT_SUBJECTS
+          node scripts/check-pr-title.mjs

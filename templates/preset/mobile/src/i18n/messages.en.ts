@@ -17,6 +17,7 @@ export const messages = {
     signOut: 'Sign out',
     email: 'Email',
     password: 'Password',
+    passwordHint: 'At least 8 characters',
     forgotPassword: 'Forgot password?',
     resetPassword: 'Reset password',
     verificationCode: 'Verification code',

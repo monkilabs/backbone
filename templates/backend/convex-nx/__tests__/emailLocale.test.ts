@@ -25,6 +25,35 @@ describe('storeLocale', () => {
     expect(t.rows('emailLocales')).toEqual([expect.objectContaining({ email: 'a@example.com', locale: 'en', createdAt: NOW })]);
   });
 
+  // Sign-in hands the code senders the address trimmed and lower-cased, so a
+  // row kept as typed would never be found and the email would go out in en.
+  it('stores the address in the spelling sign-in uses', async () => {
+    const t = backend();
+
+    await t.run(emailLocale.storeLocale, { email: ' Ada@Example.COM ', locale: 'en' });
+
+    expect(t.rows('emailLocales')).toEqual([expect.objectContaining({ email: 'ada@example.com' })]);
+  });
+
+  it('reads and deletes the row under any spelling of its address', async () => {
+    const t = backend();
+    // A locale other than the fallback, so finding the row shows in the answer.
+    t.insert('emailLocales', { email: 'ada@example.com', locale: 'de', createdAt: NOW });
+
+    expect(await t.run(emailLocale.getLocale, { email: ' ADA@example.com' })).toBe('de');
+    await t.run(emailLocale.deleteLocale, { email: 'Ada@Example.com' });
+    expect(t.rows('emailLocales')).toEqual([]);
+  });
+
+  it('keeps one row for every spelling of an address', async () => {
+    const t = backend();
+
+    await t.run(emailLocale.storeLocale, { email: 'Ada@Example.com', locale: 'en' });
+    await t.run(emailLocale.storeLocale, { email: 'ada@example.com', locale: 'en' });
+
+    expect(t.rows('emailLocales')).toHaveLength(1);
+  });
+
   it('falls back to en for a locale the app does not support', async () => {
     const t = backend();
 

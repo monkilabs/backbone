@@ -1,0 +1,163 @@
+name: Roll Back Production Web
+
+# Puts an earlier production website image back, by digest, without
+# rebuilding anything.
+# >>> convex-deploy
+# It never touches Convex. Re-running Deploy Production on an old tag would
+# rebuild the image and push that tag's Convex functions over newer data, and
+# its gate refuses that.
+# <<< convex-deploy
+#
+# A Deploy Production run's summary names the digest it deployed and the
+# release that ran before it: start from there.
+run-name: Roll Back Production Web to ${{ inputs.image }} (by ${{ github.triggering_actor }})
+
+on:
+  workflow_dispatch:
+    inputs:
+      image:
+        description: >-
+          The production image to put back: its digest (sha256:...), its release
+          tag (v1.2.3) or its commit tag (sha-<commit>). A Deploy Production
+          run's summary names the digest it deployed.
+        required: true
+        type: string
+      reason:
+        description: Why, in 20 characters or more. The run's summary records it.
+        required: true
+        type: string
+
+# The same group as Deploy Production: a rollback waits for a deploy in flight
+# rather than racing it to the server, and the reverse.
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
+env:
+  REGISTRY: ghcr.io
+  IMAGE_NAME: ${{ github.repository }}
+
+jobs:
+  rollback:
+    name: Put back a production image
+    runs-on: ubuntu-24.04
+    # A healthy run takes as long as Deploy Production's deploy job.
+    timeout-minutes: 20
+    environment: production
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      # A tag is looked up once, here, and everything after uses the digest it
+      # names: a tag can move, and the bytes verified must be the bytes
+      # deployed. The registry token goes to curl on stdin, not in argv, which
+      # any process on the runner can read.
+      - name: Check the request and resolve the image to a digest
+        id: image
+        shell: bash
+        env:
+          IMAGE_INPUT: ${{ inputs.image }}
+          REASON: ${{ inputs.reason }}
+          IMAGE_REPO: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}
+          GHCR_USER: ${{ github.actor }}
+          GHCR_TOKEN: ${{ secrets.GHCR_READ_TOKEN }}
+        run: |
+          set -uo pipefail
+          reason="$(printf '%s' "$REASON" | tr -s '[:space:]' ' ' | sed 's/^ //; s/ $//')"
+          if [ "${#reason}" -lt 20 ]; then
+            echo "::error::reason has ${#reason} characters. Say why production goes back, in 20 or more."
+            exit 1
+          fi
+
+          want="$(printf '%s' "$IMAGE_INPUT" | tr -d '[:space:]')"
+          # A full reference names the same image; keep only what follows it.
+          want="${want#"${IMAGE_REPO}"@}"
+          want="${want#"${IMAGE_REPO}":}"
+          if [[ "$want" =~ ^sha256:[0-9a-f]{64}$ ]]; then
+            digest="$want"
+          elif [[ "$want" =~ ^(v[0-9]+\.[0-9]+\.[0-9]+|sha-[0-9a-f]{40})$ ]]; then
+            repo_path="${IMAGE_REPO#*/}"
+            token=""
+            if body="$(curl -fsS -K - "https://${IMAGE_REPO%%/*}/token?scope=repository:${repo_path}:pull&service=${IMAGE_REPO%%/*}" <<CURLRC
+          user = "${GHCR_USER}:${GHCR_TOKEN}"
+          CURLRC
+            )"; then
+              token="$(printf '%s' "$body" | jq -r '.token // empty' 2>/dev/null)" || token=""
+            fi
+            if [ -z "$token" ]; then
+              echo "::error::could not get a pull token for ${IMAGE_REPO}; is GHCR_READ_TOKEN set on the production environment?"
+              exit 1
+            fi
+            echo "::add-mask::${token}"
+            digest=""
+            if headers="$(curl -fsSI -K - "https://${IMAGE_REPO%%/*}/v2/${repo_path}/manifests/${want}" <<CURLRC
+          header = "Authorization: Bearer ${token}"
+          header = "Accept: application/vnd.oci.image.index.v1+json, application/vnd.oci.image.manifest.v1+json, application/vnd.docker.distribution.manifest.list.v2+json, application/vnd.docker.distribution.manifest.v2+json"
+          CURLRC
+            )"; then
+              digest="$(printf '%s\n' "$headers" | tr -d '\r' | awk -F': ' 'tolower($1) == "docker-content-digest" { print $2 }')"
+            fi
+            if ! [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]; then
+              echo "::error::${IMAGE_REPO} has no image tagged ${want}."
+              exit 1
+            fi
+            echo "${IMAGE_REPO}:${want} is ${digest}"
+          else
+            echo "::error::image must be a digest (sha256: and 64 hex digits), a release tag (v1.2.3) or a commit tag (sha- and 40 hex digits); got '${want}'."
+            exit 1
+          fi
+          echo "digest=${digest}" >> "$GITHUB_OUTPUT"
+
+      # The stricter identity is the safety catch. Deploy Production and Deploy
+      # Staging both sign with this repository's identity, and a staging image
+      # talks to staging's backend. Only Deploy Production's own signature
+      # passes here (the certificate names the workflow file), and only from a
+      # release tag or main: a dispatch of Deploy Production from any other
+      # branch signs with that branch's ref, and is refused. A `.` in the
+      # repository's name matches any character; the rest still pins it.
+      - name: Deploy to Dokku
+        uses: ./.github/actions/deploy-dokku
+        with:
+          image: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}@${{ steps.image.outputs.digest }}
+          app: ${{ vars.DOKKU_APP }}
+          host: ${{ vars.DOKKU_HOST }}
+          ssh-private-key: ${{ secrets.DOKKU_DEPLOY_SSH_KEY }}
+          ssh-known-hosts: ${{ vars.DOKKU_SSH_KNOWN_HOSTS }}
+          cosign-identity-regexp: '^https://github\.com/${{ github.repository }}/\.github/workflows/deploy-production\.yml@refs/(tags/v[0-9]+\.[0-9]+\.[0-9]+|heads/main)$'
+          registry-username: ${{ github.actor }}
+          registry-password: ${{ secrets.GHCR_READ_TOKEN }}
+          access-client-id: ${{ vars.DOKKU_ACCESS_CLIENT_ID }}
+          access-client-secret: ${{ secrets.DOKKU_ACCESS_CLIENT_SECRET }}
+
+      - name: Record what production now runs
+        shell: bash
+        env:
+          IMAGE: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}@${{ steps.image.outputs.digest }}
+          REQUESTED: ${{ inputs.image }}
+          REASON: ${{ inputs.reason }}
+          ACTOR: ${{ github.triggering_actor }}
+        run: |
+          set -euo pipefail
+          {
+            echo "### Production website rolled back"
+            echo
+            echo "- Image: \`${IMAGE}\` (asked for \`${REQUESTED}\`)"
+            echo "- By: @${ACTOR}"
+            echo "- Reason: $(printf '%s' "$REASON" | tr -s '[:space:]' ' ')"
+            # >>> convex-deploy
+            echo
+            echo "Convex was not changed: it still runs the functions of the latest Deploy Production run. Fix forward on main."
+            # <<< convex-deploy
+          } >> "$GITHUB_STEP_SUMMARY"
+          echo "::notice title=Production now runs::${IMAGE} (rollback by ${ACTOR})"
+
+      - name: Smoke check
+        uses: ./.github/actions/smoke-check
+        with:
+          site-url: ${{ vars.NEXT_PUBLIC_SITE_URL }}
+          # >>> convex-deploy
+          convex-url: ${{ vars.NEXT_PUBLIC_CONVEX_URL }}
+          convex-query: userSettings:getSettings
+          # <<< convex-deploy

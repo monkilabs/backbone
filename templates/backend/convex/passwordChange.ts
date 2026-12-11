@@ -4,9 +4,9 @@ import { ConvexError, v } from 'convex/values';
 import { action } from './_generated/server';
 import { internal } from './_generated/api';
 import { getAuthSessionId, getAuthUserId, invalidateSessions, modifyAccountCredentials } from '@convex-dev/auth/server';
-import { alphabet, generateRandomString } from 'oslo/crypto';
 import { passwordResetEmail } from '../packages/email/src/templates';
 import { sendEmail } from '../packages/email/src/resend';
+import { DIGIT_ALPHABET, randomString } from './random';
 
 const HOUR_MS = 60 * 60 * 1000;
 const CODE_LIFETIME_MS = 15 * 60 * 1000;
@@ -51,7 +51,7 @@ export const requestPasswordChange = action({
 
     const locale = await ctx.runQuery(internal.email.getUserLocale, { userId });
 
-    const code = generateRandomString(8, alphabet('0-9'));
+    const code = randomString(8, DIGIT_ALPHABET);
     const expiresAt = Date.now() + CODE_LIFETIME_MS;
 
     // Only the email carries the code: it proves the caller holds the inbox,
@@ -59,11 +59,12 @@ export const requestPasswordChange = action({
     const codeHash = await sha256Hex(code);
     await ctx.runMutation(internal.userSettings.storePasswordChangeCode, { userId, codeHash, expiresAt });
 
-    const { subject, html } = passwordResetEmail(code, locale);
+    const { subject, html, text } = passwordResetEmail(code, locale);
     await sendEmail({
       to: email,
       subject,
       html,
+      text,
       apiKey: process.env.AUTH_RESEND_KEY ?? '',
       from: process.env.AUTH_EMAIL_FROM ?? 'noreply@example.com',
     });

@@ -38,8 +38,15 @@ export const sendTransactionalEmail = internalAction({
     data: v.optional(v.object({
       name: v.optional(v.string()),
     })),
+    /**
+     * Which email this is, for a caller that tries it again (a sweep's row
+     * id, a webhook event's id): `sendEmail`'s `idempotencyKey`. Resend then
+     * sends it once, however many tries reach it within 24 hours. The welcome
+     * email is scheduled once and needs none.
+     */
+    idempotencyKey: v.optional(v.string()),
   },
-  handler: async (ctx, { userId, type, data }) => {
+  handler: async (ctx, { userId, type, data, idempotencyKey }) => {
     const email = await ctx.runQuery(internal.email.getUserEmailInternal, { userId });
     if (!email) {
       console.warn(`[Email] No email found for user ${userId}, skipping ${type} email`);
@@ -69,6 +76,7 @@ export const sendTransactionalEmail = internalAction({
       html: template.html,
       apiKey,
       from,
+      idempotencyKey,
     });
     console.log(`[Email] Sent ${type} email to user ${userId}`);
   },

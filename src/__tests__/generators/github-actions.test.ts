@@ -55,7 +55,7 @@ describe('generateGithubActions', () => {
       join(OUT_DIR, '.github', 'workflows', 'deploy.yml'),
       'utf8',
     ) as string;
-    expect(content).toContain('actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7');
+    expect(content).toContain('actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7');
   });
 
   it('interpolates project name in workflow file', async () => {
@@ -231,6 +231,18 @@ describe('generateGithubActions', () => {
         [realJoin(ciRoot, 'infisical-scan.toml')]: 'title = "{{projectName}}"\n[extend]\nuseDefault = true\n',
         [realJoin(ciRoot, 'workflows/deploy.yml')]: deployFixture('Deploy Staging', 'staging'),
         [realJoin(ciRoot, 'workflows/deploy-production.yml')]: deployFixture('Deploy Production', 'production'),
+        [realJoin(ciRoot, 'workflows/rollback-production-web.yml')]: [
+          'name: Roll Back Production Web',
+          '      - uses: ./.github/actions/deploy-dokku',
+          '      # >>> convex-deploy',
+          '          convex-url: x',
+          '      # <<< convex-deploy',
+          '',
+        ].join('\n'),
+        [realJoin(ciRoot, 'workflows/pr-title.yml')]: 'name: PR Title\n',
+        [realJoin(ciRoot, 'scripts/npm-audit-gate.mjs')]: '// npm audit gate\n',
+        [realJoin(ciRoot, 'scripts/check-pr-title.mjs')]: '// conventional title check\n',
+        [realJoin(ciRoot, 'npm-audit-allowlist.json')]: '{ "advisories": [] }\n',
         [realJoin(ciRoot, 'workflows/mobile-build.yml')]: 'name: Mobile Build\n',
         [realJoin(ciRoot, 'dependabot.yml')]: [
           'version: 2',
@@ -330,10 +342,27 @@ describe('generateGithubActions', () => {
       );
     });
 
+    // ci.yml runs the audit and pr-title.yml the title check: a workflow whose
+    // script is missing fails every PR.
+    it('installs the audit gate with its allowlist, and the PR-title check with its script', async () => {
+      await seedCiTemplates();
+      const { generateGithubActions } = await import('../../cli/generators/github-actions.js');
+      await generateGithubActions('my-project', OUT_DIR, richOptions({ deployment: 'vercel' }));
+
+      expect(vol.readFileSync(join(OUT_DIR, 'scripts/npm-audit-gate.mjs'), 'utf8')).toContain('npm audit gate');
+      expect(vol.readFileSync(join(OUT_DIR, 'npm-audit-allowlist.json'), 'utf8')).toContain('"advisories"');
+      expect(vol.readFileSync(join(OUT_DIR, '.github/workflows/pr-title.yml'), 'utf8')).toContain('PR Title');
+      expect(vol.readFileSync(join(OUT_DIR, 'scripts/check-pr-title.mjs'), 'utf8')).toContain('conventional title');
+      // The rollback rides on the Dokku seam only.
+      expect(vol.existsSync(join(OUT_DIR, '.github/workflows/rollback-production-web.yml'))).toBe(false);
+    });
+
     it('leaves the simple path without the guard or a package.json edit', async () => {
       const { generateGithubActions } = await import('../../cli/generators/github-actions.js');
       await generateGithubActions('my-project', OUT_DIR, makeOptions());
       expect(vol.existsSync(join(OUT_DIR, 'scripts/verify-workflow-yaml.mjs'))).toBe(false);
+      expect(vol.existsSync(join(OUT_DIR, 'scripts/npm-audit-gate.mjs'))).toBe(false);
+      expect(vol.existsSync(join(OUT_DIR, '.github/workflows/pr-title.yml'))).toBe(false);
       expect(vol.existsSync(join(OUT_DIR, 'package.json'))).toBe(false);
     });
 
@@ -380,6 +409,9 @@ describe('generateGithubActions', () => {
       const staging = vol.readFileSync(join(OUT_DIR, '.github/workflows/deploy.yml'), 'utf8') as string;
       expect(staging).toContain('Deploy Staging');
       expect(vol.existsSync(join(OUT_DIR, '.github/workflows/deploy-production.yml'))).toBe(true);
+      const rollback = vol.readFileSync(join(OUT_DIR, '.github/workflows/rollback-production-web.yml'), 'utf8') as string;
+      expect(rollback).toContain('Roll Back Production Web');
+      expect(rollback).toContain('convex-url');
       for (const action of ['build-web-image', 'deploy-convex', 'deploy-dokku', 'smoke-check']) {
         expect(vol.existsSync(join(OUT_DIR, `.github/actions/${action}/action.yml`)), action).toBe(true);
       }
@@ -404,6 +436,8 @@ describe('generateGithubActions', () => {
         expect(content, wf).toContain('      - build\n');
         expect(content, wf).toContain('actions/smoke-check');
       }
+      const rollback = vol.readFileSync(join(OUT_DIR, '.github/workflows/rollback-production-web.yml'), 'utf8') as string;
+      expect(rollback).not.toContain('convex');
     });
 
     it('keeps the Convex deploy job on a convex backend', async () => {

@@ -16,6 +16,7 @@ const CONVEX = join(ROOT, 'templates/backend/convex');
 
 const INVALID_CODE: Answer = { convexError: { code: 'InvalidCode' } };
 const INVALID_CREDENTIALS: Answer = { convexError: { code: 'InvalidCredentials' } };
+const ACCOUNT_EXISTS: Answer = { convexError: { code: 'AccountExists' } };
 const SIGNED_IN: Answer = { tokens: true };
 const NOT_SIGNED_IN: Answer = { tokens: null };
 
@@ -198,6 +199,47 @@ describe('the generated Convex auth on the real @convex-dev/auth', { timeout: 30
 
     expect(backend.rows('users').map((user) => user.email)).toEqual([VICTIM]);
   });
+
+  it('keeps one account per mailbox, whatever capitals or spaces are typed', async () => {
+    expect(await password('signUp', { email: ' Victim@Example.COM ', password: 'victim-pass-1' })).toEqual(NOT_SIGNED_IN);
+    expect(await password('email-verification', { email: 'VICTIM@example.com', code: lastCode(VICTIM) })).toEqual(SIGNED_IN);
+
+    expect(await password('signUp', { email: VICTIM, password: 'victim-pass-2' })).toEqual(ACCOUNT_EXISTS);
+    expect(await password('signIn', { email: 'Victim@example.com', password: 'victim-pass-1' })).toEqual(SIGNED_IN);
+    expect(backend.rows('authAccounts').map((account) => account.providerAccountId)).toEqual([VICTIM]);
+    expect(backend.rows('users').map((user) => user.email)).toEqual([VICTIM]);
+  });
+
+  // The library counts wrong codes per address exactly as it is given. Under
+  // other spellings, guesses at one account's code would each start afresh.
+  it.each(['email-verification', 'reset-verification'])('%s counts wrong codes under every spelling against the one account', async (flow) => {
+    let code: string;
+    if (flow === 'reset-verification') {
+      await verifiedAccount(VICTIM, 'victim-pass-1');
+      code = await requestReset(VICTIM);
+    } else {
+      expect(await password('signUp', { email: VICTIM, password: 'victim-pass-1' })).toEqual(NOT_SIGNED_IN);
+      code = lastCode(VICTIM);
+    }
+    const wrong = code === '00000000' ? '11111111' : '00000000';
+    const spellings = ['VICTIM@EXAMPLE.COM', ` ${VICTIM}`, 'Victim@Example.com '];
+
+    for (let guess = 0; guess < 10; guess++) {
+      const attempt = await password(flow, { email: spellings[guess % spellings.length], code: wrong, newPassword: 'new-pass-1' });
+      expect(attempt).toEqual(INVALID_CODE);
+    }
+
+    // Ten wrong guesses lock the code out, even for its owner.
+    expect(await password(flow, { email: VICTIM, code, newPassword: 'new-pass-1' })).toEqual(INVALID_CODE);
+    expect(isVerified(VICTIM)).toBe(flow === 'reset-verification');
+  });
+
+  it('refuses a sign-up that names a phone beside the address, and sends nothing', async () => {
+    expect(await password('signUp', { email: VICTIM, phone: '+15550100', password: 'victim-pass-1' })).toEqual(INVALID_CREDENTIALS);
+
+    expect(backend.mailbox).toEqual([]);
+    expect(backend.rows('users')).toEqual([]);
+  });
 });
 
 describe('the library these tests run', () => {
@@ -209,7 +251,6 @@ describe('the library these tests run', () => {
 
     expect(devDependencies['@convex-dev/auth']).toBe(TEMPLATE_VERSIONS.convexDevAuth);
     expect(devDependencies['@auth/core']).toBe(TEMPLATE_VERSIONS.authCore);
-    expect(devDependencies.oslo).toBe(TEMPLATE_VERSIONS.oslo);
     expect(devDependencies.convex).toBe(TEMPLATE_VERSIONS.convex);
   });
 

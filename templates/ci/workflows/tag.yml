@@ -1,22 +1,32 @@
 name: Create Release Tag
 
-# Tags every product-relevant merge to main with the next semver (bump type
+# Tags every product-relevant push to main with the next semver (bump type
 # auto-detected from conventional commits) and creates a DRAFT GitHub release.
 # Publishing the draft is the deliberate go-live action — it triggers
-# deploy-production.yml.
+# deploy-production.yml, which deploys only a commit Deploy Staging deployed.
+#
+# It runs on `push` and tags the pushed commit, not on `pull_request: closed`
+# with the PR's merge commit. When a batch PR merges other PRs' branches,
+# GitHub marks those PRs merged too, and each would start a run on its own
+# merge commit in the middle of the batch: a draft could point at a partial
+# commit, and the concurrency group below, which keeps only the newest pending
+# run, could cancel the one for main's tip. One push is one run, on the commit
+# main points at, and deploy.yml runs on the same push, so the tag and staging
+# see one SHA.
 on:
-  pull_request:
-    types: [closed]
+  push:
     branches:
       - main
     paths:
-      - 'apps/**'
+      - 'apps/web/**'
       - 'convex/**'
       - 'packages/**'
       - 'package.json'
       # Kept in step with deploy.yml's trigger: whatever changes the staging
       # image must also cut a release, or it never reaches production. A
-      # lockfile-only merge (`npm audit fix`) is the usual case.
+      # lockfile-only merge (`npm audit fix`) is the usual case. And nothing
+      # else: deploy-production.yml deploys only a commit staging deployed, so
+      # a release staging never ran (a mobile-only change) could not go out.
       - 'package-lock.json'
       - '.npmrc'
       - 'nx.json'
@@ -33,7 +43,7 @@ on:
           - minor
           - major
       ref:
-        description: Branch or commit SHA to tag. Must resolve to a commit on main history.
+        description: Branch or commit SHA to tag. Must resolve to a commit on main history; a commit a v* tag already contains gets no new tag.
         required: false
         default: main
         type: string
@@ -45,11 +55,12 @@ on:
 jobs:
   tag:
     name: Create semantic release tag
-    if: github.event_name == 'workflow_dispatch' || github.event.pull_request.merged == true
     # ubuntu-slim: 1 vCPU at $0.002 a minute against $0.006 for 2-core x64. This
     # job reads git history and pushes one tag and ends in seconds, but every
     # job bills at least a whole minute.
     runs-on: ubuntu-slim
+    # Seconds of work; 5 caps a hung git push well below slim's 15-minute limit.
+    timeout-minutes: 5
     concurrency:
       group: create-release-tag
       cancel-in-progress: false
@@ -60,7 +71,7 @@ jobs:
       - name: Checkout target ref
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
-          ref: ${{ inputs.ref || github.event.pull_request.merge_commit_sha || github.sha }}
+          ref: ${{ inputs.ref || github.sha }}
           fetch-depth: 0
 
       - name: Fetch tags
@@ -73,7 +84,7 @@ jobs:
         env:
           RELEASE_TYPE: ${{ inputs.release_type || '' }}
           RELEASE_SUMMARY: ${{ inputs.summary || '' }}
-          TARGET_REF: ${{ inputs.ref || github.event.pull_request.merge_commit_sha || github.sha }}
+          TARGET_REF: ${{ inputs.ref || github.sha }}
         run: |
           # no-pipefail: the bump detection below pipes `git log` into `grep -q`,
           # which exits on its FIRST match and SIGPIPEs the writer. Under pipefail
@@ -86,6 +97,18 @@ jobs:
           if ! git merge-base --is-ancestor HEAD refs/remotes/origin/main; then
             echo "Ref '$TARGET_REF' is not on main history; only main lineage can be tagged" >&2
             exit 1
+          fi
+
+          # A commit a v* tag already contains has nothing new to release: a
+          # re-run, a run for an older push that a newer tag already covers, or
+          # a dispatch of main when its tip is tagged. Without this, a re-run
+          # cuts a second tag on the same commit. No `tag` output, so the
+          # draft-release step below is skipped. No pipe, so a failing git
+          # stops the step under `set -e`.
+          existing=$(git tag --contains HEAD --list 'v*')
+          if [ -n "$existing" ]; then
+            echo "::notice title=Already released::$(git rev-parse --short HEAD) is already in ${existing//$'\n'/, }; no new tag."
+            exit 0
           fi
 
           latest_tag=$(git tag --merged HEAD --list 'v[0-9]*' --sort=-version:refname | head -1 || true)
@@ -190,6 +213,7 @@ jobs:
           echo "target_sha=$target_sha" >> "$GITHUB_OUTPUT"
 
       - name: Create GitHub draft release
+        if: steps.release.outputs.tag != ''
         # The step outputs arrive through the environment like every other
         # value: an expression pasted into `run:` is text bash re-parses.
         env:

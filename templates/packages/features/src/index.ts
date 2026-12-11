@@ -10,6 +10,7 @@
 export { useAuth } from './auth/useAuth';
 export { AUTH_ERROR_CODES, type AuthErrorCode } from './auth/authErrors';
 export { useAuthErrorMessage } from './auth/useAuthErrorMessage';
+export { authHref, pathFromRedirect } from './auth/authRedirect';
 export { SignInScreen } from './auth/SignInScreen';
 export { SignUpScreen } from './auth/SignUpScreen';
 export { ForgotPasswordScreen } from './auth/ForgotPasswordScreen';

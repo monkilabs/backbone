@@ -1,5 +1,15 @@
 name: Deploy Production
 
+# The run's name records what a dispatch deployed and whether it asked to
+# bypass the production gate, so the Actions list shows both without opening
+# the run (the summary says whether the bypass was needed). A release run keeps
+# the name GitHub gives it, the release's.
+run-name: >-
+  ${{ github.event_name == 'release'
+  && (github.event.release.name || github.event.release.tag_name)
+  || format('Deploy Production {0}{1}', inputs.ref || github.ref_name,
+  inputs.bypass_reason != '' && format(' (gate bypass requested by {0})', github.triggering_actor) || '') }}
+
 on:
   release:
     types: [released]
@@ -7,6 +17,16 @@ on:
     inputs:
       ref:
         description: Tag, branch, or commit SHA to deploy. Must be on main history. Defaults to the workflow ref.
+        required: false
+        type: string
+      # The emergency override for the production gate in `prepare`. The run
+      # name says who asked for it, and the warning annotations and the job
+      # summary carry the reason.
+      bypass_reason:
+        description: >-
+          Emergency only. Deploy although staging has no successful run for this
+          commit, or a newer release already deployed. Say why, in 20 characters
+          or more; the run's annotations and summary record it.
         required: false
         type: string
 
@@ -32,16 +52,26 @@ env:
 # >>> convex-deploy
 # deploy-convex checks it out too, so what reaches the backend passed it as well.
 # <<< convex-deploy
+#
+# Every job has a timeout. This workflow's queue is never cancelled, so one
+# stalled step would hold every later production deploy for GitHub's six-hour
+# default. Each limit is several times a slow healthy run, and matches
+# deploy.yml.
 jobs:
   prepare:
     name: Prepare (once)
     runs-on: ubuntu-24.04
+    timeout-minutes: 15
     environment: production
     permissions:
       contents: read
+      actions: read # the gate reads Deploy Staging and Deploy Production runs
     outputs:
       sha: ${{ steps.deploy-ref.outputs.sha }}
       image_tag: ${{ steps.deploy-ref.outputs.image_tag }}
+      staging_run: ${{ steps.gate.outputs.staging_run }}
+      previous_release: ${{ steps.gate.outputs.previous_release }}
+      gate: ${{ steps.gate.outputs.gate }}
     steps:
       - name: Resolve checkout ref
         id: checkout-ref
@@ -94,6 +124,181 @@ jobs:
           echo "image_tag=$image_tag" >> "$GITHUB_OUTPUT"
           echo "Production deploy SHA: $deploy_sha"
           echo "Production image tag: $image_tag"
+
+      # THE PRODUCTION GATE. Production deploys a commit only after Deploy
+      # Staging deployed that same commit and its smoke check passed. Without
+      # it, a published release goes out whatever staging made of it,
+      # including a commit whose staging deploy failed.
+      # >>> convex-deploy
+      #
+      # It also refuses a commit OLDER than a release whose Convex functions
+      # were already pushed. Re-dispatching an old tag, or publishing an old
+      # draft after a newer release, would otherwise rebuild the old image AND
+      # push the old Convex functions over data the newer ones wrote. A release
+      # counts once its Deploy Convex job ran, in any attempt and however it
+      # ended, even when the website flip after it failed: Convex may be newer
+      # from then on. A website rollback is rollback-production-web.yml, which
+      # leaves Convex alone.
+      # <<< convex-deploy
+      #
+      # It reads the Actions API with this run's own token. Only release runs
+      # count: a dispatch run's head_sha is the branch it was dispatched from,
+      # not the commit it deployed. Fails closed: an API answer that cannot be
+      # read, or a commit git cannot place, stops the deploy.
+      #
+      # bypass_reason (dispatch only) turns the refusals into warnings, for an
+      # emergency. Shell note: GitHub runs this as `bash -eo pipefail`, so
+      # every command that may fail sits in an `if`.
+      - name: Production gate
+        id: gate
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          SHA: ${{ steps.deploy-ref.outputs.sha }}
+          EVENT: ${{ github.event_name }}
+          ACTOR: ${{ github.triggering_actor }}
+          BYPASS_REASON: ${{ github.event.inputs.bypass_reason || '' }}
+          # >>> convex-deploy
+          # The `name:` of the job below that pushes the Convex functions.
+          CONVEX_JOB: Deploy Convex
+          # <<< convex-deploy
+        run: |
+          set -uo pipefail
+          summary="${GITHUB_STEP_SUMMARY:-/dev/null}"
+          raw=""
+          reason=""
+          if [ "$EVENT" = workflow_dispatch ]; then
+            raw="${BYPASS_REASON:-}"
+            # One line: the reason is quoted in workflow commands below.
+            reason="$(printf '%s' "$raw" | tr -s '[:space:]' ' ' | sed 's/^ //; s/ $//')"
+          fi
+          # A reason that is there but too short is refused, not ignored, so
+          # the run name ("gate bypass requested") and the outcome agree.
+          if [ -n "$raw" ] && [ "${#reason}" -lt 20 ]; then
+            echo "::error::bypass_reason has ${#reason} characters. Say why the production gate must be bypassed, in 20 or more."
+            exit 1
+          fi
+
+          problems=""
+          problem() { problems="${problems}${1}"$'\n'; }
+
+          # 1. Deploy Staging succeeded for this exact commit. Any successful
+          # run counts, whatever later runs of the same commit did.
+          staging_run=""
+          if runs="$(gh api "repos/${REPO}/actions/workflows/deploy.yml/runs?head_sha=${SHA}&per_page=100")" &&
+            staging_run="$(printf '%s' "$runs" | jq -er '[.workflow_runs[] | select(.conclusion == "success")][0].html_url // ""')"; then
+            if [ -z "$staging_run" ]; then
+              seen="$(printf '%s' "$runs" | jq -r '[.workflow_runs[] | "\(.conclusion // .status) \(.html_url)"] | if length == 0 then "none" else join(", ") end')" || seen="unreadable"
+              problem "Deploy Staging has no successful run for ${SHA} (its runs: ${seen}). Production deploys only a commit staging deployed and smoke-checked. If a run is in progress, wait for it and re-run this job; otherwise release a commit staging deployed."
+            fi
+          else
+            staging_run=""
+            problem "Could not read the Deploy Staging runs of ${SHA}, so nothing shows staging deployed it."
+          fi
+
+          previous=""
+          # >>> convex-deploy
+          # 2. No release that contains this commit has pushed its Convex
+          # functions. Newest first; the first fully successful release that
+          # neither is this commit nor contains it is the one production ran
+          # before this deploy, the rollback target the summary names.
+          #
+          # A run that did not succeed counts when its Convex job RAN, in any
+          # attempt and whatever its conclusion: the push happens mid-job, so a
+          # job that then failed, timed out or was cancelled may still have
+          # pushed. A false refusal there is what the bypass is for. Its jobs
+          # are read BEFORE git is asked about its commit: a run refused by
+          # `prepare` (a tag cut off main) can name a commit this clone does
+          # not have, and must not block every release. A run whose Convex job
+          # ran passed the main-history check, so git knows its commit, and a
+          # git error there is a real refusal.
+          newer=""
+          newer_note=""
+          if runs="$(gh api "repos/${REPO}/actions/workflows/deploy-production.yml/runs?event=release&status=completed&per_page=100")" &&
+            list="$(printf '%s' "$runs" | jq -er '.workflow_runs | map("\(.id) \(.head_sha) \(.head_branch) \(.conclusion)") | join("\n")')"; then
+            while read -r run_id run_sha run_tag run_result; do
+              if [ -z "$run_sha" ] || [ "$run_sha" = "$SHA" ]; then continue; fi
+              if [ "$run_result" != success ]; then
+                if jobs="$(gh api "repos/${REPO}/actions/runs/${run_id}/jobs?filter=all&per_page=100")" &&
+                  ran="$(printf '%s' "$jobs" | jq -er --arg job "$CONVEX_JOB" '[.jobs[] | select(.name == $job and .conclusion != null and .conclusion != "skipped")] | length')"; then
+                  if [ "$ran" = 0 ]; then continue; fi
+                else
+                  problem "Could not read the jobs of release ${run_tag}'s run ${run_id}, so nothing shows its Convex functions were not pushed."
+                  continue
+                fi
+              fi
+              # Exit 1 is "not an ancestor"; anything else is git failing to
+              # answer, which must not read as "not newer".
+              if git merge-base --is-ancestor "$SHA" "$run_sha" 2>/dev/null; then
+                newer="${run_tag} (${run_sha})"
+                if [ "$run_result" != success ]; then
+                  newer_note=" (its run's conclusion: ${run_result}; its ${CONVEX_JOB} job ran)"
+                fi
+                break
+              else
+                rc=$?
+                if [ "$rc" -ne 1 ]; then
+                  problem "Could not tell whether release ${run_tag} (${run_sha}) contains ${SHA}: git merge-base exited ${rc}."
+                elif [ -z "$previous" ] && [ "$run_result" = success ]; then
+                  previous="$run_tag"
+                fi
+              fi
+            done <<RUNS
+          $list
+          RUNS
+            if [ -n "$newer" ]; then
+              problem "Release ${newer} already pushed its Convex functions to production${newer_note}, and it contains ${SHA}. Deploying this older commit would put its Convex functions back over data the newer ones wrote. To put the website back, run Roll Back Production Web; to undo a Convex change, revert it on main and release the revert."
+            fi
+          else
+            problem "Could not read the earlier Deploy Production runs, so nothing shows ${SHA} is not older than what production runs."
+          fi
+          # <<< convex-deploy
+
+          echo "staging_run=${staging_run}" >> "$GITHUB_OUTPUT"
+          echo "previous_release=${previous}" >> "$GITHUB_OUTPUT"
+
+          if [ -z "$problems" ]; then
+            echo "gate=passed" >> "$GITHUB_OUTPUT"
+            echo "staging deployed ${SHA}: ${staging_run}"
+            {
+              echo "### Production gate passed"
+              echo
+              echo "- Deploy Staging deployed \`${SHA}\`: ${staging_run}"
+              # >>> convex-deploy
+              echo "- Release deployed before this one: \`${previous:-none found}\`"
+              # <<< convex-deploy
+            } >> "$summary"
+            exit 0
+          fi
+
+          if [ -z "$reason" ]; then
+            while IFS= read -r p; do
+              if [ -n "$p" ]; then echo "::error title=Production gate::$p"; fi
+            done <<PROBLEMS
+          $problems
+          PROBLEMS
+            echo "Emergency only: dispatch Deploy Production with bypass_reason, which the run records." >&2
+            exit 1
+          fi
+
+          echo "gate=bypassed" >> "$GITHUB_OUTPUT"
+          {
+            echo "### Production gate BYPASSED"
+            echo
+            echo "- By: @${ACTOR}"
+            echo "- Reason: ${reason}"
+            echo "- What the gate found:"
+          } >> "$summary"
+          while IFS= read -r p; do
+            if [ -n "$p" ]; then
+              echo "::warning title=Production gate bypassed::$p"
+              echo "  - $p" >> "$summary"
+            fi
+          done <<PROBLEMS
+          $problems
+          PROBLEMS
+          echo "::warning title=Production gate bypassed::by ${ACTOR}: ${reason}"
 
       # ⚠️ FAIL-CLOSED PLANE CHECK. NEXT_PUBLIC_* is inlined into the client
       # bundle at BUILD time, so the image IS the plane — no runtime env var or
@@ -148,6 +353,7 @@ jobs:
     name: Build + sign
     needs: prepare
     runs-on: ubuntu-24.04
+    timeout-minutes: 30
     environment: production
     # The release identity: what cosign signed and what the dokku seam deploys.
     # A step output is job-local, so publish it.
@@ -198,6 +404,7 @@ jobs:
     name: Deploy Convex
     needs: [prepare, build]
     runs-on: ubuntu-24.04
+    timeout-minutes: 30
     environment: production
     permissions:
       contents: read
@@ -222,11 +429,13 @@ jobs:
   deploy:
     name: Deploy production
     needs:
+      - prepare
       - build
       # >>> convex-deploy
       - deploy-convex
       # <<< convex-deploy
     runs-on: ubuntu-24.04
+    timeout-minutes: 20
     environment: production
     # contents: read for the checkout only. No packages scope: the signature
     # is read with GHCR_READ_TOKEN, because GITHUB_TOKEN is refused for a
@@ -266,6 +475,38 @@ jobs:
           registry-password: ${{ secrets.GHCR_READ_TOKEN }}
           access-client-id: ${{ vars.DOKKU_ACCESS_CLIENT_ID }}
           access-client-secret: ${{ secrets.DOKKU_ACCESS_CLIENT_SECRET }}
+
+      # The record a rollback starts from: which digest went live, from which
+      # commit, and what ran before. Written before the smoke check, so a
+      # deploy that then fails it still says what it put live.
+      - name: Record what production now runs
+        shell: bash
+        env:
+          DIGEST: ${{ needs.build.outputs.digest }}
+          IMAGE_REPO: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}
+          SHA: ${{ needs.prepare.outputs.sha }}
+          IMAGE_TAG: ${{ needs.prepare.outputs.image_tag }}
+          STAGING_RUN: ${{ needs.prepare.outputs.staging_run }}
+          PREVIOUS_RELEASE: ${{ needs.prepare.outputs.previous_release }}
+          GATE: ${{ needs.prepare.outputs.gate }}
+        run: |
+          set -euo pipefail
+          {
+            echo "### Production now runs"
+            echo
+            echo "- Image: \`${IMAGE_REPO}@${DIGEST}\`"
+            echo "- Commit: \`${SHA}\` (image tag \`${IMAGE_TAG}\`)"
+            echo "- Production gate: ${GATE:-unknown}; staging run: ${STAGING_RUN:-none}"
+            echo
+            echo "To put this website build back later, run **Roll Back Production Web** with image \`${DIGEST}\`."
+            if [ -n "${PREVIOUS_RELEASE:-}" ]; then
+              echo "To put back the release that ran before this one, run it with image \`${PREVIOUS_RELEASE}\`."
+            fi
+            # >>> convex-deploy
+            echo "That rolls back the website only. To undo a Convex change, revert it on main and release the revert."
+            # <<< convex-deploy
+          } >> "$GITHUB_STEP_SUMMARY"
+          echo "::notice title=Production now runs::${IMAGE_REPO}@${DIGEST} from ${SHA}"
 
       # Nothing verified a deploy before this: the flip reports success once
       # the container accepts a connection, whether or not it serves.

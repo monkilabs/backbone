@@ -1,8 +1,8 @@
-import { alphabet, generateRandomString } from 'oslo/crypto';
 import { internal } from './_generated/api';
 import { passwordResetEmail } from '../packages/email/src/templates';
 import { sendEmail } from '../packages/email/src/resend';
 import { codeMustBelongToEmail } from './ResendOTP';
+import { DIGIT_ALPHABET, randomString } from './random';
 
 type ActionCtxLike = {
   runQuery: (ref: unknown, args: unknown) => Promise<unknown>;
@@ -40,17 +40,18 @@ export const ResendOTPPasswordReset = {
       // still pending when the action returns may never run.
       await ctx.runMutation(internal.emailLocale.deleteLocale, { email });
     }
-    const { subject, html } = passwordResetEmail(token, locale);
+    const { subject, html, text } = passwordResetEmail(token, locale);
     await sendEmail({
       to: email,
       subject,
       html,
+      text,
       apiKey: process.env.AUTH_RESEND_KEY ?? '',
       from: process.env.AUTH_EMAIL_FROM ?? 'noreply@example.com',
       timeoutMs: RESET_SEND_TIMEOUT_MS,
     });
   },
   generateVerificationToken() {
-    return generateRandomString(8, alphabet('0-9'));
+    return randomString(8, DIGIT_ALPHABET);
   },
 };

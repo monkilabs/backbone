@@ -155,12 +155,11 @@ describe('generateConvex', () => {
     expect(pkg.dependencies?.convex).toBe('^1.51.2');
     // A caret on 0.0.x pins one release: convex/auth.ts wraps the library's
     // internals, so a newer one must be checked before projects get it.
-    expect(pkg.dependencies?.['@convex-dev/auth']).toBe('^0.0.99');
-    // 0.0.99's peer range.
+    expect(pkg.dependencies?.['@convex-dev/auth']).toBe('^0.0.100');
+    // 0.0.100's peer range.
     expect(pkg.dependencies?.['@auth/core']).toBe('^0.41.2');
-    // The code senders import oslo/crypto, which @convex-dev/auth no longer
-    // brings along since it moved to @oslojs.
-    expect(pkg.dependencies?.oslo).toBe('^1.2.1');
+    // The codes come from convex/random.ts: the deprecated oslo is gone.
+    expect(pkg.dependencies).not.toHaveProperty('oslo');
   });
 
   it('adds `npm run db:setup`, as a root script that Convex never bundles', async () => {
@@ -220,6 +219,27 @@ describe('generateConvex', () => {
 
       expect(vol.existsSync(join(OUT_DIR, 'convex', 'jest.config.ts'))).toBe(false);
       expect(vol.existsSync(join(OUT_DIR, 'convex', '__tests__'))).toBe(false);
+    });
+
+    // Nx's module-boundary rule refuses a relative import of another project,
+    // and convex/ has no alias; Turborepo does not load the rule, and ESLint
+    // fails on a disable comment for a rule it does not know.
+    it("lets the web app's auth actions import the generated api past Nx's boundary rule only", async () => {
+      const authActions = () =>
+        vol.readFileSync(join(OUT_DIR, 'apps', 'web', 'src', 'lib', 'auth-actions.ts'), 'utf8') as string;
+      const { generateConvex } = await import('../../cli/generators/convex.js');
+
+      vol.fromJSON({ ...TEMPLATE_FILES, ...HARNESS_FILES, [join(OUT_DIR, 'package.json')]: INITIAL_ROOT_PKG });
+      await generateConvex('my-project', OUT_DIR, { ...DEFAULT_OPTIONS, monorepo: 'nx' as const });
+      expect(authActions()).toMatch(
+        /\n\/\/ eslint-disable-next-line @nx\/enforce-module-boundaries -- .+\nimport \{ api \} from '\.\.\/\.\.\/\.\.\/\.\.\/convex\/_generated\/api';\n/,
+      );
+
+      vol.reset();
+      vol.fromJSON({ ...TEMPLATE_FILES, [join(OUT_DIR, 'package.json')]: INITIAL_ROOT_PKG });
+      await generateConvex('my-project', OUT_DIR, DEFAULT_OPTIONS);
+      expect(authActions()).toContain("import { api } from '../../../../convex/_generated/api';");
+      expect(authActions()).not.toContain('eslint-disable');
     });
 
     it('throws for an Nx repo when the harness template is missing', async () => {

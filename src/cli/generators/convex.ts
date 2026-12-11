@@ -24,6 +24,30 @@ const NX_TEST_TEMPLATE_DIR = join(TEMPLATE_DIR, '..', 'convex-nx');
 const SCRIPTS_TEMPLATE_DIR = join(TEMPLATE_DIR, '..', 'convex-scripts');
 const SCRIPTS = ['db-setup.mjs', 'e2e-backend.sh', 'e2e-email-sink.mjs'];
 
+const GENERATED_API_IMPORT = "import { api } from '../../../../convex/_generated/api';";
+
+/**
+ * The web app's auth actions. In an Nx repo the module-boundary rule refuses
+ * a relative import of another project, and convex/ has no lib alias; the
+ * preset routes the generated api through its api lib, which this scaffold
+ * does not have. Only Nx loads the rule, and ESLint fails on a disable
+ * comment that names a rule it does not know.
+ */
+function convexAuthActions(monorepo: CliOptions['monorepo']): string {
+  if (monorepo !== 'nx') return CONVEX_AUTH_ACTIONS;
+  if (!CONVEX_AUTH_ACTIONS.includes(GENERATED_API_IMPORT)) {
+    throw new Error('[Convex] auth-actions.ts no longer imports the generated api as expected');
+  }
+  return CONVEX_AUTH_ACTIONS.replace(
+    GENERATED_API_IMPORT,
+    [
+      '// The only way in: convex/ is not a lib with an alias.',
+      '// eslint-disable-next-line @nx/enforce-module-boundaries -- the generated Convex api, by relative path',
+      GENERATED_API_IMPORT,
+    ].join('\n'),
+  );
+}
+
 const CONVEX_SHIM = `// Auto-generated — do not edit
 export { ConvexProvider, useConvex, useQuery, useMutation } from 'convex/react';
 `;
@@ -322,7 +346,7 @@ export async function generateConvex(
   await mkdir(libDir, { recursive: true });
   await writeFile(join(libDir, 'backend.ts'), CONVEX_SHIM, 'utf8');
 
-  await writeFile(join(libDir, 'auth-actions.ts'), CONVEX_AUTH_ACTIONS, 'utf8');
+  await writeFile(join(libDir, 'auth-actions.ts'), convexAuthActions(options.monorepo), 'utf8');
 
   const appDir = join(outDir, 'apps', 'web', 'src', 'app');
   await mkdir(appDir, { recursive: true });
@@ -348,7 +372,6 @@ export async function generateConvex(
     convex: TEMPLATE_VERSIONS.convex,
     '@convex-dev/auth': TEMPLATE_VERSIONS.convexDevAuth,
     '@auth/core': TEMPLATE_VERSIONS.authCore,
-    oslo: TEMPLATE_VERSIONS.oslo,
   };
   pkg.dependencies = { ...pkg.dependencies, ...convexDeps };
   pkg.scripts = { ...(pkg.scripts as Record<string, string> | undefined), 'db:setup': 'node scripts/db-setup.mjs' };

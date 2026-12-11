@@ -2,6 +2,7 @@ import { ConvexError } from 'convex/values';
 import { convexAuth, retrieveAccount } from '@convex-dev/auth/server';
 import { Password } from '@convex-dev/auth/providers/Password';
 import { internal } from './_generated/api';
+import { normalizeAuthEmail } from './authEmail';
 import { MAX_EMAIL_LENGTH } from './emailLocale';
 import { ResendOTP } from './ResendOTP';
 import { RESET_SEND_TIMEOUT_MS, ResendOTPPasswordReset } from './ResendOTPPasswordReset';
@@ -17,8 +18,10 @@ const CREDENTIAL_ERRORS = new Set(['InvalidAccountId', 'InvalidSecret', 'TooMany
 
 // The library's plain errors for an emailed code that doesn't verify: wrong,
 // expired or already used. Redacted to "Server Error" too, a typo would read
-// as an outage.
-const CODE_ERRORS = new Set(['Invalid code', 'Could not verify code']);
+// as an outage. Since 0.0.100 email-verification refuses an address whose
+// account is already verified before it looks at the code. Answered as it
+// is, that would tell a caller which addresses have a verified account.
+const CODE_ERRORS = new Set(['Invalid code', 'Could not verify code', 'Email is already verified']);
 
 // The library's plain errors when two sign-ups for one address race each
 // other and the second finds the first's account: the address is taken, and
@@ -114,7 +117,7 @@ async function resetWithoutTells(ctx: unknown, email: string | undefined, reset:
     if (email !== undefined && email.length > MAX_EMAIL_LENGTH) return null;
     if (email !== undefined) {
       await (ctx as ActionCtxLike).runMutation(internal.rateLimit.guard, {
-        identifier: `otp-reset:${email.trim().toLowerCase()}`,
+        identifier: `otp-reset:${normalizeAuthEmail(email)}`,
         maxAttempts: RESET_EMAILS_PER_DAY,
         windowMs: DAY_MS,
       });
@@ -127,6 +130,16 @@ async function resetWithoutTells(ctx: unknown, email: string | undefined, reset:
     const left = RESET_MIN_DURATION_MS - (Date.now() - started);
     if (left > 0) await sleep(left);
   }
+}
+
+/**
+ * Whether a request names one account by one address. Without an address the
+ * library counts no wrong codes, and given `phone` it sends the code to that
+ * value instead; a string longer than any mailbox can have no account.
+ */
+function namesOneAddress(params: Params): params is Params & { email: string } {
+  const { email, phone } = params;
+  return typeof email === 'string' && email.trim() !== '' && email.length <= MAX_EMAIL_LENGTH && phone === undefined;
 }
 
 /**
@@ -162,8 +175,18 @@ export function passwordWithSafeErrors(config: PasswordConfig): ReturnType<typeo
   if (!options || typeof authorize !== 'function') {
     throw new Error('@convex-dev/auth changed: Password() has no options.authorize to wrap');
   }
-  options.authorize = async (params: Params, ctx: unknown, ...rest: unknown[]) => {
-    const flow = params?.flow;
+  options.authorize = async (given: Params, ctx: unknown, ...rest: unknown[]) => {
+    const request: Params = given !== null && typeof given === 'object' ? given : {};
+    const flow = request.flow;
+    if (!namesOneAddress(request)) {
+      // A reset answers as every reset does; nothing is counted or sent.
+      if (flow === 'reset') return resetWithoutTells(ctx, undefined, async () => null);
+      throw new ConvexError({ code: typeof flow === 'string' && CODE_FLOWS.has(flow) ? 'InvalidCode' : 'InvalidCredentials' });
+    }
+    // Every flow goes on with the address in its one spelling. The library
+    // counts wrong codes per address exactly as it is given, so another
+    // spelling of the same account would start a fresh count.
+    const params: Params = { ...request, email: normalizeAuthEmail(request.email) };
     if (flow === 'reset') {
       const { id } = await accountOf(config, params, ctx);
       // A reset only sends a code. Given one, the library would redeem it and
@@ -215,5 +238,13 @@ export function passwordWithSafeErrors(config: PasswordConfig): ReturnType<typeo
 }
 
 export const { auth, signIn, signOut, store } = convexAuth({
-  providers: [passwordWithSafeErrors({ verify: ResendOTP, reset: ResendOTPPasswordReset })],
+  providers: [
+    passwordWithSafeErrors({
+      // One account per mailbox, whatever capitals or spaces were typed: the
+      // account is stored, and looked up, under the address in one spelling.
+      profile: (params) => ({ email: normalizeAuthEmail(String(params.email)) }),
+      verify: ResendOTP,
+      reset: ResendOTPPasswordReset,
+    }),
+  ],
 });
