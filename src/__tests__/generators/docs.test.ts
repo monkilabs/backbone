@@ -165,9 +165,22 @@ describe('selectDocBlocks', () => {
     ['an unclosed block', '<!-- >>> hosted -->\nx', /unclosed block "hosted"/],
     ['a close with no open', 'x\n<!-- <<< hosted -->', /closes no open block/],
     ['crossed blocks', '<!-- >>> hosted -->\n<!-- >>> convex -->\n<!-- <<< hosted -->\n<!-- <<< convex -->', /closes no open block/],
+    ['an indented marker', '  <!-- >>> hosted -->\nx\n<!-- <<< hosted -->', /malformed block marker "<!-- >>> hosted -->"/],
+    ['a marker without its first space', '<!-- >>>hosted -->\nx\n<!-- <<< hosted -->', /malformed block marker/],
+    ['a marker without its last space', '<!-- >>> hosted-->\nx\n<!-- <<< hosted -->', /malformed block marker/],
+    ['a marker with text after it', '<!-- >>> hosted --> note\nx\n<!-- <<< hosted -->', /malformed block marker/],
+    ['a closing marker written off', '<!-- >>> hosted -->\nx\n<!--<<< hosted -->', /malformed block marker/],
   ])('throws on %s', async (_, content, error) => {
     const { selectDocBlocks } = await import('../../cli/generators/docs.js');
     expect(() => selectDocBlocks(content, makeOptions())).toThrow(error);
+  });
+
+  it('reads markers in a CRLF file and keeps its line endings', async () => {
+    const { selectDocBlocks } = await import('../../cli/generators/docs.js');
+    const crlf = template.replaceAll('\n', '\r\n');
+    expect(selectDocBlocks(crlf, makeOptions({ deployment: 'vercel', backend: 'convex', mobile: 'none' }))).toBe(
+      'shared\r\nvercel or netlify\r\nend',
+    );
   });
 
   it('applies to every docs template the generator writes', async () => {

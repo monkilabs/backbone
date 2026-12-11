@@ -46,18 +46,25 @@ function docBlocks(options: CliOptions): Record<string, boolean> {
 
 /**
  * Keeps the blocks that apply and drops the rest, marker lines either way. A
- * block inside a dropped one goes with it. An unknown or unclosed marker
- * throws: left in, it would ship text meant for another stack.
+ * block inside a dropped one goes with it. An unknown, unclosed or malformed
+ * marker throws: left in, it would ship text meant for another stack. CRLF
+ * line endings are kept as they are.
  */
 export function selectDocBlocks(content: string, options: CliOptions, file = 'docs template'): string {
   const applies = docBlocks(options);
   const out: string[] = [];
   const open: string[] = [];
   let dropped = 0;
-  for (const line of content.split('\n')) {
+  for (const raw of content.split('\n')) {
+    const line = raw.endsWith('\r') ? raw.slice(0, -1) : raw;
     const marker = line.match(/^<!-- (>>>|<<<) ([\w-]+) -->$/);
     if (!marker) {
-      if (dropped === 0) out.push(line);
+      // An indented marker, or one missing a space, would pass as text and
+      // ship both its own markers and the block it was meant to drop.
+      if (/<!--\s*(>>>|<<<)/.test(line)) {
+        throw new Error(`[docs] ${file}: malformed block marker "${line.trim()}": write "<!-- >>> name -->" alone on its line`);
+      }
+      if (dropped === 0) out.push(raw);
       continue;
     }
     const [, edge, name] = marker;
