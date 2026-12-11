@@ -59,7 +59,7 @@ runs:
   using: composite
   steps:
     - name: Setup Node.js
-      uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7
+      uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
       with:
         node-version: ${{ inputs.node-version }}
         # No `cache: 'npm'`: it would duplicate the node_modules cache below.
@@ -218,6 +218,12 @@ runs:
         CONVEX_DEPLOY_KEY: ${{ inputs.convex-deploy-key }}
         CONVEX_SELF_HOSTED_URL: ${{ inputs.convex-self-hosted-url }}
         CONVEX_SELF_HOSTED_ADMIN_KEY: ${{ inputs.convex-self-hosted-admin-key }}
+        # A deploy that stalls without erroring would hold the job, and with it
+        # every later production deploy, until the job's timeout. A healthy
+        # push takes about a minute; ten leave room for an index backfill on a
+        # large table. `timeout` signals the whole process group, so the node
+        # process npx starts is stopped too.
+        ATTEMPT_TIMEOUT_SECS: '600'
       run: |
         # ⚠️ `set +e` IS LOAD-BEARING. A composite's `shell: bash` runs
         # `bash -eo pipefail {0}`, and `set -uo pipefail` does NOT clear -e —
@@ -239,13 +245,22 @@ runs:
         while : ; do
           attempt=$(( attempt + 1 ))
           echo "::group::convex deploy — attempt ${attempt}/${max}"
-          npx convex deploy 2>&1 | tee "$log"
+          timeout -k 30 "$ATTEMPT_TIMEOUT_SECS" npx convex deploy 2>&1 | tee "$log"
           code=$?
           echo '::endgroup::'
           [ "$code" -eq 0 ] && {
             [ "$attempt" -gt 1 ] && echo "::notice::convex deploy succeeded on attempt ${attempt}"
             exit 0
           }
+          # 124: timeout stopped it; 137: it ignored that and was killed 30 s
+          # later (or the system killed it, which the same message covers).
+          # Not retried: a stall is not the quick gateway error the retries
+          # below are for, and three more would hold the job for half an hour.
+          # Pushing the same code again is safe once someone has looked.
+          if [ "$code" -eq 124 ] || [ "$code" -eq 137 ]; then
+            echo "::error::convex deploy was stopped (exit ${code}, attempt ${attempt}): it did not finish within ${ATTEMPT_TIMEOUT_SECS}s, or was killed. The backend may have applied the push anyway. Check it answers, then re-run this job: pushing the same code twice is safe."
+            exit 1
+          fi
           # 50[234] are the standard gateway errors; 52[0-7] and 530 are
           # CLOUDFLARE's origin-side codes, which are the ones that actually fire
           # when a self-hosted backend sits behind a proxied hostname. 500/501

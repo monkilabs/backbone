@@ -112,6 +112,47 @@ jobs:
       - name: Typecheck affected projects
         run: npx tsx scripts/nx-affected.ts --target=typecheck --base=origin/main --head=HEAD
 
+      # coverage-baseline.json in this checkout is the pull request's own
+      # copy, so a pull request could lower it, or delete a project's entry,
+      # and the coverage check stayed green. This fetches main's copy for the
+      # check to use as a floor the pull request cannot touch.
+      #
+      # Main's copy as of the commit this branch was cut from, not main's tip:
+      # this job measures the branch tip, which lacks whatever main merged
+      # since, and main's ratchet rises after most merges, so the tip's numbers
+      # would fail branches that changed nothing until they were rebased. The
+      # clone is shallow and cannot find that commit itself, so GitHub's
+      # compare API names it.
+      #
+      # It also compares this branch's whole coverage-baseline.json with main's,
+      # before any test runs (`--floor-only`). A pull request that changes only
+      # that file affects no Nx project, so no test-coverage run below would
+      # read the floor, and the lowered number, or the removed project, would
+      # land on main and become every later branch's floor.
+      #
+      # Everything here runs from the pull request's own checkout (this
+      # workflow, check-coverage.ts, the ratchet), so a pull request that edits
+      # them can switch this off; only the floor's numbers are out of its
+      # reach. A failed `gh` call ends the step under `-e` before any ::error::
+      # line; the step is red either way.
+      - name: Read main's coverage baseline as the floor, and check this branch's against it
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          head=$(git rev-parse HEAD)
+          fork=$(gh api "repos/${GITHUB_REPOSITORY}/compare/main...${head}?per_page=1" --jq .merge_base_commit.sha)
+          if ! printf '%s' "$fork" | grep -qE '^[0-9a-f]{40}$'; then
+            echo "::error::GitHub did not name the commit this branch was cut from main (got '${fork}')."
+            exit 1
+          fi
+          floor="$RUNNER_TEMP/coverage-baseline-floor.json"
+          gh api "repos/${GITHUB_REPOSITORY}/contents/coverage-baseline.json?ref=${fork}" \
+            -H 'Accept: application/vnd.github.raw+json' > "$floor"
+          echo "COVERAGE_BASELINE_FLOOR=$floor" >> "$GITHUB_ENV"
+          echo "Coverage floor: coverage-baseline.json at ${fork}, where this branch was cut from main."
+          COVERAGE_BASELINE_FLOOR="$floor" npx tsx scripts/check-coverage.ts --floor-only
+
       - name: Run tests with coverage
         # --parallel=1: check-coverage.ts rewrites coverage-baseline.json after
         # every project, and a second project's check reading it mid-write
@@ -152,6 +193,18 @@ jobs:
             .nx/cache
             .nx/workspace-data
           key: ${{ steps.setup.outputs.nx-cache-primary-key }}
+
+      # Nothing else in CI looks at advisories: a vulnerable production
+      # dependency would merge and deploy green, and the only signal would be a
+      # Dependabot alert someone has to read. GitHub's dependency review and
+      # CodeQL need GitHub Advanced Security on a private repository, so this
+      # is the check every plan can run. It fails on a high or critical
+      # advisory that npm-audit-allowlist.json does not accept, and on an
+      # expired entry there. npm audit reads package-lock.json and asks the
+      # registry. Last, and after any earlier failure, so it always reports.
+      - name: Audit production dependencies
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        run: node scripts/npm-audit-gate.mjs
 
   e2e:
     name: E2E Tests
@@ -263,7 +316,7 @@ jobs:
 
       - name: Upload Playwright report
         if: failure()
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: playwright-report
           # Parent dir captures every per-app e2e report.

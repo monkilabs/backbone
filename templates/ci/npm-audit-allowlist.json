@@ -1,0 +1,9 @@
+{
+  "//": [
+    "High and critical advisories in production dependencies that CI's audit (scripts/npm-audit-gate.mjs, `npm audit --omit=dev --audit-level=high`) lets through, each for a reason a reviewer agreed with.",
+    "Every entry has `id` (the GHSA id npm audit reports), `reason` (why it cannot reach a user, or what fixes it and when) and `reviewBy` (YYYY-MM-DD, at most 92 days ahead). `package` is for the reader.",
+    "Once `reviewBy` has passed the check fails: look again, then fix it, remove the entry, or renew it with a new date and the reason it still holds.",
+    "An entry npm audit no longer reports only warns: remove it. Moderate and low advisories are not gated and need no entry."
+  ],
+  "advisories": []
+}

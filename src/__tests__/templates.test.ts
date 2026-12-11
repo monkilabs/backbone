@@ -202,7 +202,8 @@ describe('templates/ci deploy seam', () => {
       expect(convex, wf).toContain(`plane: ${plane}`);
       // The check compares the credentials with the URL the image was built with.
       expect(convex, wf).toContain('convex-url: ${{ vars.NEXT_PUBLIC_CONVEX_URL }}');
-      expect(found.get('deploy'), wf).toMatch(/needs:\n\s+- build\n(.*\n)*?\s+- deploy-convex\n/);
+      // Production's deploy job also needs `prepare`, whose outputs it records.
+      expect(found.get('deploy'), wf).toMatch(/needs:\n(\s+- prepare\n)?\s+- build\n(.*\n)*?\s+- deploy-convex\n/);
       expect(found.get('prepare'), wf).not.toMatch(/convex deploy|deploy-convex/);
       expect(found.get('build'), wf).not.toMatch(/convex deploy|deploy-convex/);
     }

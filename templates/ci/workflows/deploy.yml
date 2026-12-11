@@ -45,10 +45,15 @@ env:
 # Between them, deploy-convex pushes the Convex functions: the first
 # irreversible step, so it waits for the image.
 # <<< convex-deploy
+#
+# Every job has a timeout: without one a stalled step holds the job for
+# GitHub's six-hour default. Each is several times a slow healthy run, and the
+# same as in deploy-production.yml.
 jobs:
   prepare:
     name: Prepare (once)
     runs-on: ubuntu-24.04
+    timeout-minutes: 15
     environment: staging
     # Reads only variables; no checkout, so the token needs no scope at all.
     permissions: {}
@@ -106,6 +111,7 @@ jobs:
     name: Build + sign
     needs: prepare
     runs-on: ubuntu-24.04
+    timeout-minutes: 30
     environment: staging
     # The release identity: what cosign signed and what the dokku seam deploys.
     # A step output is job-local, so publish it.
@@ -152,6 +158,7 @@ jobs:
     name: Deploy Convex
     needs: build
     runs-on: ubuntu-24.04
+    timeout-minutes: 30
     environment: staging
     permissions:
       contents: read
@@ -179,6 +186,7 @@ jobs:
       - deploy-convex
       # <<< convex-deploy
     runs-on: ubuntu-24.04
+    timeout-minutes: 20
     environment: staging
     # contents: read for the checkout only. No packages scope: the signature
     # is read with GHCR_READ_TOKEN, because GITHUB_TOKEN is refused for a
