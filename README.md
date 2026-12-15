@@ -283,23 +283,31 @@ repo that built the image; the generated workflows pass
 `^https://github.com/<owner>/<repo>/` to match. If the factory pins something
 else for your product, change it in both places or the deploy is refused.
 
-## Development
+## Setup
+
+This is for working on backbone itself. The working rules for people and agents, including what a change must pass, are in `CLAUDE.md`, *Agent contract*.
+
+From a clone, on Node 22, the version CI runs:
 
 ```bash
-# Build the CLI
-npm run build
-
-# Run tests
-npm test
-
-# Watch mode
-npm run dev        # TypeScript
-npm run test:watch # Vitest
-
-# Check templates against the upstream reference repo (maintainers)
-npm run check:drift
+npm ci
 ```
+
+A change is done when this passes. It is the check CI runs on a pull request (`.github/workflows/ci.yml`), and it needs no environment variables:
+
+```bash
+npm run verify:workflow-shells && npx tsc --noEmit && npm test
+```
+
+To try the CLI from the checkout, build it, then run it from a scratch directory, because it writes `./my-app` there:
+
+```bash
+npm run build
+node <path-to-backbone>/bin/cli.mjs my-app --preset fullstack
+```
+
+`npm run dev` and `npm run test:watch` rebuild and rerun the tests as you edit. Every merge to `main` publishes a new version to npm, with the bump taken from the commit types (`.github/workflows/publish.yml`).
 
 Templates are derived from an internal reference implementation; `npm run check:drift` reports upstream changes not yet ported. It needs a local checkout of the reference repo — see [docs/template-sync.md](docs/template-sync.md) for the flags, the full sync workflow, and how to record a completed sync with `--update`.
 
-CI for this repo runs the unit suite plus a **scaffold smoke test** (`.github/workflows/scaffold-smoke.yml`) that scaffolds real projects from the built CLI and runs `npm install && lint && test && build` inside them — template changes that break generated repos fail the build.
+Beyond that check, CI runs a **scaffold smoke test** (`.github/workflows/scaffold-smoke.yml`). It scaffolds real projects from the packed CLI and installs, lints, type-checks, tests and builds them, so a template change that breaks generated repos fails the pull request.

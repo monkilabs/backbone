@@ -57,16 +57,7 @@ Versions used in more than one place live in `src/cli/versions.ts` (`TEMPLATE_VE
 
 ## Tech Stack
 
-| Layer | Technology | Version | Notes |
-|-------|-----------|---------|-------|
-| Language | typescript | ^5.0.0 (lock: 5.9.3) | ESM (`"type": "module"`), `NodeNext`, strict; `tsc` builds `src/` → `dist/` |
-| Runtime | Node.js | >=22.5.0 | `engines`; CI pins Node 22 to prove the floor |
-| Package Manager | npm | lockfile v3 | `npm ci` in CI |
-| CLI prompts | @clack/prompts | ^0.11.0 | Only runtime dependency |
-| Database | convex | ^1.51.2 (generated projects) | Not a dependency here; template in `templates/backend/convex/`, version from `TEMPLATE_VERSIONS.convex` (+ `@convex-dev/auth` ^0.0.100, `@auth/core` ^0.41.2) |
-| Database | supabase | `@supabase/supabase-js` `latest` (generated projects) | Not a dependency here; template is `templates/backend/supabase/supabase/config.toml` (Postgres 15) |
-| Testing | vitest | ^4.1.11 (lock: 4.1.11) | `memfs` ^4.75.0 mocks `node:fs` in generator tests |
-| CI/CD | github-actions | — | `ci.yml`, `scaffold-smoke.yml`, `publish.yml`; actions SHA-pinned; Dependabot monthly on the 7th with a 5-day cooldown (npm majors ignored) |
+TypeScript, strict ESM (`NodeNext`); `tsc` builds `src/` into `dist/`. `@clack/prompts` is the one runtime dependency. Vitest runs the tests, with `memfs` in place of `node:fs` in the generator suites. Convex, Supabase and their auth packages are devDependencies only so the tests can run template code against them. The versions a scaffold gets are in `src/cli/versions.ts` and the template `package.json` files; this repo's own, in `package.json` (`engines` for Node). Dependabot proposes minor and patch updates monthly and ignores majors; `.github/dependabot.yml` says why.
 
 ## Project Structure
 
@@ -74,34 +65,47 @@ Versions used in more than one place live in `src/cli/versions.ts` (`TEMPLATE_VE
 |------|---------|
 | `bin/cli.mjs` | npm `bin` entry; imports `dist/cli/index.js`, so build first |
 | `src/cli/` | CLI: `index.ts` dispatch, `args.ts` flags + `USAGE`, `prompts.ts`, `create.ts` pipeline, `setupDb.ts` (`--setup-db`), `check.ts`, `types.ts`, `versions.ts` |
-| `src/cli/generators/` | 30 generators: one per stack choice (nx, turborepo, nextjs, astro, convex, supabase, prisma, drizzle, playwright, cypress, dokku, …) plus `github-actions`, `docs`, `env-setup`, `shared-libs`, `readme` |
+| `src/cli/generators/` | One generator per stack choice, plus `github-actions`, `docs`, `env-setup`, `shared-libs` and `readme` |
 | `src/index.ts` | Interactive-only entry (package `exports`); `bin` uses `src/cli/index.ts` |
 | `src/__tests__/` | Vitest suites; `generators/` mirrors `src/cli/generators/` against memfs; `templates.test.ts` reads the real `templates/` |
 | `templates/` | Files copied into generated repos: `nx/`, `apps/`, `packages/`, `backend/`, `preset/`, `ci/`, `docs/` |
 | `scripts/` | `check-template-drift.mjs` (tinybear drift), `verify-workflow-shells.mjs` (piped `run:` steps need `shell: bash`) |
 | `docs/` | Maintainer docs: template sync, tinybear alignment plan |
 | `panel/` | Panel-review verdicts for the staged-generators work |
-| `dist/` | `tsc` output (gitignored); published with `bin/`, `templates/`, `README.md` |
+| `dist/` | `tsc` output (gitignored); `files` in `package.json` says what ships with it |
 
 ## Apps & Deployment
 
 | App | Production URL | Dev Port |
 |-----|---------------|----------|
-| `backbone` CLI | npm registry, `@monkilabs/backbone` (public) — `publish.yml` on push to `main`: from the tip of `main`, bump from conventional-commit prefixes, test, build, push the release commit + tag atomically, then publish and cut the GitHub release (a push rejected because `main` moved leaves the release to the run queued behind) | None; `npm run dev` is `tsc --watch` |
+| `backbone` CLI | npm registry, `@monkilabs/backbone` (public); every merge to `main` publishes it (*Agent contract*) | None; `npm run dev` is `tsc --watch` |
+
+## Agent contract
+
+What every change needs, from a fresh clone to done. It is derived from `package.json` and `.github/workflows/` (there are no git hooks): when one of them changes, change this section with it.
+
+- **Setup:** `npm ci`, on Node 22, the version every workflow runs and the major of the `engines` floor in `package.json`. There is no `prepare` script and nothing else to install.
+- **Done check:** `npm run verify:workflow-shells && npx tsc --noEmit && npm test`. A change is done when this passes. It is the `check` job of `ci.yml`, step for step, and `publish.yml` runs the typecheck and the tests again before it publishes. It needs no environment values and no build.
+- **What CI runs beyond it:**
+  - `scaffold-smoke.yml` builds and packs the CLI, scaffolds from the tarball, then installs, lints, type-checks, tests and builds the result; the `fullstack` variant also runs its web E2E. A change under `src/`, `templates/`, `bin/` or `assets/` runs all six variants, any other change one (`docs/template-sync.md`). To run one by hand: `.opencastle/stack/testing-config.md`, *Primary Test App*.
+  - `secret-scan.yml` scans every pull request and every push to `main`, and the full history weekly.
+  - `ci.yml` and the smoke test skip drafts, and pull requests that change only docs and agent files.
+  - A merge to `main` publishes: `publish.yml` runs on every push to `main` but its own release commit, with no path filter. The commit subjects since the last tag set the bump: `feat` a minor, `!` right after an unscoped type (`feat!:`) a major, anything else a patch, so a `docs:` merge publishes a patch. It tests and builds, pushes a release commit and tag, publishes to npm and creates a GitHub release.
+- **Secrets:** this repo's code reads no secret and no env file, so there is no local file to fill in; `npm run check:drift` reads only `TINYBEAR_DIR`, a path. The real values are two GitHub Actions repository secrets: `NPM_TOKEN`, for `publish.yml`, and `ALERT_WEBHOOK_URL`, where the weekly secret scan reports a failure. Never read, print or set them. The package is public and every merge publishes it, so a real value in a file it ships (`files` in `package.json`) is public within minutes.
+- **Hands off:**
+  - `main`, the version and releases. Every change goes through a branch and a pull request, and its commit type sets the next version. Never run `npm version`, `npm publish`, `git tag` or `gh release`, or edit `version` in `package.json`: `publish.yml` does all of it after a merge.
+  - `templates/`, which every scaffold gets and the next merge ships. Change it only when the task is a template change; a file mapped in `SYNC-MANIFEST.json` follows its upstream source (`docs/template-sync.md`).
+  - `SYNC-MANIFEST.json`. Only `npm run check:drift -- --update` rewrites it, once a sync is ported.
+  - OpenCastle's output: the paths in `managedPaths.framework` of `.opencastle/manifest.json`, and the managed block of each file in `managedPaths.merged` (`CLAUDE.md`, `.github/copilot-instructions.md`). Edit the source in `.opencastle/` and run `npx opencastle@<version> sync --yes`, with `<version>` from that manifest. Without `--yes` it asks first, and aborts where nothing can answer.
+  - `panel/`, `.opencastle/prds/` and `.opencastle/convoys/`: past reviews and plans, kept as they were.
 
 ## Key Commands
 
-**Package manager:** `npm`
+Setup and the done check are in *Agent contract*. Every script is in `package.json` `scripts`; these are the ones with a catch.
 
-```bash
-npm run dev                       # tsc --watch
-npm run build                     # tsc → dist/ (bin/cli.mjs needs it)
-npm run test                      # vitest run
-npm run verify:workflow-shells    # CI runs this, then tsc --noEmit, then npm test
-npx tsc --noEmit                  # type-check (tsconfig excludes src/__tests__)
-npm run check:drift -- --tinybear ../tinybear   # needs a tinybear checkout
-node <repo>/bin/cli.mjs my-app --preset fullstack   # after build; writes ./my-app, so run from a scratch dir
-```
+- `npm run build` writes `dist/`, which `bin/cli.mjs` runs. Build before you try the CLI, and run it from a scratch directory, because it writes `./my-app`: `node <repo>/bin/cli.mjs my-app --preset fullstack`.
+- `npx tsc --noEmit` does not check `src/__tests__/`, which `tsconfig.json` leaves out.
+- `npm run check:drift -- --tinybear ../tinybear` needs a tinybear checkout (`docs/template-sync.md`).
 
 ## Routes
 
