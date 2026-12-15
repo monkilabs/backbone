@@ -42,8 +42,8 @@ TypeScript, strict ESM (`NodeNext`); `tsc` builds `src/` into `dist/`. `@clack/p
 | `src/index.ts` | Interactive-only entry (package `exports`); `bin` uses `src/cli/index.ts` |
 | `src/__tests__/` | Vitest suites; `generators/` mirrors `src/cli/generators/` against memfs; `templates.test.ts` reads the real `templates/` |
 | `templates/` | Files copied into generated repos: `nx/`, `apps/`, `packages/`, `backend/`, `preset/`, `ci/`, `docs/` |
-| `scripts/` | `check-template-drift.mjs` (tinybear drift), `verify-workflow-shells.mjs` (piped `run:` steps need `shell: bash`) |
-| `docs/` | Maintainer docs: template sync, tinybear alignment plan |
+| `scripts/` | `verify-workflow-shells.mjs` (piped `run:` steps need `shell: bash`) |
+| `docs/` | Maintainer docs: the scaffold smoke test |
 | `panel/` | Panel-review verdicts for the staged-generators work |
 | `dist/` | `tsc` output (gitignored); `files` in `package.json` says what ships with it |
 
@@ -60,15 +60,14 @@ What every change needs, from a fresh clone to done. It is derived from `package
 - **Setup:** `npm ci`, on Node 22, the version every workflow runs and the major of the `engines` floor in `package.json`. There is no `prepare` script and nothing else to install.
 - **Done check:** `npm run verify:workflow-shells && npx tsc --noEmit && npm test`. A change is done when this passes. It is the `check` job of `ci.yml`, step for step, and `publish.yml` runs the typecheck and the tests again before it publishes. It needs no environment values and no build.
 - **What CI runs beyond it:**
-  - `scaffold-smoke.yml` builds and packs the CLI, scaffolds from the tarball, then installs, lints, type-checks, tests and builds the result; the `fullstack` variant also runs its web E2E. A change under `src/`, `templates/`, `bin/` or `assets/` runs all six variants, any other change one (`docs/template-sync.md`). To run one by hand: `.opencastle/stack/testing-config.md`, *Primary Test App*.
+  - `scaffold-smoke.yml` builds and packs the CLI, scaffolds from the tarball, then installs, lints, type-checks, tests and builds the result; the `fullstack` variant also runs its web E2E. A change under `src/`, `templates/`, `bin/` or `assets/` runs all six variants, any other change one (`docs/scaffold-smoke.md`). To run one by hand: `.opencastle/stack/testing-config.md`, *Primary Test App*.
   - `secret-scan.yml` scans every pull request and every push to `main`, and the full history weekly.
   - `ci.yml` and the smoke test skip drafts, and pull requests that change only docs and agent files.
   - A merge to `main` publishes: `publish.yml` runs on every push to `main` but its own release commit, with no path filter. The commit subjects since the last tag set the bump: `feat` a minor, `!` right after an unscoped type (`feat!:`) a major, anything else a patch, so a `docs:` merge publishes a patch. It tests and builds, pushes a release commit and tag, publishes to npm and creates a GitHub release.
-- **Secrets:** this repo's code reads no secret and no env file, so there is no local file to fill in; `npm run check:drift` reads only `TINYBEAR_DIR`, a path. The real values are two GitHub Actions repository secrets: `NPM_TOKEN`, for `publish.yml`, and `ALERT_WEBHOOK_URL`, where the weekly secret scan reports a failure. Never read, print or set them. The package is public and every merge publishes it, so a real value in a file it ships (`files` in `package.json`) is public within minutes.
+- **Secrets:** this repo's code reads no secret and no env file, so there is no local file to fill in. The real values are two GitHub Actions repository secrets: `NPM_TOKEN`, for `publish.yml`, and `ALERT_WEBHOOK_URL`, where the weekly secret scan reports a failure. Never read, print or set them. The package is public and every merge publishes it, so a real value in a file it ships (`files` in `package.json`) is public within minutes.
 - **Hands off:**
   - `main`, the version and releases. Every change goes through a branch and a pull request, and its commit type sets the next version. Never run `npm version`, `npm publish`, `git tag` or `gh release`, or edit `version` in `package.json`: `publish.yml` does all of it after a merge.
-  - `templates/`, which every scaffold gets and the next merge ships. Change it only when the task is a template change; a file mapped in `SYNC-MANIFEST.json` follows its upstream source (`docs/template-sync.md`).
-  - `SYNC-MANIFEST.json`. Only `npm run check:drift -- --update` rewrites it, once a sync is ported.
+  - `templates/`, which every scaffold gets and the next merge ships. Change it only when the task is a template change.
   - OpenCastle's output: the paths in `managedPaths.framework` of `.opencastle/manifest.json`, and the managed block of each file in `managedPaths.merged` (`CLAUDE.md`, `.github/copilot-instructions.md`). Edit the source in `.opencastle/` and run `npx opencastle@<version> sync --yes`, with `<version>` from that manifest. Without `--yes` it asks first, and aborts where nothing can answer.
   - `panel/`, `.opencastle/prds/` and `.opencastle/convoys/`: past reviews and plans, kept as they were.
 
@@ -78,7 +77,6 @@ Setup and the done check are in *Agent contract*. Every script is in `package.js
 
 - `npm run build` writes `dist/`, which `bin/cli.mjs` runs. Build before you try the CLI, and run it from a scratch directory, because it writes `./my-app`: `node <repo>/bin/cli.mjs my-app --preset fullstack`.
 - `npx tsc --noEmit` does not check `src/__tests__/`, which `tsconfig.json` leaves out.
-- `npm run check:drift -- --tinybear ../tinybear` needs a tinybear checkout (`docs/template-sync.md`).
 
 ## Routes
 
@@ -89,9 +87,7 @@ No HTTP routes. CLI commands: `backbone <name> [flags]` scaffolds; `backbone che
 | Document | Description |
 |----------|-------------|
 | `README.md` | CLI flags, stack choices, generated layout, generated CI/CD and Dokku wiring |
-| `docs/template-sync.md` | Drift check against tinybear, recording a sync with `--update`, adding mappings |
-| `docs/tinybear-template-alignment-plan.md` | Why the templates look as they do; phase-by-phase alignment status |
-| `SYNC-MANIFEST.json` | Template → tinybear source map, last synced commit, deliberate divergences. At the root so the npm package does not ship it |
+| `docs/scaffold-smoke.md` | What the scaffold smoke workflow checks, and which pull requests run which variants |
 | `templates/docs/` | HLD/LLD/ADR skeletons copied into generated repos (not docs for this repo) |
 
 ## Domain Quick Reference

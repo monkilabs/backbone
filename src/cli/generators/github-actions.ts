@@ -422,8 +422,8 @@ export async function generateGithubActions(
     );
     // The release seam, in pipeline order: build + sign, deploy the backend
     // once the image exists, flip Dokku, then prove the plane serves.
-    // `deploy-dokku` is driven entirely by its inputs and stays as close to
-    // its upstream as SYNC-MANIFEST.json records, so don't customise it here.
+    // `deploy-dokku` is driven entirely by its inputs, so don't customise it
+    // here.
     const seam = [
       'build-web-image',
       ...(stripConvex ? [] : ['deploy-convex']),
