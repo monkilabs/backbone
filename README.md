@@ -308,6 +308,4 @@ node <path-to-backbone>/bin/cli.mjs my-app --preset fullstack
 
 `npm run dev` and `npm run test:watch` rebuild and rerun the tests as you edit. Every merge to `main` publishes a new version to npm, with the bump taken from the commit types (`.github/workflows/publish.yml`).
 
-Templates are derived from an internal reference implementation; `npm run check:drift` reports upstream changes not yet ported. It needs a local checkout of the reference repo — see [docs/template-sync.md](docs/template-sync.md) for the flags, the full sync workflow, and how to record a completed sync with `--update`.
-
-Beyond that check, CI runs a **scaffold smoke test** (`.github/workflows/scaffold-smoke.yml`). It scaffolds real projects from the packed CLI and installs, lints, type-checks, tests and builds them, so a template change that breaks generated repos fails the pull request.
+CI also runs a **scaffold smoke test** (`.github/workflows/scaffold-smoke.yml`, [docs/scaffold-smoke.md](docs/scaffold-smoke.md)). It scaffolds real projects from the packed CLI and installs, lints, type-checks, tests and builds them, so a template change that breaks generated repos fails the pull request.
