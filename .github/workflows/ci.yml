@@ -21,13 +21,6 @@ on:
       - '*.md'
       - '.opencastle/**'
       - '.claude/**'
-      - '.github/agents/**'
-      - '.github/agent-workflows/**'
-      - '.github/hooks/**'
-      - '.github/instructions/**'
-      - '.github/prompts/**'
-      - '.github/skills/**'
-      - '.github/copilot-instructions.md'
 
 # github.ref is refs/pull/<n>/merge: a newer push to the same PR cancels the
 # run before it.

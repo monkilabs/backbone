@@ -79,7 +79,7 @@ jobs:
             changed=$(git diff --name-only HEAD^1 HEAD)
             if grep -qE '^(src|templates|bin|assets)/|^\.github/workflows/scaffold-smoke\.yml$' <<<"$changed"; then
               scope=all
-            elif grep -qvE '^(docs|\.opencastle|\.claude|\.github/(agents|agent-workflows|hooks|instructions|prompts|skills))/|^[^/]+\.md$|^\.github/copilot-instructions\.md$' <<<"$changed"; then
+            elif grep -qvE '^(docs|\.opencastle|\.claude)/|^[^/]+\.md$' <<<"$changed"; then
               scope=one
             else
               scope=none
