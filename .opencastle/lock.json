@@ -1,10 +1,9 @@
 {
   "$comment": "Written by opencastle sync — do not edit. Change .opencastle/ (or a baseline) and run sync; opencastle review explains a change.",
   "lockfileVersion": 1,
-  "opencastle": "1.13.0",
+  "opencastle": "1.16.0",
   "targets": [
-    "claude-code",
-    "vscode"
+    "claude-code"
   ],
   "integrations": [
     "chrome-devtools",
@@ -21,7 +20,7 @@
     {
       "id": "opencastle",
       "kind": "core",
-      "version": "1.13.0"
+      "version": "1.16.0"
     },
     {
       "id": "project",
@@ -61,7 +60,7 @@
     },
     "agents/reviewer": {
       "from": "opencastle",
-      "sha": "2e61fe9d3987",
+      "sha": "a1a7ed8c6705",
       "description": "Mandatory fast reviewer: validates every agent delegation output before acceptance. Checks acceptance criteria, file partitions, regressions, type safety, security basics."
     },
     "agents/security-expert": {
@@ -71,7 +70,7 @@
     },
     "agents/team-lead": {
       "from": "opencastle",
-      "sha": "b4553090346c",
+      "sha": "f882766999db",
       "description": "Coordinates work that spans several areas: plans it, hands each part to the specialist agent that fits, checks every result, and delivers one reviewed pull request."
     },
     "agents/testing-expert": {
@@ -96,8 +95,8 @@
     },
     "instructions/project-context": {
       "from": "project",
-      "sha": "815d4fd78f21",
-      "tokens": 2273
+      "sha": "97bce8c49749",
+      "tokens": 2264
     },
     "prompts/bootstrap-customizations": {
       "from": "opencastle",
@@ -126,7 +125,7 @@
     },
     "prompts/implement-feature": {
       "from": "opencastle",
-      "sha": "29c5242eb97a",
+      "sha": "f58fd0322e55",
       "description": "Implement a feature or change in this session — a roadmap item or a small follow-up: understand it, plan it to its size, build it with tests, verify it, have it reviewed, and open a pull request."
     },
     "prompts/resolve-pr-comments": {
@@ -166,7 +165,7 @@
     },
     "skills/fast-review": {
       "from": "opencastle",
-      "sha": "d3e2ff0d46ef",
+      "sha": "77e4086b8570",
       "description": "One independent reviewer checks a change against its acceptance criteria and answers PASS or FAIL before it is accepted. Use before accepting delegated work, before delivering a change, or when someo…"
     },
     "skills/frontend-design": {
@@ -216,7 +215,7 @@
     },
     "skills/self-improvement": {
       "from": "opencastle",
-      "sha": "2d5cc5a8d208",
+      "sha": "93e1fbde68fd",
       "description": "Keeps the team's memory: where what you learned goes (your memory, shared with the team when it is about the project, a lesson in .opencastle/lessons/, or a team skill for a procedure), and how lesso…"
     },
     "skills/seo-patterns": {
@@ -251,8 +250,8 @@
     },
     "skills/validation-gates": {
       "from": "opencastle",
-      "sha": "47e1c21751d0",
-      "description": "The checks a change passes before it is done or merged: secrets, the project's tests, lint and build, size, new dependencies, the browser for UI, review, regression and a smoke test. Use when decidin…"
+      "sha": "843b702a79f2",
+      "description": "The checks a change passes before it is done or merged: secrets, the project's tests, lint and build, size, new dependencies, the browser for UI, the acceptance criteria, review, regression and a smo…"
     },
     "skills/vitest-testing": {
       "from": "plugin:vitest",
@@ -350,8 +349,8 @@
     }
   },
   "context": {
-    "tokens": 5323,
-    "instructions": 2797,
-    "index": 2526
+    "tokens": 5331,
+    "instructions": 2789,
+    "index": 2542
   }
 }

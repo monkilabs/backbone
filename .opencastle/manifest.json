@@ -1,36 +1,31 @@
 {
-  "version": "1.13.0",
-  "ide": "vscode",
+  "version": "1.16.0",
+  "ide": "claude-code",
   "ides": [
-    "vscode",
     "claude-code"
   ],
   "installedAt": "2026-03-19T06:10:54.888Z",
-  "updatedAt": "2026-12-02T19:40:15.013Z",
+  "updatedAt": "2026-12-17T15:18:11.052Z",
+  "commandNamespace": "oc",
   "managedPaths": {
     "framework": [
-      ".github/agents/",
-      ".github/instructions/",
-      ".github/skills/",
-      ".github/agent-workflows/",
-      ".github/prompts/",
       ".claude/agents/",
       ".claude/skills/",
       ".claude/commands/oc/"
     ],
     "customizable": [
       ".opencastle/",
-      ".vscode/mcp.json",
       ".mcp.json"
     ],
     "merged": [
-      ".github/copilot-instructions.md",
       "CLAUDE.md"
     ]
   },
+  "createdConfigs": [
+    ".mcp.json"
+  ],
   "stack": {
     "ides": [
-      "vscode",
       "claude-code"
     ],
     "techTools": [
@@ -82,9 +77,5 @@
       "resend"
     ],
     "monorepo": "nx"
-  },
-  "commandNamespace": "oc",
-  "createdConfigs": [
-    ".mcp.json"
-  ]
+  }
 }
