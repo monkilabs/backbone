@@ -44,12 +44,10 @@ jobs:
     # A healthy run takes as long as Deploy Production's deploy job.
     timeout-minutes: 20
     environment: production
-    permissions:
-      contents: read
+    # No checkout, so the token needs no scope: the registry token reads the
+    # image and its signature, and no step reads the repository.
+    permissions: {}
     steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-
       # A tag is looked up once, here, and everything after uses the digest it
       # names: a tag can move, and the bytes verified must be the bytes
       # deployed. The registry token goes to curl on stdin, not in argv, which
@@ -118,7 +116,7 @@ jobs:
       # branch signs with that branch's ref, and is refused. A `.` in the
       # repository's name matches any character; the rest still pins it.
       - name: Deploy to Dokku
-        uses: ./.github/actions/deploy-dokku
+        uses: monkilabs/.github/actions/deploy-dokku@68954dddfaf79d86e4f2928c13f01e72e5c749f6 # v1.1.0
         with:
           image: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}@${{ steps.image.outputs.digest }}
           app: ${{ vars.DOKKU_APP }}
@@ -153,8 +151,9 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
           echo "::notice title=Production now runs::${IMAGE} (rollback by ${ACTOR})"
 
+      # Probes <site>/api/public-health, as Deploy Production's smoke check does.
       - name: Smoke check
-        uses: ./.github/actions/smoke-check
+        uses: monkilabs/.github/actions/smoke-check@68954dddfaf79d86e4f2928c13f01e72e5c749f6 # v1.1.0
         with:
           site-url: ${{ vars.NEXT_PUBLIC_SITE_URL }}
           # >>> convex-deploy

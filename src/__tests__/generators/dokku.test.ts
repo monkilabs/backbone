@@ -32,6 +32,8 @@ function makeOptions(overrides: Partial<CliOptions> = {}): CliOptions {
 }
 
 const DOCKERIGNORE = '**/node_modules\n**/.env*\n.git\n';
+const HEALTH_ROUTE = "export function GET(): Response {\n  return Response.json({ status: 'ok' });\n}\n";
+const HEALTH_TEST = "import { GET } from '../app/api/public-health/route';\n";
 
 async function ciTemplate(rel: string): Promise<string> {
   const { dirname, resolve } = await import('node:path');
@@ -43,7 +45,11 @@ describe('generateDokku', () => {
   beforeEach(async () => {
     vol.reset();
     vol.mkdirSync(OUT_DIR, { recursive: true });
-    vol.fromJSON({ [await ciTemplate('dockerignore')]: DOCKERIGNORE });
+    vol.fromJSON({
+      [await ciTemplate('dockerignore')]: DOCKERIGNORE,
+      [await ciTemplate('public-health/route.ts')]: HEALTH_ROUTE,
+      [await ciTemplate('public-health/route.test.ts')]: HEALTH_TEST,
+    });
   });
 
   it('resolves without throwing', async () => {
@@ -135,5 +141,37 @@ describe('generateDokku', () => {
     expect(content).toContain('COPY --from=builder /app/apps/web/.next/static ./apps/web/.next/static');
     expect(content).toContain('COPY --from=builder /app/apps/web/public ./apps/web/public');
     expect(content).toContain('CMD ["node", "apps/web/server.js"]');
+  });
+
+  // The deploy workflows' smoke check fails a deploy unless /api/public-health
+  // answers "status":"ok"; they are written for Nx + Next.js + Playwright only.
+  describe('the health route the smoke check probes', () => {
+    const route = join(OUT_DIR, 'apps/web/src/app/api/public-health/route.ts');
+    const test = join(OUT_DIR, 'apps/web/src/__tests__/public-health.test.ts');
+    const generate = async (overrides: Partial<CliOptions>) => {
+      vol.fromJSON({ [await ciTemplate('Dockerfile')]: 'FROM node:24-alpine AS deps\n' });
+      const { generateDokku } = await import('../../cli/generators/dokku.js');
+      await generateDokku('my-project', OUT_DIR, makeOptions(overrides));
+    };
+
+    it('is written with its test beside the deploy workflows', async () => {
+      await generate({ monorepo: 'nx' });
+      expect(vol.readFileSync(route, 'utf8')).toBe(HEALTH_ROUTE);
+      expect(vol.readFileSync(test, 'utf8')).toBe(HEALTH_TEST);
+    });
+
+    it.each([
+      ['Cypress, whose deploy is a git push with no smoke check', { monorepo: 'nx' as const, testing: 'cypress' as const }],
+      ['Turborepo', { monorepo: 'turborepo' as const }],
+    ])('is not written on %s', async (_name, overrides) => {
+      await generate(overrides);
+      expect(vol.existsSync(route)).toBe(false);
+      expect(vol.existsSync(test)).toBe(false);
+    });
+
+    it('fails visibly when its template is missing', async () => {
+      vol.unlinkSync(await ciTemplate('public-health/route.ts'));
+      await expect(generate({ monorepo: 'nx' })).rejects.toThrow(/public-health template not found/);
+    });
   });
 });
