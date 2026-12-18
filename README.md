@@ -174,8 +174,8 @@ my-app/
 │   │                   # deploy-production.yml (on published release),
 │   │                   # tag.yml (semver + draft release), secret-scan.yml,
 │   │                   # mobile-build.yml
-│   ├── actions/        # setup-ci + the deploy seam: build-web-image,
-│   │                   # deploy-convex, deploy-dokku, smoke-check
+│   ├── actions/        # setup-ci (the deploy seam's actions come from
+│   │                   # monkilabs/.github, pinned to a commit)
 │   └── dependabot.yml  # npm + actions and composites (+ docker with Dokku), monthly
 │                       # on a day taken from the project name, majors ignored
 ├── .env.d/ + .env.local.example + .envrc + .mcp.json
@@ -212,7 +212,10 @@ history for committed secrets; pushes to `main` deploy **staging**; merged PRs g
 release; publishing the release deploys **production** (with main-ancestry
 verification over full history, so redeploying an older tag rolls back).
 
-The deploy seam is the one MonkiLabs runs in production:
+The deploy seam is the one MonkiLabs runs in production. Its build, Convex
+deploy, Dokku deploy and smoke check are the shared actions of
+[monkilabs/.github](https://github.com/monkilabs/.github), which the generated
+workflows call pinned to one commit:
 
 1. **prepare** — checks the plane's variables are set, and for production that
    the tagged commit is on `main`.
@@ -228,7 +231,8 @@ The deploy seam is the one MonkiLabs runs in production:
    different bytes than the ones CI signed. SSH runs through a Cloudflare Tunnel
    with a pinned host key and keepalives, so port 22 stays shut to the internet;
    the node's concurrent-pull race is retried.
-5. **smoke-check** — the site must answer at `/`, and Convex a public query.
+5. **smoke-check** — the site's `/api/public-health` must answer
+   `{"status":"ok"}` (the scaffold writes that route), and Convex a public query.
 
 Single-arch (amd64) by design — the app nodes are x86. The action comments spell
 out how to add an arm64 leg if you ever need one.
@@ -251,7 +255,7 @@ the scaffold — a fresh repo is inert until they exist.
 | **Variables** | `DOKKU_APP`, `DOKKU_HOST` | The app name and node from your infrastructure |
 | | `DOKKU_SSH_KNOWN_HOSTS` | Pinned host key line(s). The deploy **refuses to run** if empty — an unauthenticated channel to production is MITM-able |
 | | `DOKKU_ACCESS_CLIENT_ID` | Cloudflare Access service token ID |
-| | `NEXT_PUBLIC_CONVEX_URL`, `NEXT_PUBLIC_SITE_URL`, `CONVEX_SELF_HOSTED_URL` | Per-environment URLs. Self-hosted, `NEXT_PUBLIC_CONVEX_URL` and `CONVEX_SELF_HOSTED_URL` must be the same backend, named `db.<zone>` on production and `db-staging.<zone>` on staging unless `CONVEX_INSTANCE_NAME` is set. On Convex Cloud, `NEXT_PUBLIC_CONVEX_URL` is the deployment's `https://<deployment>.convex.cloud`. The smoke check needs the site to answer `/` publicly, without redirecting to another host |
+| | `NEXT_PUBLIC_CONVEX_URL`, `NEXT_PUBLIC_SITE_URL`, `CONVEX_SELF_HOSTED_URL` | Per-environment URLs. Self-hosted, `NEXT_PUBLIC_CONVEX_URL` and `CONVEX_SELF_HOSTED_URL` must be the same backend, named `db.<zone>` on production and `db-staging.<zone>` on staging unless `CONVEX_INSTANCE_NAME` is set. On Convex Cloud, `NEXT_PUBLIC_CONVEX_URL` is the deployment's `https://<deployment>.convex.cloud`. The smoke check needs the site to answer `/api/public-health` publicly, without a redirect |
 | | `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Supabase backend only: the plane's project URL and anon key (Dashboard → Settings → API). Both are inlined into the image at build time, and the deploy refuses a plane missing one. The anon key ships to every browser, so it is a variable, not a secret; RLS guards the data |
 | | `CONVEX_INSTANCE_NAME` | Optional: the instance (self-hosted) or deployment (Convex Cloud behind a custom domain) the key must belong to, when the URL does not name it. It replaces the name derived from the URL, so outside the `db.` / `db-staging.` naming nothing tells staging from production any more: set it per environment, never at repo level |
 | | `VITE_CONVEX_URL` | Optional, repo level: the backend `mobile-v*` builds use |

@@ -47,11 +47,16 @@ env:
 # <<< convex-deploy
 # The ref resolution + main-ancestry gate runs ONCE in `prepare`, which exports
 # the verified SHA. `build` checks out that SHA, so what gets built is exactly
-# what passed the gate (the deploy job's comment says which ref each job's
-# actions come from).
+# what passed the gate.
 # >>> convex-deploy
 # deploy-convex checks it out too, so what reaches the backend passed it as well.
 # <<< convex-deploy
+#
+# The steps that build, deploy and probe are the shared actions of
+# monkilabs/.github, pinned to one commit, as in deploy.yml. A pin is read from
+# the workflow file of the run's own ref (the release tag, or the branch a
+# dispatch runs from), never from the commit a job checks out: every job runs
+# the actions this file pins.
 #
 # Every job has a timeout. This workflow's queue is never cancelled, so one
 # stalled step would hold every later production deploy for GitHub's six-hour
@@ -369,9 +374,11 @@ jobs:
         with:
           ref: ${{ needs.prepare.outputs.sha }}
 
+      # Its layer cache is a registry ref per plane; production also reads
+      # staging's (the action's shared-cache-scope, `staging` by default).
       - name: Build and sign the web image
         id: image
-        uses: ./.github/actions/build-web-image
+        uses: monkilabs/.github/actions/build-web-image@68954dddfaf79d86e4f2928c13f01e72e5c749f6 # v1.1.0
         with:
           image-repo: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}
           cache-scope: production
@@ -381,14 +388,21 @@ jobs:
             ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:sha-${{ needs.prepare.outputs.sha }}
           ghcr-username: ${{ github.actor }}
           ghcr-token: ${{ secrets.GITHUB_TOKEN }}
-          # >>> convex-deploy
-          next-public-convex-url: ${{ vars.NEXT_PUBLIC_CONVEX_URL }}
-          # <<< convex-deploy
-          # >>> supabase-deploy
-          next-public-supabase-url: ${{ vars.NEXT_PUBLIC_SUPABASE_URL }}
-          next-public-supabase-anon-key: ${{ vars.NEXT_PUBLIC_SUPABASE_ANON_KEY }}
-          # <<< supabase-deploy
-          next-public-site-url: ${{ vars.NEXT_PUBLIC_SITE_URL }}
+          # Next.js inlines them at build time, so they are part of the
+          # image's identity, not runtime config; each needs an ARG in the
+          # builder stage of apps/web/Dockerfile. A `#` line inside the block
+          # is not a comment: it would reach Docker as a build argument (the
+          # template's strip markers are removed when the project is
+          # scaffolded).
+          build-args: |
+            # >>> convex-deploy
+            NEXT_PUBLIC_CONVEX_URL=${{ vars.NEXT_PUBLIC_CONVEX_URL }}
+            # <<< convex-deploy
+            # >>> supabase-deploy
+            NEXT_PUBLIC_SUPABASE_URL=${{ vars.NEXT_PUBLIC_SUPABASE_URL }}
+            NEXT_PUBLIC_SUPABASE_ANON_KEY=${{ vars.NEXT_PUBLIC_SUPABASE_ANON_KEY }}
+            # <<< supabase-deploy
+            NEXT_PUBLIC_SITE_URL=${{ vars.NEXT_PUBLIC_SITE_URL }}
 
   # >>> convex-deploy
   # The first irreversible act of a release, deliberately after the image
@@ -414,8 +428,36 @@ jobs:
         with:
           ref: ${{ needs.prepare.outputs.sha }}
 
+      # The action runs the `convex` package from node_modules and installs
+      # nothing itself. setup-ci's node_modules key, so a deploy restores what
+      # CI on main saved. Exact match only: a partial restore of node_modules
+      # ships native binaries (esbuild, sharp) built for another lockfile.
+      - name: Setup Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: 24
+          # No `cache: 'npm'`: it would duplicate the node_modules cache below,
+          # never read whenever node_modules hits.
+
+      - name: Cache node_modules
+        id: node-modules-cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: node_modules
+          key: node-modules-${{ runner.os }}-${{ runner.arch }}-node24-${{ hashFiles('package-lock.json') }}
+
+      - name: Install dependencies
+        if: steps.node-modules-cache.outputs.cache-hit != 'true'
+        run: npm ci
+
+      # Exactly one auth style must be set on the environment: the deploy key
+      # (Convex Cloud) or the self-hosted URL and admin key. Neither fails
+      # the release instead of leaving the backend behind. With `plane`, the
+      # action first proves the key, the deploy URL and the URL the image was
+      # built with name one deployment of this plane, so a repository-level
+      # secret, which every environment inherits, cannot deploy here.
       - name: Deploy Convex functions
-        uses: ./.github/actions/deploy-convex
+        uses: monkilabs/.github/actions/deploy-convex@68954dddfaf79d86e4f2928c13f01e72e5c749f6 # v1.1.0
         with:
           plane: production
           # The URL the image was built with: the deploy must target it.
@@ -437,32 +479,14 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     environment: production
-    # contents: read for the checkout only. No packages scope: the signature
-    # is read with GHCR_READ_TOKEN, because GITHUB_TOKEN is refused for a
-    # private package's `.sig` tag at any scope.
-    permissions:
-      contents: read
+    # No checkout, so the token needs no scope: no step reads the repository.
+    # No packages scope either: the signature is read with GHCR_READ_TOKEN,
+    # because GITHUB_TOKEN is refused for a private package's `.sig` tag at
+    # any scope.
+    permissions: {}
     steps:
-      # WHICH COMPOSITES RUN. This checkout is the workflow's own ref (the
-      # release tag, or the branch a dispatch runs from), so deploy-dokku and
-      # smoke-check are that ref's copies. `build` checks out the gated SHA,
-      # so build-web-image is the copy the deployed commit shipped with, fed
-      # this workflow's inputs; verify-workflow-yaml checks only the current
-      # pairing, never an older tag's action against today's call site.
-      # >>> convex-deploy
-      #
-      # deploy-convex checks out the gated SHA too. Redeploying a tag cut
-      # before .github/actions/deploy-convex existed therefore fails at
-      # "Deploy Convex" with the action not found: after the image is built
-      # and before anything is deployed, so nothing is half-applied. Roll such
-      # a release back forward instead: revert on main and release the revert.
-      # Tags cut after it roll back normally.
-      # <<< convex-deploy
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-
       - name: Deploy to Dokku
-        uses: ./.github/actions/deploy-dokku
+        uses: monkilabs/.github/actions/deploy-dokku@68954dddfaf79d86e4f2928c13f01e72e5c749f6 # v1.1.0
         with:
           image: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}@${{ needs.build.outputs.digest }}
           app: ${{ vars.DOKKU_APP }}
@@ -509,9 +533,11 @@ jobs:
           echo "::notice title=Production now runs::${IMAGE_REPO}@${DIGEST} from ${SHA}"
 
       # Nothing verified a deploy before this: the flip reports success once
-      # the container accepts a connection, whether or not it serves.
+      # the container accepts a connection, whether or not it serves. The
+      # action requires `{"status":"ok"}` from <site>/api/public-health, which
+      # apps/web/src/app/api/public-health/route.ts answers.
       - name: Smoke check
-        uses: ./.github/actions/smoke-check
+        uses: monkilabs/.github/actions/smoke-check@68954dddfaf79d86e4f2928c13f01e72e5c749f6 # v1.1.0
         with:
           site-url: ${{ vars.NEXT_PUBLIC_SITE_URL }}
           # >>> convex-deploy

@@ -22,6 +22,8 @@ vi.mock('@clack/prompts', () => ({
 const ACTION_NAMES = readdirSync(
   resolve(dirname(fileURLToPath(import.meta.url)), '../../templates/ci/actions'),
 );
+/** The seam's actions, which the workflows call from monkilabs/.github. */
+const SHARED_ACTIONS = ['build-web-image', 'deploy-convex', 'deploy-dokku', 'smoke-check'];
 
 const VARIANTS: Array<[string, Partial<CliOptions>]> = [
   ['Playwright + Dokku + Ionic + Convex', {}],
@@ -73,7 +75,10 @@ describe.each(VARIANTS)('the env guide of a %s scaffold', (name, overrides) => {
         expect(existsSync(join(app(), '.github/workflows', workflow)), workflow).toBe(true);
       }
       const action = text.match(/^(?:\.github\/actions\/)?([\w-]+)$/)?.[1];
-      if (action && (text.startsWith('.github/actions/') || ACTION_NAMES.includes(action))) {
+      if (action && SHARED_ACTIONS.includes(action)) {
+        const workflows = readdirSync(join(app(), '.github/workflows')).map((wf) => file(app(), `.github/workflows/${wf}`));
+        expect(workflows.join('\n'), action).toContain(`uses: monkilabs/.github/actions/${action}@`);
+      } else if (action && (text.startsWith('.github/actions/') || ACTION_NAMES.includes(action))) {
         expect(existsSync(join(app(), '.github/actions', action, 'action.yml')), action).toBe(true);
       }
     }
@@ -101,7 +106,7 @@ describe.each(VARIANTS)('the env guide of a %s scaffold', (name, overrides) => {
       }
     }
     if (/by digest/.test(text)) {
-      expect(existsSync(join(app(), '.github/actions/deploy-dokku/action.yml'))).toBe(true);
+      expect(deploy).toContain('uses: monkilabs/.github/actions/deploy-dokku@');
     }
     if (/pushes the code/.test(text)) {
       expect(deploy).toContain('git push dokku');

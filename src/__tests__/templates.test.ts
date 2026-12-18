@@ -122,41 +122,15 @@ function permissionsAt(block: string, indent: number): string[] | null {
   return scopes;
 }
 
+// The build, Convex deploy, Dokku deploy and smoke check are the shared
+// actions of monkilabs/.github, tested there; shared-deploy-actions.test.ts
+// checks the calls. These check the workflows around them.
 describe('templates/ci deploy seam', () => {
-  const buildAction = () => read('ci/actions/build-web-image/action.yml');
+  const shared = (action: string) => `uses: monkilabs/.github/actions/${action}@`;
 
-  it('handles BOTH manifest shapes when verifying the architecture', () => {
-    const action = buildAction();
-    // A multi-platform push is an index; a single-platform push is a plain
-    // image manifest whose architecture lives in the CONFIG BLOB and is absent
-    // from `--raw`. Reading `.architecture` off the manifest resolves
-    // "unknown" and fails every single-arch build — which is what shipped.
-    expect(action).toContain('has("manifests")');
-    expect(action).toContain('{{.Image.Architecture}}');
-  });
-
-  it('never fails the deploy when it cannot determine the architecture', () => {
-    // This step catches a wrong-arch image; it must not be able to take the
-    // pipeline down when only its own introspection broke.
-    expect(buildAction()).toContain('Could not determine the pushed architecture');
-  });
-
-  it('still fails on a positively-determined mismatch', () => {
-    expect(buildAction()).toContain('pushed image is not $expected');
-  });
-
-  // type=gha never deletes a replaced generation, so the layer cache grows
-  // until it evicts node_modules, Playwright and the Nx cache from the
-  // repository's 10 GB Actions budget.
-  it('keeps the image layer cache in the registry, one ref per plane', () => {
-    const action = buildAction();
-    const code = action
-      .split('\n')
-      .filter((l) => !l.trim().startsWith('#'))
-      .join('\n');
-    expect(code).not.toContain('type=gha');
-    expect(action).toContain('cache-to: type=registry,ref=${{ steps.cacheref.outputs.ref }},mode=max');
-    expect(action).toContain('cache-from: ${{ steps.cacheref.outputs.from }}');
+  // The layer cache is a registry ref per scope, so each plane builds with
+  // its own: type=gha never deleted a replaced generation.
+  it('builds each plane with a layer cache of its own', () => {
     for (const [wf, plane] of [
       ['ci/workflows/deploy.yml', 'staging'],
       ['ci/workflows/deploy-production.yml', 'production'],
@@ -165,11 +139,11 @@ describe('templates/ci deploy seam', () => {
     }
   });
 
-  it('deploys by digest and signs it, never by tag', () => {
-    const action = buildAction();
-    expect(action).toContain('cosign sign --yes "$REPO@$DIGEST"');
+  // The build action signs the digest it pushed, and deploy-dokku verifies it.
+  it('deploys the digest the build pushed, never a tag', () => {
     for (const wf of ['ci/workflows/deploy.yml', 'ci/workflows/deploy-production.yml']) {
       expect(read(wf)).toContain('@${{ needs.build.outputs.digest }}');
+      expect(jobs(read(wf)).get('build'), wf).not.toMatch(/^\s+sign:/m);
     }
   });
 
@@ -197,7 +171,7 @@ describe('templates/ci deploy seam', () => {
     ] as const) {
       const found = jobs(read(wf));
       const convex = found.get('deploy-convex') ?? '';
-      expect(convex, `${wf} has no deploy-convex job`).toContain('uses: ./.github/actions/deploy-convex');
+      expect(convex, `${wf} has no deploy-convex job`).toContain(shared('deploy-convex'));
       expect(convex, wf).toMatch(/needs: (build|\[prepare, build\])\n/);
       expect(convex, wf).toContain(`plane: ${plane}`);
       // The check compares the credentials with the URL the image was built with.
@@ -240,10 +214,8 @@ describe('templates/ci deploy seam', () => {
   it('smoke-checks each plane after the flip', () => {
     for (const wf of ['ci/workflows/deploy.yml', 'ci/workflows/deploy-production.yml']) {
       const deploy = jobs(read(wf)).get('deploy') ?? '';
-      expect(deploy.indexOf('uses: ./.github/actions/smoke-check'), wf).toBeGreaterThan(
-        deploy.indexOf('uses: ./.github/actions/deploy-dokku'),
-      );
-      expect(deploy.indexOf('uses: ./.github/actions/deploy-dokku'), wf).toBeGreaterThan(-1);
+      expect(deploy.indexOf(shared('smoke-check')), wf).toBeGreaterThan(deploy.indexOf(shared('deploy-dokku')));
+      expect(deploy.indexOf(shared('deploy-dokku')), wf).toBeGreaterThan(-1);
       expect(deploy, wf).toContain('convex-query: userSettings:getSettings');
     }
   });
@@ -256,13 +228,14 @@ describe('templates/ci deploy seam', () => {
     expect(settings).toMatch(/getSettings = query\(\{[^]*?if \(userId === null\) return null;/);
   });
 
-  // The signature is read with GHCR_READ_TOKEN, so the token needs no packages scope.
-  it('gives the deploy and Convex jobs nothing beyond a checkout', () => {
+  // The signature is read with GHCR_READ_TOKEN, so the token needs no packages
+  // scope. Only the Convex deploy checks out; the deploy job's actions read
+  // nothing from the repository.
+  it('gives the Convex job nothing beyond a checkout, and the deploy job nothing at all', () => {
     for (const wf of ['ci/workflows/deploy.yml', 'ci/workflows/deploy-production.yml']) {
       const found = jobs(read(wf));
-      for (const id of ['deploy', 'deploy-convex']) {
-        expect(permissionsAt(found.get(id) ?? '', 4), `${wf} job '${id}'`).toEqual(['contents: read']);
-      }
+      expect(permissionsAt(found.get('deploy-convex') ?? '', 4), `${wf} job 'deploy-convex'`).toEqual(['contents: read']);
+      expect(permissionsAt(found.get('deploy') ?? '', 4), `${wf} job 'deploy'`).toEqual(['{}']);
     }
   });
 
@@ -647,8 +620,22 @@ describe('templates/docs/env-vars-management.md', () => {
     expect(read('ci/Dockerfile').split('AS runner')[1]).not.toContain('NEXT_PUBLIC_');
   });
 
+  // The seam's actions are monkilabs/.github's, so the guide names each with
+  // that repository, and the workflows must call it.
+  it.each(variants)('on %s, names only shared actions the seam workflows call', (_, overrides) => {
+    const guide = variant(overrides);
+    const calls = ['deploy.yml', 'deploy-production.yml', 'rollback-production-web.yml']
+      .map((wf) => read(`ci/workflows/${wf}`))
+      .join('\n');
+    for (const action of ['build-web-image', 'deploy-convex', 'deploy-dokku', 'smoke-check']) {
+      if (!guide.includes(`\`${action}\``)) continue;
+      expect(guide, action).toMatch(new RegExp(`\`${action}\` action,? \\(?from monkilabs/\\.github`));
+      expect(calls, action).toContain(`uses: monkilabs/.github/actions/${action}@`);
+    }
+  });
+
   it('describes the Docker build args and the Dokku app on the Dokku seam only', () => {
-    expect(variant({})).toContain('`.github/actions/build-web-image`');
+    expect(variant({})).toContain('the `build-args` of the\n`build-web-image` action (from monkilabs/.github)');
     expect(variant({})).toContain('dokku config:set');
     expect(variant({ deployment: 'vercel' })).not.toMatch(/Dokku|Dockerfile|build-web-image/);
   });
@@ -680,7 +667,9 @@ describe('templates/docs/env-vars-management.md', () => {
   // deployed plane's variables are set by hand, with that plane's credentials.
   it('says the deploy sets no Convex variable, and how to set one on a deployed backend', () => {
     const guide = variant({});
-    expect(read('ci/actions/deploy-convex/action.yml')).not.toMatch(/convex env (set|remove)/);
+    for (const wf of ['ci/workflows/deploy.yml', 'ci/workflows/deploy-production.yml']) {
+      expect(jobs(read(wf)).get('deploy-convex'), wf).not.toMatch(/convex env (set|remove)/);
+    }
     expect(guide).toContain('sets no variable');
     expect(guide).toContain('npx convex env set --env-file');
     expect(variant({ backend: 'supabase', mobile: 'none' })).not.toMatch(/convex/i);

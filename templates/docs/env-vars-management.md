@@ -31,8 +31,9 @@ copy to keep in sync.
 The deploy workflows build one image per plane. `deploy.yml` (staging, on a
 push to `main`) and `deploy-production.yml` (production, when a release is
 published) read the values from the matching GitHub Environment, `staging` or
-`production`, and `.github/actions/build-web-image` passes them to
-`apps/web/Dockerfile` as build args. Each workflow's `prepare` job refuses to
+`production`, and their build job lists them in the `build-args` of the
+`build-web-image` action (from monkilabs/.github), which passes them to
+`apps/web/Dockerfile`. Each workflow's `prepare` job refuses to
 build while one it needs is unset. Set them as variables on each environment,
 never at repository level, where both planes would share one value.
 <!-- <<< dokku-seam -->
@@ -79,9 +80,9 @@ so none of them is baked into the build.
 
 <!-- >>> dokku-seam -->
 The deploy ships the signed image to Dokku by digest and sets no variables
-(`.github/actions/deploy-dokku`). Set them on the Dokku app, once for each
-plane, with `dokku config:set <app> KEY=value`, which restarts the app with the
-new value.
+(the `deploy-dokku` action, from monkilabs/.github). Set them on the Dokku
+app, once for each plane, with `dokku config:set <app> KEY=value`, which
+restarts the app with the new value.
 <!-- <<< dokku-seam -->
 <!-- >>> dokku-push -->
 `deploy.yml` pushes the code and sets no variables. Set them on the Dokku app
@@ -140,11 +141,11 @@ loads `.env.local` via direnv. Never commit either.
 4. Build-time:
 <!-- >>> dokku-seam -->
    add it as a variable on the `staging` and `production` GitHub
-   Environments. Then thread it through: an input on
-   `.github/actions/build-web-image` passed in its `build-args`, an `ARG` and
-   `ENV` in the builder stage of `apps/web/Dockerfile`, and that input in the
-   build job of both `deploy.yml` and `deploy-production.yml`. If a build
-   without it is broken, add it to the `prepare` job's `required` list in both.
+   Environments. Then thread it through: an `ARG` and `ENV` in the builder
+   stage of `apps/web/Dockerfile`, and a `NAME=` line reading that variable in
+   the `build-args` of the build job in both `deploy.yml` and
+   `deploy-production.yml`. If a build without it is broken, add it to the
+   `prepare` job's `required` list in both.
 <!-- <<< dokku-seam -->
 <!-- >>> dokku-push -->
    set it on the Dokku app with `dokku config:set`, pass it to the build with

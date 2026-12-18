@@ -194,16 +194,24 @@ describe('generateGithubActions', () => {
 
   describe('rich CI pipeline (nx + nextjs + playwright)', () => {
     // The deploy workflows' shape, reduced to what the generator acts on: the
-    // plane check, the build, and the convex-deploy blocks it strips.
+    // plane check, the build and its build args, and the convex-deploy blocks
+    // it strips or unwraps.
+    const shared = (action: string) => `monkilabs/.github/actions/${action}@68954dddfaf79d86e4f2928c13f01e72e5c749f6 # v1.1.0`;
     const deployFixture = (name: string, plane: string) =>
       [
         `name: ${name}`,
         `  - name: Verify the ${plane} plane is configured`,
         '    env: DOKKU_SSH_KNOWN_HOSTS',
-        '  - uses: ./.github/actions/build-web-image',
+        `  - uses: ${shared('build-web-image')}`,
+        '    with:',
+        '      build-args: |',
+        '        # >>> convex-deploy',
+        '        NEXT_PUBLIC_CONVEX_URL=x',
+        '        # <<< convex-deploy',
+        '        NEXT_PUBLIC_SITE_URL=x',
         '  # >>> convex-deploy',
         '  deploy-convex:',
-        '      - uses: ./.github/actions/deploy-convex',
+        `      - uses: ${shared('deploy-convex')}`,
         '        with:',
         '          convex-deploy-key: x',
         '  # <<< convex-deploy',
@@ -213,8 +221,8 @@ describe('generateGithubActions', () => {
         '      # >>> convex-deploy',
         '      - deploy-convex',
         '      # <<< convex-deploy',
-        '      - uses: ./.github/actions/deploy-dokku',
-        '      - uses: ./.github/actions/smoke-check',
+        `      - uses: ${shared('deploy-dokku')}`,
+        `      - uses: ${shared('smoke-check')}`,
         '',
       ].join('\n');
 
@@ -233,7 +241,7 @@ describe('generateGithubActions', () => {
         [realJoin(ciRoot, 'workflows/deploy-production.yml')]: deployFixture('Deploy Production', 'production'),
         [realJoin(ciRoot, 'workflows/rollback-production-web.yml')]: [
           'name: Roll Back Production Web',
-          '      - uses: ./.github/actions/deploy-dokku',
+          `      - uses: ${shared('deploy-dokku')}`,
           '      # >>> convex-deploy',
           '          convex-url: x',
           '      # <<< convex-deploy',
@@ -260,11 +268,6 @@ describe('generateGithubActions', () => {
         ].join('\n'),
         [realJoin(ciRoot, 'actions/setup-ci/action.yml')]:
           'name: Setup CI environment\nsteps:\n  - run: npm ci\n  # >>> convex-verify\n  - run: test -f convex/_generated/api.d.ts\n  # <<< convex-verify\n',
-        [realJoin(ciRoot, 'actions/deploy-convex/action.yml')]: 'name: Deploy Convex functions\n',
-        [realJoin(ciRoot, 'actions/smoke-check/action.yml')]: 'name: Post-deploy smoke check\n',
-        [realJoin(ciRoot, 'actions/build-web-image/action.yml')]:
-          'name: Build web image\nsteps:\n  - name: Verify the pushed architecture\n',
-        [realJoin(ciRoot, 'actions/deploy-dokku/action.yml')]: 'name: Deploy app (Dokku)\n',
         [realJoin(ciRoot, 'scripts/verify-workflow-yaml.mjs')]: "import { parseDocument } from 'yaml';\n",
         // The monorepo generator writes this before the GitHub Actions one runs.
         [join(OUT_DIR, 'package.json')]: JSON.stringify({
@@ -401,7 +404,9 @@ describe('generateGithubActions', () => {
       expect(ci).toContain('npx nx build web');
     });
 
-    it('emits the dokku deploy split and its seam actions when deployment is dokku', async () => {
+    // The seam's actions are monkilabs/.github's: the workflows call them,
+    // and the scaffold carries no copy.
+    it('emits the dokku deploy split, calling the shared seam actions, when deployment is dokku', async () => {
       await seedCiTemplates();
       const { generateGithubActions } = await import('../../cli/generators/github-actions.js');
       await generateGithubActions('my-project', OUT_DIR, richOptions({ deployment: 'dokku' }));
@@ -413,8 +418,10 @@ describe('generateGithubActions', () => {
       expect(rollback).toContain('Roll Back Production Web');
       expect(rollback).toContain('convex-url');
       for (const action of ['build-web-image', 'deploy-convex', 'deploy-dokku', 'smoke-check']) {
-        expect(vol.existsSync(join(OUT_DIR, `.github/actions/${action}/action.yml`)), action).toBe(true);
+        expect(staging, action).toContain(`uses: ${shared(action)}`);
+        expect(vol.existsSync(join(OUT_DIR, `.github/actions/${action}`)), action).toBe(false);
       }
+      expect(vol.readdirSync(join(OUT_DIR, '.github/actions'))).toEqual(['setup-ci']);
       // Its install + Convex deploy moved to deploy-convex, after the build.
       expect(vol.existsSync(join(OUT_DIR, '.github/actions/prepare-web-build/action.yml'))).toBe(false);
       expect(vol.existsSync(join(OUT_DIR, '.github/actions/deploy-app/action.yml'))).toBe(false);
@@ -427,14 +434,13 @@ describe('generateGithubActions', () => {
       const { generateGithubActions } = await import('../../cli/generators/github-actions.js');
       await generateGithubActions('my-project', OUT_DIR, richOptions({ deployment: 'dokku', backend: 'supabase' }));
 
-      expect(vol.existsSync(join(OUT_DIR, '.github/actions/deploy-convex/action.yml'))).toBe(false);
-      expect(vol.existsSync(join(OUT_DIR, '.github/actions/smoke-check/action.yml'))).toBe(true);
       for (const wf of ['deploy.yml', 'deploy-production.yml']) {
         const content = vol.readFileSync(join(OUT_DIR, '.github/workflows/', wf), 'utf8') as string;
         expect(content, wf).not.toContain('deploy-convex');
         expect(content, wf).not.toContain('convex-deploy');
+        expect(content, wf).not.toContain('NEXT_PUBLIC_CONVEX_URL');
         expect(content, wf).toContain('      - build\n');
-        expect(content, wf).toContain('actions/smoke-check');
+        expect(content, wf).toContain(`uses: ${shared('smoke-check')}`);
       }
       const rollback = vol.readFileSync(join(OUT_DIR, '.github/workflows/rollback-production-web.yml'), 'utf8') as string;
       expect(rollback).not.toContain('convex');
@@ -445,11 +451,14 @@ describe('generateGithubActions', () => {
       const { generateGithubActions } = await import('../../cli/generators/github-actions.js');
       await generateGithubActions('my-project', OUT_DIR, richOptions({ deployment: 'dokku', backend: 'convex' }));
 
-      expect(vol.existsSync(join(OUT_DIR, '.github/actions/deploy-convex/action.yml'))).toBe(true);
       for (const wf of ['deploy.yml', 'deploy-production.yml']) {
         const content = vol.readFileSync(join(OUT_DIR, '.github/workflows/', wf), 'utf8') as string;
-        expect(content, wf).toContain('uses: ./.github/actions/deploy-convex');
+        expect(content, wf).toContain(`uses: ${shared('deploy-convex')}`);
         expect(content, wf).toContain('      - deploy-convex\n');
+        // The kept blocks lose their markers: inside build-args a marker would
+        // be text passed to Docker as a build argument.
+        expect(content, wf).toContain('build-args: |\n        NEXT_PUBLIC_CONVEX_URL=x\n        NEXT_PUBLIC_SITE_URL=x\n');
+        expect(content, wf).not.toMatch(/# (>>>|<<<) convex-deploy/);
       }
     });
 
@@ -482,13 +491,18 @@ describe('generateGithubActions', () => {
       expect(ci).toContain('npm run verify:workflow-shells');
     });
 
-    it('asserts the pushed image carries the expected architecture', async () => {
+    // The shared action checks the pushed image's architecture against its
+    // platform input, linux/amd64 unless the workflow overrides it.
+    it('builds the image with the shared action, on its default platform', async () => {
       await seedCiTemplates();
       const { generateGithubActions } = await import('../../cli/generators/github-actions.js');
       await generateGithubActions('my-project', OUT_DIR, richOptions({ deployment: 'dokku' }));
 
-      const action = vol.readFileSync(join(OUT_DIR, '.github/actions/build-web-image/action.yml'), 'utf8') as string;
-      expect(action).toContain('Verify the pushed architecture');
+      for (const wf of ['deploy.yml', 'deploy-production.yml']) {
+        const content = vol.readFileSync(join(OUT_DIR, '.github/workflows/', wf), 'utf8') as string;
+        expect(content, wf).toContain(`uses: ${shared('build-web-image')}`);
+        expect(content, wf).not.toContain('platform:');
+      }
     });
 
     // Only the Dokku generator writes apps/web/Dockerfile. A docker entry with

@@ -87,12 +87,17 @@ export function unwrapMarkedBlock(content: string, marker: string): string {
 
 /**
  * The Dokku seam's backend-specific blocks: `convex-deploy` stays only on a
- * Convex backend (markers and all, as before), `supabase-deploy` only on a
- * Supabase one, without its markers. Shared with the Dokku generator, which
- * writes the Dockerfile those blocks pass build args to.
+ * Convex backend, `supabase-deploy` only on a Supabase one, and a block that
+ * stays loses its markers. Both sit inside the image build's `build-args`
+ * block scalar too, where a marker would be text passed to Docker as a build
+ * argument. Shared with the Dokku generator, which writes the Dockerfile
+ * those blocks pass build args to.
  */
 export function forDeployBackend(content: string, backend: CliOptions['backend']): string {
-  const convex = backend === 'convex' ? content : stripMarkedBlock(content, 'convex-deploy');
+  const convex =
+    backend === 'convex'
+      ? unwrapMarkedBlock(content, 'convex-deploy')
+      : stripMarkedBlock(content, 'convex-deploy');
   return backend === 'supabase'
     ? unwrapMarkedBlock(convex, 'supabase-deploy')
     : stripMarkedBlock(convex, 'supabase-deploy');
@@ -309,9 +314,10 @@ async function addCiScripts(outDir: string): Promise<void> {
  * (the org's shared scan, with its `.infisical-scan.toml` allowlist), Dependabot
  * config, and — with Dokku — the staging/production deploy split built on the
  * `build-web-image` → `deploy-convex` → `deploy-dokku` → `smoke-check`
- * composite actions (a native image pushed by digest and cosign-signed, then
- * the Convex deploy, then that digest deployed and probed), with
- * `rollback-production-web.yml` to put an earlier production image back.
+ * actions of monkilabs/.github, which the workflows call pinned to a commit
+ * (a native image pushed by digest and cosign-signed, then the Convex deploy,
+ * then that digest deployed and probed), with `rollback-production-web.yml`
+ * to put an earlier production image back.
  * `mobile-build.yml` is added when Ionic is selected.
  *
  * Every other combination keeps the original single `deploy.yml`.
@@ -396,11 +402,11 @@ export async function generateGithubActions(
 
   if (options.deployment === 'dokku') {
     // On a non-Convex backend there is nothing to deploy to Convex, so the
-    // deploy-convex job, the deploy job's wait on it and the smoke check's
-    // Convex probe come out of the workflows, and the action is not written:
-    // a job calling an action that does not exist fails at load time. A
-    // Supabase backend instead gets its URL and anon key checked and baked
-    // into the image.
+    // deploy-convex job, the deploy job's wait on it, the Convex build arg and
+    // the smoke check's Convex probe come out of the workflows. A Supabase
+    // backend instead gets its URL and anon key checked and baked into the
+    // image. The seam's actions come from monkilabs/.github, so none is
+    // written here.
     const forBackend = (content: string) => forDeployBackend(content, options.backend);
 
     await copyTemplate(
@@ -420,25 +426,6 @@ export async function generateGithubActions(
       join(workflowsDir, 'rollback-production-web.yml'),
       forBackend,
     );
-    // The release seam, in pipeline order: build + sign, deploy the backend
-    // once the image exists, flip Dokku, then prove the plane serves.
-    // `deploy-dokku` is driven entirely by its inputs, so don't customise it
-    // here.
-    const seam = [
-      'build-web-image',
-      ...(stripConvex ? [] : ['deploy-convex']),
-      'deploy-dokku',
-      'smoke-check',
-    ];
-    for (const action of seam) {
-      const actionDir = join(outDir, '.github', 'actions', action);
-      await mkdir(actionDir, { recursive: true });
-      await copyTemplate(
-        join(CI_TEMPLATE_DIR, 'actions', action, 'action.yml'),
-        join(actionDir, 'action.yml'),
-        forBackend,
-      );
-    }
   } else {
     // Vercel/Netlify/Cloudflare/none keep the simple deploy workflow alongside
     // the rich CI pipeline.

@@ -62,7 +62,8 @@ function resolveImage(image: string, reason = 'the release broke checkout on Saf
 /** The value of `key:` under the deploy-dokku step, quotes removed. */
 function dokkuInput(content: string, key: string): string {
   const lines = content.split('\n');
-  const at = lines.findIndex((l) => l.trim() === 'uses: ./.github/actions/deploy-dokku');
+  const at = lines.findIndex((l) => l.trim().startsWith('uses: monkilabs/.github/actions/deploy-dokku@'));
+  if (at === -1) throw new Error('no deploy-dokku step');
   const line = lines.slice(at).find((l) => l.trim().startsWith(`${key}:`)) ?? '';
   return line.trim().slice(key.length + 1).trim().replace(/^'(.*)'$/, '$1');
 }
@@ -144,8 +145,7 @@ describe('what it deploys', () => {
   });
 
   it('never builds, and never deploys Convex', () => {
-    expect(rollback).not.toContain('./.github/actions/build-web-image');
-    expect(rollback).not.toContain('./.github/actions/deploy-convex');
+    expect(rollback).not.toMatch(/actions\/(build-web-image|deploy-convex)\b/);
     expect(rollback.match(/^ {2}[a-z][a-z0-9-]*:$/gm)).toEqual(['  rollback:']);
   });
 

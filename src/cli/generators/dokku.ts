@@ -2,7 +2,7 @@ import { mkdir, readFile, stat, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { CliOptions } from '../types.js';
-import { forDeployBackend } from './github-actions.js';
+import { forDeployBackend, hasRichCi } from './github-actions.js';
 
 const CI_TEMPLATE_DIR = join(
   dirname(fileURLToPath(import.meta.url)),
@@ -24,6 +24,29 @@ async function writeDockerignore(outDir: string): Promise<void> {
   await writeFile(join(outDir, '.dockerignore'), content, 'utf8');
 }
 
+/**
+ * The route the deploy workflows' smoke check probes (the smoke-check action
+ * of monkilabs/.github requires `"status":"ok"` from /api/public-health), with
+ * the test that pins its answer. Written with the workflows that call the
+ * check: Nx + Next.js + Playwright on Dokku.
+ */
+async function writePublicHealthRoute(outDir: string): Promise<void> {
+  const routeDir = join(outDir, 'apps', 'web', 'src', 'app', 'api', 'public-health');
+  const testDir = join(outDir, 'apps', 'web', 'src', '__tests__');
+  await mkdir(routeDir, { recursive: true });
+  await mkdir(testDir, { recursive: true });
+  for (const [template, dest] of [
+    ['route.ts', join(routeDir, 'route.ts')],
+    ['route.test.ts', join(testDir, 'public-health.test.ts')],
+  ] as const) {
+    const src = join(CI_TEMPLATE_DIR, 'public-health', template);
+    const content = await readFile(src, 'utf8').catch((err: unknown) => {
+      throw new Error(`[Dokku] public-health template not found: ${src} (${String(err)})`);
+    });
+    await writeFile(dest, content, 'utf8');
+  }
+}
+
 export async function generateDokku(
   _projectName: string,
   outDir: string,
@@ -33,7 +56,7 @@ export async function generateDokku(
 
   // Nx + Next.js gets the hardened Dockerfile (BUILDPLATFORM build stages,
   // non-root runner, NEXT_PUBLIC build args) at apps/web/Dockerfile — the
-  // path the build-web-image composite action builds from.
+  // path the shared build-web-image action builds by default.
   if (options.monorepo === 'nx' && options.framework === 'nextjs') {
     const dockerfileTemplate = join(CI_TEMPLATE_DIR, 'Dockerfile');
     const s = await stat(dockerfileTemplate).catch(() => null);
@@ -41,9 +64,10 @@ export async function generateDokku(
       throw new Error(`[Dokku] Dockerfile template not found: ${dockerfileTemplate}`);
     }
     await mkdir(join(outDir, 'apps', 'web'), { recursive: true });
-    // Its supabase-deploy build args match the ones build-web-image passes.
+    // Its supabase-deploy build args match the ones the deploy workflows pass.
     const dockerfile = forDeployBackend(await readFile(dockerfileTemplate, 'utf8'), options.backend);
     await writeFile(join(outDir, 'apps', 'web', 'Dockerfile'), dockerfile, 'utf8');
+    if (hasRichCi(options)) await writePublicHealthRoute(outDir);
     return;
   }
 

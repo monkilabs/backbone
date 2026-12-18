@@ -48,9 +48,9 @@ describe('Dokku deploys', () => {
       const content = await read(`.github/workflows/${workflow}`);
       expect(content, workflow).not.toContain('CONVEX_URL');
       expect(content, workflow).toContain('required=(SITE_URL DOKKU_APP DOKKU_HOST DOKKU_SSH_KNOWN_HOSTS)');
+      // The image build is passed no Convex URL either.
+      expect(content, workflow).toContain('build-args: |\n            NEXT_PUBLIC_SUPABASE_URL=');
     }
-    const build = await read('.github/actions/build-web-image/action.yml');
-    expect(build).toMatch(/next-public-convex-url:\n {4}description: [^\n]+\n {4}required: false/);
   });
 
   // A non-Convex scaffold should not describe a Convex step it does not have.
@@ -68,7 +68,9 @@ describe('Dokku deploys', () => {
     for (const workflow of ['deploy.yml', 'deploy-production.yml']) {
       const content = await read(`.github/workflows/${workflow}`);
       expect(content, workflow).toContain('required+=(CONVEX_URL)');
-      expect(content, workflow).toContain('next-public-convex-url: ${{ vars.NEXT_PUBLIC_CONVEX_URL }}');
+      expect(content, workflow).toContain(
+        'build-args: |\n            NEXT_PUBLIC_CONVEX_URL=${{ vars.NEXT_PUBLIC_CONVEX_URL }}\n            NEXT_PUBLIC_SITE_URL=${{ vars.NEXT_PUBLIC_SITE_URL }}\n',
+      );
     }
   });
 });
@@ -120,12 +122,16 @@ describe('Supabase + Dokku deploys', () => {
 
     for (const [workflow] of PLANES) {
       const content = await read(`.github/workflows/${workflow}`);
-      expect(content, workflow).toContain('next-public-supabase-url: ${{ vars.NEXT_PUBLIC_SUPABASE_URL }}');
-      expect(content, workflow).toContain('next-public-supabase-anon-key: ${{ vars.NEXT_PUBLIC_SUPABASE_ANON_KEY }}');
+      expect(content, workflow).toContain(
+        [
+          '          build-args: |',
+          '            NEXT_PUBLIC_SUPABASE_URL=${{ vars.NEXT_PUBLIC_SUPABASE_URL }}',
+          '            NEXT_PUBLIC_SUPABASE_ANON_KEY=${{ vars.NEXT_PUBLIC_SUPABASE_ANON_KEY }}',
+          '            NEXT_PUBLIC_SITE_URL=${{ vars.NEXT_PUBLIC_SITE_URL }}',
+          '',
+        ].join('\n'),
+      );
     }
-    const build = await read('.github/actions/build-web-image/action.yml');
-    expect(build).toContain('NEXT_PUBLIC_SUPABASE_URL=${{ inputs.next-public-supabase-url }}');
-    expect(build).toContain('NEXT_PUBLIC_SUPABASE_ANON_KEY=${{ inputs.next-public-supabase-anon-key }}');
     const dockerfile = await read('apps/web/Dockerfile');
     expect(dockerfile).toMatch(/^ARG NEXT_PUBLIC_SUPABASE_URL$/m);
     expect(dockerfile).toMatch(/^ARG NEXT_PUBLIC_SUPABASE_ANON_KEY$/m);
@@ -134,12 +140,7 @@ describe('Supabase + Dokku deploys', () => {
 
     // The markers sit inside a block scalar (build-args), where they would be
     // literal text, so a Supabase scaffold carries none of them.
-    for (const file of [
-      '.github/workflows/deploy.yml',
-      '.github/workflows/deploy-production.yml',
-      '.github/actions/build-web-image/action.yml',
-      'apps/web/Dockerfile',
-    ]) {
+    for (const file of ['.github/workflows/deploy.yml', '.github/workflows/deploy-production.yml', 'apps/web/Dockerfile']) {
       expect(await read(file), file).not.toContain('supabase-deploy');
     }
   });
@@ -170,12 +171,7 @@ describe('Supabase + Dokku deploys', () => {
     await generateGithubActions('app', out, options('convex'));
     await generateDokku('app', out, options('convex'));
 
-    for (const file of [
-      '.github/workflows/deploy.yml',
-      '.github/workflows/deploy-production.yml',
-      '.github/actions/build-web-image/action.yml',
-      'apps/web/Dockerfile',
-    ]) {
+    for (const file of ['.github/workflows/deploy.yml', '.github/workflows/deploy-production.yml', 'apps/web/Dockerfile']) {
       expect(await read(file), file).not.toMatch(/supabase/i);
     }
   });
