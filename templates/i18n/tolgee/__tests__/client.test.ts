@@ -91,7 +91,34 @@ describe('loadTolgeeContext', () => {
     expect(error.mock.calls[0][0]).toContain('TOLGEE_URL');
   });
 
-  it.each(['0', '-3', 'abc'])('refuses project id %p', (id) => {
+  // The key goes in a header on every request: plain http would send it
+  // across the network readable.
+  it.each(['http://tolgee.example.test', 'http://10.0.0.5:8080', 'http://localhost.example.test'])(
+    'refuses plain http to %p, naming the variable but neither the key nor the host',
+    (url) => {
+      process.env.TOLGEE_URL = url;
+      process.env.TOLGEE_API_KEY = 'tgpak_x';
+      process.env.TOLGEE_PROJECT_ID = '12';
+      expect(() => loadTolgeeContext()).toThrow('process.exit(1)');
+      const message = error.mock.calls[0][0] as string;
+      expect(message).toContain('TOLGEE_URL must be an https URL');
+      expect(message).not.toContain('tgpak_x');
+      expect(message).not.toContain(new URL(url).hostname);
+    },
+  );
+
+  it.each([
+    ['http://localhost:8080', 'http://localhost:8080'],
+    ['http://127.0.0.1:8085/', 'http://127.0.0.1:8085'],
+    ['http://[::1]:8080', 'http://[::1]:8080'],
+  ])('accepts plain http to a server on this machine, %p', (url, apiUrl) => {
+    process.env.TOLGEE_URL = url;
+    process.env.TOLGEE_API_KEY = 'tgpak_x';
+    process.env.TOLGEE_PROJECT_ID = '12';
+    expect(loadTolgeeContext()).toEqual({ apiUrl, apiKey: 'tgpak_x', projectId: 12 });
+  });
+
+  it.each(['0', '-3', 'abc', '12abc', '1.5', '1e3', ' 12'])('refuses project id %p', (id) => {
     process.env.TOLGEE_URL = 'https://tolgee.example.test';
     process.env.TOLGEE_API_KEY = 'tgpak_x';
     process.env.TOLGEE_PROJECT_ID = id;

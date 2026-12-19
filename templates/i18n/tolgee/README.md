@@ -36,7 +36,9 @@ Two-way sync between the web app's catalogs (`apps/web/messages/`) and a
    ```
 
    There is no default server: the scripts stop with a list of what is
-   missing rather than send the key anywhere.
+   missing rather than send the key anywhere. `TOLGEE_URL` must be https;
+   plain http is accepted only for a server on this machine (`localhost`,
+   `127.0.0.1`, `::1`), since the key travels in a header on every request.
 4. In GitHub, set `TOLGEE_URL` and `TOLGEE_PROJECT_ID` as repository
    **variables** and `TOLGEE_API_KEY` as a repository **secret**
    (Settings → Secrets and variables → Actions). `i18n-push.yml` reads them;

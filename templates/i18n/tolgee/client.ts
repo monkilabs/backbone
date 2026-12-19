@@ -24,6 +24,13 @@ export interface TolgeeContext {
   projectId: number;
 }
 
+/**
+ * Hosts a plain-http TOLGEE_URL may name: a server on this machine. Anywhere
+ * else the API key, sent in a header on every request, would cross the
+ * network readable. `URL.hostname` keeps the brackets of an IPv6 address.
+ */
+const LOOPBACK_HOSTS: ReadonlySet<string> = new Set(['localhost', '127.0.0.1', '[::1]']);
+
 function readEnv(name: string): string | undefined {
   const value = process.env[name];
   return value && value.length > 0 ? value : undefined;
@@ -54,13 +61,19 @@ export function loadTolgeeContext(): TolgeeContext {
     console.error(`\x1b[31m✗ TOLGEE_URL is not a URL (${err instanceof Error ? err.message : String(err)})\x1b[0m`);
     process.exit(1);
   }
-  if (parsedUrl.protocol !== 'https:' && parsedUrl.protocol !== 'http:') {
-    console.error(`\x1b[31m✗ TOLGEE_URL must be an http(s) URL (got: ${parsedUrl.protocol})\x1b[0m`);
+  const loopbackHttp = parsedUrl.protocol === 'http:' && LOOPBACK_HOSTS.has(parsedUrl.hostname);
+  if (parsedUrl.protocol !== 'https:' && !loopbackHttp) {
+    // The scheme only: the host can be a private server's name, and this
+    // message lands in CI logs.
+    console.error(
+      `\x1b[31m✗ TOLGEE_URL must be an https URL, or http on localhost, 127.0.0.1 or ::1 (got: ${parsedUrl.protocol})\x1b[0m`,
+    );
     process.exit(1);
   }
 
-  const projectId = Number.parseInt(projectIdRaw, 10);
-  if (!Number.isFinite(projectId) || projectId <= 0) {
+  // Digits only: parseInt alone would read "12abc" as project 12.
+  const projectId = /^\d+$/.test(projectIdRaw) ? Number(projectIdRaw) : Number.NaN;
+  if (!Number.isSafeInteger(projectId) || projectId <= 0) {
     console.error(`\x1b[31m✗ TOLGEE_PROJECT_ID must be a positive integer (got: ${projectIdRaw})\x1b[0m`);
     process.exit(1);
   }
