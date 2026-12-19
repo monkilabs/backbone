@@ -94,6 +94,18 @@ afterAll(() => {
 });
 
 describe('runPush', () => {
+  // A public repository's CI log is public: it names the project, not the server.
+  it('logs the namespace and the Tolgee project id, never the server', async () => {
+    writeMessages({ 'en.json': { a: 'A2' } });
+    remote([{ keyId: 1, keyName: 'a', en: 'A' }]);
+
+    await runPush(root, ['--project=web']);
+
+    const out = [log, warn, error].flatMap((spy) => spy.mock.calls.flat()).join('\n');
+    expect(out).toContain('(ns=web) → Tolgee project 7');
+    expect(out).not.toContain(new URL(tolgee.apiUrl).hostname);
+  });
+
   it('asks Tolgee for this namespace only, in one full page', async () => {
     writeMessages({ 'en.json': { a: 'A' } });
     remote([{ keyId: 1, keyName: 'a', en: 'A' }]);

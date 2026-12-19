@@ -91,7 +91,9 @@ export async function runPush(workspaceRoot: string, args: readonly string[]): P
   const localFlat = flattenKeys(local);
 
   console.log(
-    color(1, `═══ Tolgee push: ${projectName} (ns=${namespace}) → ${ctx.apiUrl} (project ${ctx.projectId}) ═══`),
+    // The project id, never the server: a public repository's CI log would
+    // show a self-hosted Tolgee's address to anyone.
+    color(1, `═══ Tolgee push: ${projectName} (ns=${namespace}) → Tolgee project ${ctx.projectId} ═══`),
   );
 
   // ── 2. Diff against current Tolgee state ─────────────────────────────

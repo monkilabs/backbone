@@ -82,6 +82,18 @@ afterAll(() => {
 });
 
 describe('runPull', () => {
+  // A public repository's CI log is public: the pull never names the server.
+  it('never logs the server', async () => {
+    writeMessages({ 'en.json': { a: 'A' }, [`${REPO}.json`]: { a: 'old' } });
+    exportZip({ [`${TAG}.json`]: JSON.stringify({ a: 'Á' }) });
+
+    await runPull(root, ['--project=web']);
+
+    const out = [log, warn, error].flatMap((spy) => spy.mock.calls.flat()).join('\n');
+    expect(out).toContain('(ns=web)');
+    expect(out).not.toContain(new URL(tolgee.apiUrl).hostname);
+  });
+
   it('requests every target locale of the namespace as one JSON+ICU export', async () => {
     writeMessages({ 'en.json': { a: 'A' }, [`${REPO}.json`]: { a: 'old' } });
     exportZip({ [`${TAG}.json`]: JSON.stringify({ a: 'Á' }) });
