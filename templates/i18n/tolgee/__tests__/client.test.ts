@@ -93,7 +93,7 @@ describe('loadTolgeeContext', () => {
 
   // The key goes in a header on every request: plain http would send it
   // across the network readable.
-  it.each(['http://tolgee.example.test', 'http://10.0.0.5:8080', 'http://localhost.example.test'])(
+  it.each(['http://tolgee.example.test', 'http://192.0.2.10:8080', 'http://localhost.example.test'])(
     'refuses plain http to %p, naming the variable but neither the key nor the host',
     (url) => {
       process.env.TOLGEE_URL = url;

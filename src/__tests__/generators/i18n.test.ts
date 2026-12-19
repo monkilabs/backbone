@@ -113,13 +113,23 @@ describe('generateI18n', () => {
     expect(client).toContain("'my-app-i18n-sync/1.0'");
     expect(client).not.toContain('{{');
     // The server comes from TOLGEE_URL: the only URLs are the product's site,
-    // a placeholder for the reader's server, and the tests' reserved domain.
+    // a placeholder for the reader's server, and in the tests reserved names
+    // (.test, RFC 6761), loopback and the documentation range 192.0.2.0/24.
+    const allowed = (host: string) => {
+      const name = host.replace(/:\d+$/, '');
+      return (
+        ['tolgee.io', '<your', 'localhost', '127.0.0.1', '[::1]'].includes(name) ||
+        name.endsWith('.example.test') ||
+        name.startsWith('192.0.2.')
+      );
+    };
     const urls = new Set<string>();
     for (const [path, content] of Object.entries(vol.toJSON(join(OUT_DIR, 'scripts', 'tolgee')))) {
       expect(content, path).not.toMatch(/\{\{\w+\}\}/);
       for (const [, host] of (content ?? '').matchAll(/https?:\/\/([^/\s'"`)]+)/g)) urls.add(host);
     }
-    expect([...urls].filter((host) => !['tolgee.io', 'tolgee.example.test', '<your'].includes(host))).toEqual([]);
+    expect(urls.size).toBeGreaterThan(0);
+    expect([...urls].filter((host) => !allowed(host))).toEqual([]);
   });
 
   it('maps each locale to the same tag in Tolgee, quoting only the keys that need it', async () => {
