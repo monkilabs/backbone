@@ -1,0 +1,6 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": { "types": ["node", "jest"] },
+  "include": ["**/*.ts"],
+  "exclude": ["node_modules", "jest.config.ts"]
+}

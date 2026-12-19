@@ -29,6 +29,7 @@ const JEST_PROJECTS: [template: string, scaffolded: string][] = [
     .filter((name) => existsSync(path.join(TEMPLATES, 'packages', name, 'jest.config.ts')))
     .map((name): [string, string] => [`packages/${name}`, `packages/${name}`]),
   ['backend/convex-nx', 'convex'],
+  ['i18n/tolgee', 'scripts/tolgee'],
 ];
 
 describe('coverageFrom', () => {
