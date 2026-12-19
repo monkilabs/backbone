@@ -19,6 +19,9 @@ jobs:
     if: "!startsWith(github.event.head_commit.message, 'chore: release v')"
     permissions:
       contents: write
+      # npm's trusted publishing: the run's own OIDC token is the publish
+      # credential, so no npm token is stored. npm makes no provenance for a
+      # package published from a private repository.
       id-token: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -116,6 +119,18 @@ jobs:
         if: steps.bump.outputs.type != 'none' || steps.npm.outputs.missing == 'true'
         run: npm run build
 
+      # After the tests, so they run on the same npm as CI, and before the tag,
+      # so a failure here pushes nothing. npm 11.5.1 is the first to trade the
+      # run's OIDC token for a publish; Node 22 bundles npm 10.
+      - name: Use an npm that publishes with trusted publishing
+        if: steps.bump.outputs.type != 'none' || steps.npm.outputs.missing == 'true'
+        run: |
+          if [ -z "$ACTIONS_ID_TOKEN_REQUEST_URL" ]; then
+            echo "::error::This job cannot ask GitHub for an OIDC token, so npm would refuse the publish. It needs permissions: id-token: write."
+            exit 1
+          fi
+          npm install --global npm@11.21.3
+
       - name: Commit version bump & tag
         if: steps.bump.outputs.type != 'none'
         id: push
@@ -153,11 +168,6 @@ jobs:
         if: (steps.bump.outputs.type != 'none' && steps.push.outputs.superseded == 'false') || steps.npm.outputs.missing == 'true'
         id: publish
         run: |
-          if [ -z "$NODE_AUTH_TOKEN" ]; then
-            echo "::error::NPM_TOKEN secret is not set. Add it in repo Settings → Secrets → Actions."
-            exit 1
-          fi
-
           # Check if this version already exists on npm (idempotent re-runs)
           PKG_NAME=$(node -p "require('./package.json').name")
           PKG_VERSION=$(node -p "require('./package.json').version")
@@ -165,11 +175,14 @@ jobs:
             echo "⏭️ ${PKG_NAME}@${PKG_VERSION} already published — skipping"
             echo "skipped=true" >> "$GITHUB_OUTPUT"
           else
-            npm publish --ignore-scripts --access public
+            if ! npm publish --ignore-scripts --access public; then
+              # npm checks a trusted publisher only at publish time, and refuses
+              # a mismatch as a 404 or an authentication error.
+              echo "::error::npm refused the publish. If its error above is a 404, ENEEDAUTH or another authentication error, npm does not trust this run: on npmjs.com, ${PKG_NAME}'s Settings → Trusted publishing must name GitHub Actions, monkilabs, backbone and publish.yml, and allow npm publish."
+              exit 1
+            fi
             echo "skipped=false" >> "$GITHUB_OUTPUT"
           fi
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
 
       - name: Create GitHub Release
         if: (steps.bump.outputs.type != 'none' && steps.push.outputs.superseded == 'false') || steps.npm.outputs.missing == 'true'
