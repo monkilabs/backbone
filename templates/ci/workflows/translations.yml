@@ -13,7 +13,7 @@
 # by hand before deleting it.
 #
 # WHEN. Pull requests to main that can change the answer: a catalog, the code
-# the scan reads, or this file. Drafts skip, as in ci.yml.
+# the scan reads, or this file. Drafts skip until marked ready for review.
 name: Translations
 
 on:
