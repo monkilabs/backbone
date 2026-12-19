@@ -115,11 +115,15 @@ Auth comes with the backend. Convex and Supabase bring an auth provider, so a Ne
 
 ### Languages
 
-Every Next.js app is wired for next-intl, with ICU messages in `apps/web/messages/en.json`, the source catalog. `--locales` (or the languages prompt on Nx + Next.js) picks the languages it ships, the default locale first; `en` is required, and a single `en` is the default. A run that passes every other option as a flag is not asked, so a script written for an earlier version keeps working and gets `en`. With more than one, the scaffold adds:
+Every Nx + Next.js app is wired for next-intl, with ICU messages in `apps/web/messages/en.json`, the source catalog. `--locales` (or the languages prompt on Nx + Next.js) picks the languages it ships, the default locale first; `en` is required, and a single `en` is the default. A run that passes every other option as a flag is not asked, so a script written for an earlier version keeps working and gets `en`. With more than one, the scaffold adds:
 
 - a catalog per language, each starting as a copy of `en.json`, and all of them in `apps/web/src/i18n/routing.ts`;
 - `scripts/tolgee/`, push and pull scripts for a [Tolgee](https://tolgee.io) project, with their tests, and `nx run web:i18n-push`, `web:i18n-pull` and `web:i18n-sync`. The push refuses to delete keys from a truncated listing; the pull keeps a translation edited in the repo over Tolgee's English placeholder and never takes one Tolgee marks outdated. They read the server, project and key from `TOLGEE_URL`, `TOLGEE_PROJECT_ID` and `TOLGEE_API_KEY`, with no default server;
 - `translations.yml`, the shared catalog check, and `i18n-push.yml`, which pushes `en.json` to Tolgee when it changes on `main`.
+
+`--locales` covers the web app only. The mobile app's copy (with the preset, `apps/mobile/src/i18n/messages.en.ts`), the email templates (`packages/email`) and the locale Convex picks for an email stay English: the email package serves English for any locale it lacks, and Convex falls back to `en` for a user with no saved locale.
+
+Until the first pull brings real translations, every added catalog holds English copies, so a default locale other than `en` serves English at `/`. List `en` first until translations land, or expect that.
 
 Every Nx + Next.js scaffold gets `docs/translation-style.md`, a register map to fill in (which form of "you" each audience gets in each language), and a root `CLAUDE.md` line that points agents at it.
 
