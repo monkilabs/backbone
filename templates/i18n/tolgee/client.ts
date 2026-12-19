@@ -2,9 +2,10 @@
  * Tolgee HTTP client + env validation.
  *
  * Reads TOLGEE_URL, TOLGEE_API_KEY and TOLGEE_PROJECT_ID. There is no default
- * server: every value comes from the environment (.env.local locally, the
- * repository's Actions variables and secret in CI), so a run without them
- * stops before it calls anything. The API key is never logged.
+ * server: every value comes from the environment (locally .env.d/tolgee.env,
+ * aggregated into .env.local by `npm run env:sync` and loaded by direnv; in CI
+ * the repository's Actions variables and secret), so a run without them stops
+ * before it calls anything. The API key is never logged.
  *
  * Plain `fetch` rather than the official `@tolgee/cli`: the sync needs
  * control over namespace filtering, structured exports and error reporting
@@ -40,7 +41,7 @@ export function loadTolgeeContext(): TolgeeContext {
   if (!apiUrlRaw || !apiKey || !projectIdRaw) {
     console.error(
       `\x1b[31m✗ Missing required environment variable(s): ${missing.join(', ')}\x1b[0m\n` +
-        `  Locally: add them to .env.local (see .env.local.example). In CI: set TOLGEE_URL and\n` +
+        `  Locally: add them to .env.d/tolgee.env and run \`npm run env:sync\`. In CI: set TOLGEE_URL and\n` +
         `  TOLGEE_PROJECT_ID as repository variables and TOLGEE_API_KEY as a repository secret.`,
     );
     process.exit(1);

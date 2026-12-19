@@ -146,7 +146,8 @@ edited the cron line, and only if their settings ask for it.
 | `TOLGEE_PROJECT_ID` | Repository variable | `i18n-push.yml`, `scripts/tolgee/` | The numeric id of the Tolgee project. |
 | `TOLGEE_API_KEY` | Repository secret | `i18n-push.yml`, `scripts/tolgee/` | A project API key with the scopes [scripts/tolgee/README.md](../scripts/tolgee/README.md) lists. |
 
-Locally the same three go in `.env.local`. Until all three are set in GitHub,
+Locally the same three go in `.env.d/tolgee.env`; `npm run env:sync` adds them
+to `.env.local`, which direnv loads. Until all three are set in GitHub,
 a merge that changes `apps/web/messages/en.json` fails its `i18n-push.yml`
 run, which names the one that is missing.
 

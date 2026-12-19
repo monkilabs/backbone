@@ -87,7 +87,8 @@ function buildEnvExample(projectName: string, options: CliOptions): string {
     lines.push(
       '',
       '# --- Translation sync (scripts/tolgee, local runs; CI reads repository variables + secret) ---',
-      '# No default server: the scripts stop until all three are set.',
+      '# Put these in .env.d/tolgee.env and run `npm run env:sync`. No default',
+      '# server: the scripts stop until all three are set.',
       'TOLGEE_URL=',
       'TOLGEE_PROJECT_ID=',
       'TOLGEE_API_KEY=',

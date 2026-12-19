@@ -10,6 +10,7 @@ exposes only its narrow scope rather than every credential you have.
 |---|---|---|
 | `app-frontend.env` | Aggregated into `.env.local` (Next.js / Vite auto-load) | Browser-exposed `NEXT_PUBLIC_*` and `VITE_*` vars |
 | `app-runtime.env` | Aggregated into `.env.local` | Server-side runtime keys (LLM providers, Convex deployment, …) |
+| `tolgee.env` | Aggregated into `.env.local`, which direnv loads into your shell | `TOLGEE_*` for the translation sync scripts (`scripts/tolgee/`, apps with more than one language) |
 | `mcp-<name>.env` | The matching MCP via `envFile` in `.mcp.json` | Only that MCP's credentials |
 
 Create the files you need — everything matching `*.env` here is aggregated.

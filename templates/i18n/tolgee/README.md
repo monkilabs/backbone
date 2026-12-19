@@ -22,11 +22,14 @@ Two-way sync between the web app's catalogs (`apps/web/messages/`) and a
    with the scopes `keys.view`, `keys.edit`, `keys.create`, `keys.delete`,
    `translations.view`, `translations.edit` and `translations.state-edit`.
    A pull needs only the `view` scopes; a push needs the rest.
-3. Locally, add the three values to `.env.local` (see `.env.local.example`),
-   which `.envrc` loads into your shell through direnv. The scripts read the
-   environment only, not the file:
+3. Locally, put the three values in a scoped file, `.env.d/tolgee.env`, and
+   run `npm run env:sync`. That regenerates `.env.local` from `.env.d/*.env`
+   (never edit `.env.local` itself; see `.env.d/README.md`), and `.envrc`
+   loads it into your shell through direnv. The scripts read the environment
+   only, not a file:
 
    ```sh
+   # .env.d/tolgee.env
    TOLGEE_URL=https://<your Tolgee server>
    TOLGEE_PROJECT_ID=<the project id>
    TOLGEE_API_KEY=tgpak_…
@@ -162,12 +165,15 @@ same Tolgee project:
 ## Rotating the API key
 
 1. In Tolgee, revoke the old key and generate one with the same scopes.
-2. Update `TOLGEE_API_KEY` in `.env.local` and in the repository secret.
+2. Update `TOLGEE_API_KEY` in `.env.d/tolgee.env`, run `npm run env:sync`,
+   and update the repository secret.
 
 ## Troubleshooting
 
-* **`Missing required environment variable(s)`**: set them in `.env.local`
-  locally, or as the repository variables and secret in CI.
+* **`Missing required environment variable(s)`**: locally, set them in
+  `.env.d/tolgee.env` and run `npm run env:sync` (and `direnv allow` if your
+  shell has not loaded `.envrc`); in CI, set the repository variables and
+  secret.
 * **`Missing required --project=<name> argument`**: you ran a script
   directly. Run the Nx target (`npx nx run web:i18n-push`), which passes it.
 * **HTTP 401 / 403**: the key lacks a scope. A pull needs `keys.view` and
