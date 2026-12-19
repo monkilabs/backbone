@@ -11,8 +11,8 @@ import { config } from 'zod';
  * the JIT can never run in the browser. Zod would still probe for it with
  * `Function('')` when the first object schema is built, and the browser logs
  * that probe as a CSP violation on every page with a form. `jitless` skips
- * the probe. Schemas validate the same way, and dev (which sends no CSP)
- * matches production.
+ * the probe. Schemas validate the same way, and dev (whose CSP allows eval,
+ * for React's development build) matches production.
  *
  * The config is global and read when a schema is built, so it must be set
  * before the first one; src/__tests__/zod.test.ts fails a module that imports

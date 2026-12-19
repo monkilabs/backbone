@@ -23,9 +23,9 @@ add a new one.
 
 Next.js replaces every `process.env.NEXT_PUBLIC_*` in the code with the value
 it had at `next build`, in the browser bundle and in server code alike (the
-security headers `next.config.ts` builds included). Changing one takes a new
-build. A copy set on the running app is never read, so there is no runtime
-copy to keep in sync.
+Content-Security-Policy `src/proxy.ts` builds included, which names each
+backend URL for that reason). Changing one takes a new build. A copy set on
+the running app is never read, so there is no runtime copy to keep in sync.
 
 <!-- >>> dokku-seam -->
 The deploy workflows build one image per plane. `deploy.yml` (staging, on a

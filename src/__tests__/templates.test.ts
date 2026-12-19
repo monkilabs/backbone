@@ -1086,6 +1086,18 @@ describe('templates/apps/web routes', () => {
     },
   );
 
+  // The proxy gives each request its own CSP nonce, and Next.js puts it on the
+  // scripts of a page it renders for that request. A page rendered at build
+  // time has none, and the policy blocks its scripts: no hydration.
+  it.each(['apps/web/src/app/layout.tsx', 'preset/web/src/app/layout.tsx'])(
+    'has the root layout in templates/%s render every page per request',
+    (file) => {
+      const layout = read(file);
+      expect(layout).toContain("import { connection } from 'next/server';");
+      expect(layout).toMatch(/export default async function RootLayout\([^)]*\) \{\n(?:\s*\/\/.*\n)*\s*await connection\(\);/);
+    },
+  );
+
   // Next's 404 page has a title and an <h1> ("404"), so a smoke test that
   // checks only those passes on a missing home page.
   it('has the e2e smoke check the status and the home page heading', () => {

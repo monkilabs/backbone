@@ -204,6 +204,18 @@ admin, and `npx convex run roles:makeAdmin '{"email":"…"}'` makes the first on
 In Nx scaffolds, `authorizationGuard.test.ts` fails until each new public
 function is in its `GATES` table.
 
+The Next.js app sends a Content-Security-Policy with a fresh nonce on every
+page: `apps/web/src/proxy.ts` makes the nonce and builds the policy with
+`contentSecurityPolicy()` from `apps/web/src/security-headers.ts`, and Next.js
+puts the nonce on its own scripts. Scripts run only with that nonce, or when a
+script that has it loads them (`'strict-dynamic'`); there is no
+`'unsafe-inline'` for scripts, and no `'unsafe-eval'` outside `next dev`. A
+page rendered at build time would carry no nonce, so the root layout calls
+`connection()` and every page renders per request. The other headers (HSTS,
+`nosniff`, frame and referrer policy) come from `next.config.ts`. In Nx
+scaffolds, `npm run verify:security-headers -- <url>` checks a deployment: the
+headers, a different nonce on each request, and the nonce on every script.
+
 ## CI / CD in generated projects
 
 The preset ships a full pipeline of thin callers of the shared actions and
