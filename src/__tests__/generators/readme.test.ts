@@ -120,6 +120,21 @@ describe('generateReadme()', () => {
       expect(readme).toContain('### Roles and access');
       expect(readme).toContain('`GATES` table');
     });
+
+    it('links the translation style guide, and names no Tolgee sync with one language', async () => {
+      const readme = await richReadme('none');
+      expect(readme).toContain('[Translation style](docs/translation-style.md)');
+      expect(readme).not.toContain('tolgee');
+      expect(readme).not.toContain('i18n-push.yml');
+    });
+
+    it('with more than one language, names the Tolgee scripts, their sync target and the push workflow', async () => {
+      await generateReadme('my-app', OUT_DIR, makeOptions({ monorepo: 'nx', locales: ['en', 'cs'] }));
+      const readme = vol.readFileSync(`${OUT_DIR}/README.md`, 'utf8') as string;
+      expect(readme).toContain('scripts/tolgee/ Translation sync with Tolgee');
+      expect(readme).toContain('`npx nx run web:i18n-sync`');
+      expect(readme).toContain('- `i18n-push.yml` — a change to `en.json` on `main` is pushed to Tolgee.');
+    });
   });
 
   // .githooks/pre-commit, which every Nx scaffold gets, refuses a commit
