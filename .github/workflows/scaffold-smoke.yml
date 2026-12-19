@@ -181,12 +181,17 @@ jobs:
         # The run the generated CI's coverage check reads: monkilabs/.github's
         # coverage-ratchet finds one coverage-summary.json per project under
         # coverage/, so a run that writes none would leave that check nothing
-        # to compare.
+        # to compare. A simple-CI scaffold gets no coverage check and may have
+        # no coverage target at all, so only the rich path must write summaries.
         if: ${{ !matrix.scaffold-only }}
         working-directory: ${{ runner.temp }}/smoke-app
+        env:
+          SIMPLE_CI: ${{ matrix.simple-ci }}
         run: |
           npx nx run-many -t coverage --parallel=2
-          test -n "$(find coverage -name coverage-summary.json -print -quit)"
+          if [ "$SIMPLE_CI" != "true" ]; then
+            test -n "$(find coverage -name coverage-summary.json -print -quit)"
+          fi
 
       - name: Verify generated workflows
         if: ${{ !matrix.scaffold-only }}
