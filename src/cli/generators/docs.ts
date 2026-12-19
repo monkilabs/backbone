@@ -2,6 +2,7 @@ import { mkdir, readFile, stat, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { CliOptions } from '../types.js';
+import { appLocales, isMultiLanguage } from '../locales.js';
 import { hasRichCi } from './github-actions.js';
 
 const DOCS_TEMPLATE_DIR = join(
@@ -41,7 +42,20 @@ function docBlocks(options: CliOptions): Record<string, boolean> {
     'simple-ci': !richCi,
     convex: options.backend === 'convex',
     mobile: options.mobile === 'ionic',
+    // More than one language: the translation workflows and the Tolgee sync
+    // are written (generateI18n, generateGithubActions).
+    i18n: isMultiLanguage(options),
   };
+}
+
+/**
+ * The register map's rows: one per language the app ships, its audiences'
+ * cells left for the app to fill in.
+ */
+function registerMapRows(options: CliOptions): string {
+  return appLocales(options)
+    .map((locale) => `| ${locale} | _formal or informal_ | _formal or informal_ |`)
+    .join('\n');
 }
 
 /**
@@ -83,7 +97,9 @@ export function selectDocBlocks(content: string, options: CliOptions, file = 'do
 
 /**
  * Docs scaffold for the Nx + Next.js path: HLD/LLD skeletons, the env-vars
- * guide, and — for the fullstack preset — the architecture ADR describing the
+ * guide, the translation style guide with its register map and the root
+ * CLAUDE.md line that points agents at it, and — for the fullstack preset —
+ * the architecture ADR describing the
  * shared-library layering (the ADR documents the preset's packages, so it is
  * skipped when they don't exist).
  */
@@ -105,6 +121,28 @@ export async function generateDocs(
     const content = await readFile(join(DOCS_TEMPLATE_DIR, file), 'utf8');
     await writeFile(join(docsDir, file), interpolate(selectDocBlocks(content, options, file), projectName), 'utf8');
   }
+
+  // Who each screen addresses and in which register, per language: the app
+  // fills it in, and translators and agents write copy by it.
+  const style = await readFile(join(DOCS_TEMPLATE_DIR, 'translation-style.md'), 'utf8');
+  if (!style.includes('{{registerMapRows}}')) {
+    throw new Error('[docs] translation-style.md: the {{registerMapRows}} placeholder is missing');
+  }
+  await writeFile(
+    join(docsDir, 'translation-style.md'),
+    interpolate(
+      selectDocBlocks(style, options, 'translation-style.md').replace('{{registerMapRows}}', registerMapRows(options)),
+      projectName,
+    ),
+    'utf8',
+  );
+  // The instruction file an agent loads, pointing at the style guide. It is
+  // ours outside the block `opencastle init` adds to it, so the line stays.
+  await writeFile(
+    join(outDir, 'CLAUDE.md'),
+    await readFile(join(DOCS_TEMPLATE_DIR, 'agent-instructions.md'), 'utf8'),
+    'utf8',
+  );
 
   if (options.preset === 'fullstack') {
     const archDir = join(docsDir, 'architecture');
