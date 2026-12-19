@@ -662,6 +662,7 @@ describe('templates stay generic', () => {
     const files = textFiles();
     expect(files).toContain('docs/env-vars-management.md');
     expect(files).toContain('nx/.githooks/pre-commit');
+    expect(files).toContain('i18n/tolgee/client.ts');
     for (const file of files) {
       expect(read(file), file).not.toMatch(/tinybear|reevo|hospitality-sites|\bMON-\d+|\bLES-\d+|infra factory/i);
     }
@@ -680,6 +681,25 @@ describe('templates stay generic', () => {
         expect(shipped.has(number), `${file}: ${ref}`).toBe(true);
       }
     }
+  });
+});
+
+// The scaffold is public; the Tolgee server is each app's own, set as a
+// repository variable, so the template names none.
+describe('templates/ci i18n push', () => {
+  const workflow = () => read('ci/workflows/i18n-push.yml');
+
+  it('reads the Tolgee server and project from variables and the key from a secret, never a literal', () => {
+    expect(workflow()).toContain('TOLGEE_URL: ${{ vars.TOLGEE_URL }}');
+    expect(workflow()).toContain('TOLGEE_PROJECT_ID: ${{ vars.TOLGEE_PROJECT_ID }}');
+    expect(workflow()).toContain('TOLGEE_API_KEY: ${{ secrets.TOLGEE_API_KEY }}');
+    expect(workflow()).not.toMatch(/https?:\/\//);
+  });
+
+  it('runs when en.json changes on main, and queues rather than cancels a push', () => {
+    expect(workflow()).toMatch(/^ {2}push:\n {4}branches:\n {6}- main\n {4}paths:\n(?: *#.*\n)* {6}- 'apps\/web\/messages\/en\.json'\n/m);
+    expect(workflow()).toMatch(/^concurrency:\n {2}group: i18n-push\n {2}cancel-in-progress: false\n/m);
+    expect(workflow()).toContain('run: npx nx run web:i18n-push');
   });
 });
 
