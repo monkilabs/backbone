@@ -38,6 +38,10 @@ const secretScanPrerequisite = (nx: boolean): string[] =>
 
 function buildReadme(projectName: string, options: CliOptions): string {
   const { backend, framework, monorepo, mobile, packages, cms, deployment } = options;
+  const multiLanguage = isMultiLanguage(options);
+  // The docs generator writes docs/ (the translation style guide with it)
+  // only on Nx + Next.js.
+  const hasDocs = monorepo === 'nx' && framework === 'nextjs';
   const devCmd = monorepo === 'nx' ? 'npx nx serve web' : 'npx turbo dev';
   const appLabel = framework === 'astro' ? 'Astro' : 'Next.js';
 
@@ -282,6 +286,10 @@ function buildReadme(projectName: string, options: CliOptions): string {
     );
   }
 
+  if (multiLanguage) {
+    lines.push('| `TOLGEE_API_KEY` | Tolgee project API key `i18n-push.yml` pushes `en.json` with |');
+  }
+
   if (deployment === 'dokku') {
     lines.push(
       '| `DOKKU_DEPLOY_SSH_KEY` | Deploy-only private key accepted for the `dokku` user |',
@@ -303,6 +311,18 @@ function buildReadme(projectName: string, options: CliOptions): string {
         'The anon key ships to every browser, so it is a variable, not a secret.',
       );
     }
+  }
+
+  if (multiLanguage) {
+    lines.push(
+      '',
+      'With more than one language, `translations.yml` checks every catalog in',
+      '`apps/web/messages/` against `en.json` on pull requests, and `i18n-push.yml`',
+      'pushes `en.json` to Tolgee when it changes on `main`. It also reads the',
+      'repository **variables** `TOLGEE_URL` and `TOLGEE_PROJECT_ID`. Locally,',
+      '`npx nx run web:i18n-sync` pushes and then pulls (see',
+      '[scripts/tolgee/README.md](scripts/tolgee/README.md)).',
+    );
   }
 
   lines.push(
@@ -349,7 +369,20 @@ function buildReadme(projectName: string, options: CliOptions): string {
     lines.push(`  ${cms}/         ${cmsLabel} CMS`);
   }
 
+  if (multiLanguage) {
+    lines.push('scripts/tolgee/ Translation sync with Tolgee (push en.json, pull translations)');
+  }
+
   lines.push('```', '');
+
+  if (hasDocs) {
+    lines.push(
+      '## Docs',
+      '',
+      '- [Translation style](docs/translation-style.md): who each screen addresses, and how, per language',
+      '',
+    );
+  }
 
   return lines.join('\n');
 }

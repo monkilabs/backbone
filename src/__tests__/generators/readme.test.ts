@@ -137,6 +137,35 @@ describe('generateReadme()', () => {
     });
   });
 
+  // Off the Nx + Next.js + Convex path, the shorter README.
+  describe('Nx + Next.js on another backend', () => {
+    const simpleReadme = async (overrides: Partial<CliOptions> = {}) => {
+      await generateReadme('my-app', OUT_DIR, makeOptions({ monorepo: 'nx', backend: 'supabase', ...overrides }));
+      return vol.readFileSync(`${OUT_DIR}/README.md`, 'utf8') as string;
+    };
+
+    it('links the translation style guide, and names no Tolgee sync with one language', async () => {
+      const readme = await simpleReadme();
+      expect(readme).toContain('## Docs\n\n- [Translation style](docs/translation-style.md)');
+      expect(readme).not.toContain('olgee');
+      expect(readme).not.toContain('i18n-push.yml');
+    });
+
+    it('with more than one language, names the push workflow, its settings, the sync target and the scripts', async () => {
+      const readme = await simpleReadme({ locales: ['en', 'cs'] });
+      expect(readme).toContain('| `TOLGEE_API_KEY` | Tolgee project API key `i18n-push.yml` pushes `en.json` with |');
+      expect(readme).toContain('`i18n-push.yml`\npushes `en.json` to Tolgee when it changes on `main`.');
+      expect(readme).toContain('`TOLGEE_URL` and `TOLGEE_PROJECT_ID`');
+      expect(readme).toContain('`npx nx run web:i18n-sync`');
+      expect(readme).toContain('scripts/tolgee/ Translation sync with Tolgee');
+    });
+
+    it('in a Turborepo scaffold, which has no docs/, links no style guide', async () => {
+      await generateReadme('my-app', OUT_DIR, makeOptions({ monorepo: 'turborepo', backend: 'supabase' }));
+      expect(vol.readFileSync(`${OUT_DIR}/README.md`, 'utf8')).not.toContain('translation-style.md');
+    });
+  });
+
   // .githooks/pre-commit, which every Nx scaffold gets, refuses a commit
   // until the Infisical CLI is installed.
   it.each([
