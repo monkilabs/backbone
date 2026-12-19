@@ -10,14 +10,10 @@
       "executor": "nx:run-commands",
       "options": { "command": "npx jest --config=convex/jest.config.ts" }
     },
-    "test-coverage": {
+    "coverage": {
       "executor": "nx:run-commands",
       "options": {
-        "commands": [
-          "npx jest --config=convex/jest.config.ts --coverage",
-          "npx tsx scripts/check-coverage.ts --project convex"
-        ],
-        "parallel": false,
+        "command": "npx jest --config=convex/jest.config.ts --coverage",
         "env": { "NODE_OPTIONS": "--max-old-space-size=4096" }
       },
       "outputs": ["{workspaceRoot}/coverage/convex"]

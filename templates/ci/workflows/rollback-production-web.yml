@@ -33,6 +33,10 @@ concurrency:
   group: deploy-production
   cancel-in-progress: false
 
+# Read-only; the rollback job drops even this.
+permissions:
+  contents: read
+
 env:
   REGISTRY: ghcr.io
   IMAGE_NAME: ${{ github.repository }}

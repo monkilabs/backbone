@@ -3,7 +3,7 @@
   "//": [
     "Inputs. Without namedInputs every cached target hashes Nx's implicit default: every file of the project and of each dependency, and almost nothing at the workspace root. So a spec edit in a library invalidates an app's build, and a jest.preset.cjs or eslint.config.mjs change can be answered from a stale cache entry.",
     "`production` is what a CONSUMER can observe of a project (no tests, stories, jest config, READMEs). `default` is what a project's OWN tools read. Lint also names the root config and the lockfile: a plugin bump changes its rules. Lint, test and typecheck run through nx:run-commands and name no externalDependencies, so Nx hashes every installed package for them: a plugin bump reruns lint, and an @types/* bump that no import names (tsconfig `types`) still reruns typecheck. The lockfile input also covers a lockfile change that moves no version.",
-    "`test-coverage` stays uncached: it rewrites coverage-baseline.json, so a cache replay would skip the ratchet.",
+    "`coverage` is the Jest run with coverage, cached so an unchanged project restores coverage/<projectRoot>/ instead of rerunning its suite. The ratchet is not an Nx target: CI runs monkilabs/.github's coverage-ratchet action on the summaries afterwards, uncached, since it reads coverage-baseline.json and the default branch's copy of it, which no task input covers. coverage-baseline.yml passes --skip-nx-cache so the default branch's ratchet stays a full, real run.",
     "pluginsConfig. With `projectsAffectedByDependencyUpdates: \"auto\"` a lockfile change marks only the projects that reach a changed package through the graph; the default, \"all\", marks every project for any lockfile change. Root tooling (jest, typescript, eslint, nx) reaches no project or too few, so the generated CI and pre-push hook run `nx affected` through scripts/nx-affected.ts, which runs every project when such a package, or one no project reaches, changed (rules in scripts/nx-scope.ts)."
   ],
   "defaultBase": "main",
@@ -36,8 +36,9 @@
       "cache": true,
       "inputs": ["default", "^production", "jestRuntime"]
     },
-    "test-coverage": {
-      "cache": false
+    "coverage": {
+      "cache": true,
+      "inputs": ["default", "^production", "jestRuntime"]
     },
     "lint": {
       "cache": true,

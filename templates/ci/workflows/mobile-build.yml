@@ -21,9 +21,11 @@ on:
       - 'packages/**'
       - '.github/workflows/mobile-build.yml'
 
+# A newer push to a pull request cancels the older run. A `mobile-v*` tag or a
+# run by hand is a build someone asked for, so it queues instead.
 concurrency:
   group: mobile-build-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 # Nothing here writes to the repository; artifacts upload with the runner's own
 # token, not GITHUB_TOKEN.
@@ -43,11 +45,12 @@ jobs:
   web-bundle:
     if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     name: Web bundle
-    runs-on: ubuntu-latest
+    # ARM, as CI: Node and Nx only.
+    runs-on: ubuntu-24.04-arm
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with: { fetch-depth: 1 }
+        with: { fetch-depth: 1, persist-credentials: false }
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with: { node-version: 24, cache: npm }
       - run: npm ci
@@ -61,12 +64,13 @@ jobs:
 
   android-debug:
     name: Android debug APK (unsigned)
-    runs-on: ubuntu-latest
+    # x64: the Android build tools the Gradle build downloads are x86-64.
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
     needs: web-bundle
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with: { fetch-depth: 1 }
+        with: { fetch-depth: 1, persist-credentials: false }
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with: { node-version: 24, cache: npm }
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6

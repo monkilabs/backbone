@@ -1,0 +1,62 @@
+# The web app's translation catalogs, checked by monkilabs/.github's
+# i18n-check, the one copy the next-intl repositories share. Written when the
+# app has more than one catalog in apps/web/messages: with one, there is
+# nothing to compare it with.
+#
+# WHAT. Every locale against en.json (a missing, extra or empty key, a message
+# next-intl cannot parse, an argument or rich-text tag a translation adds or
+# drops), each plural branch against its language's CLDR rules, and the code
+# that reads the catalog, scanned for a key en.json lacks (fails) or a key no
+# code reads (warns). The scan follows `useTranslations` calls with a literal
+# namespace, which is how apps/web and the libraries in packages/ read it; a
+# key the scan cannot see is never failed, only reported unused, so check one
+# by hand before deleting it.
+#
+# WHEN. Pull requests to main that can change the answer: a catalog, the code
+# the scan reads, or this file. Drafts skip, as in ci.yml.
+name: Translations
+
+on:
+  pull_request:
+    branches:
+      - main
+    types: [opened, synchronize, reopened, ready_for_review]
+    paths:
+      - 'apps/web/messages/**'
+      - 'apps/web/src/**'
+      # >>> packages-source
+      - 'packages/**'
+      # <<< packages-source
+      - '.github/workflows/translations.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: translations-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  catalogs:
+    name: Web messages
+    if: github.event.pull_request.draft == false
+    permissions:
+      contents: read
+    uses: monkilabs/.github/.github/workflows/i18n-check.yml@5353c0a793c74c736cc33ba0f1932b7da3f4d7c4 # monkilabs/.github#11
+    with:
+      messages-dir: apps/web/messages
+      source-locale: en
+      # `known`: a branch for a category the language does not have (`few` in
+      # German) fails. `complete` would also ask for every category a whole
+      # number selects (Czech `few` for 2 to 4); turn it on once every catalog
+      # is translated rather than copied from en.json.
+      plural-categories: known
+      # The scan fails on a directory that does not exist, so packages/ is
+      # listed only when the scaffold has one.
+      source-dirs: >-
+        apps/web/src
+        # >>> packages-source
+        packages
+        # <<< packages-source
+      unknown-keys: error
+      unused-keys: warn

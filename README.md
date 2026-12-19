@@ -169,21 +169,23 @@ my-app/
 │   └── __tests__/      # Jest suites on an in-memory Convex (fakeConvex.ts), Nx only
 ├── docs/               # HLD/LLD skeletons, env-vars guide, architecture ADR
 ├── .github/
-│   ├── workflows/      # ci.yml (nx affected + e2e, read-only), coverage-baseline.yml
-│   │                   # (ratchet after merge), deploy.yml (staging),
+│   ├── workflows/      # ci.yml (nx affected, read-only) calling e2e.yml,
+│   │                   # coverage-baseline.yml (ratchet after merge),
+│   │                   # cache-maintenance.yml, pin-check.yml, pr-title.yml,
+│   │                   # secret-scan.yml, deploy.yml (staging),
 │   │                   # deploy-production.yml (on published release),
-│   │                   # tag.yml (semver + draft release), secret-scan.yml,
-│   │                   # mobile-build.yml
-│   ├── actions/        # setup-ci (the deploy seam's actions come from
-│   │                   # monkilabs/.github, pinned to a commit)
+│   │                   # rollback-production-web.yml, tag.yml (semver + draft
+│   │                   # release), mobile-build.yml
+│   ├── actions/        # setup-ci, over monkilabs/.github's setup-nx (every
+│   │                   # shared action and workflow is pinned to a commit)
 │   └── dependabot.yml  # npm + actions and composites (+ docker with Dokku), monthly
 │                       # on a day taken from the project name, majors ignored
 ├── .env.d/ + .env.local.example + .envrc + .mcp.json
 ├── .githooks/pre-commit  # secret scan of the staged changes (needs the Infisical CLI)
-├── .githooks/pre-push  # nx affected lint, workflow shells, typecheck, coverage, build
+├── .githooks/pre-push  # nx affected lint, workflow shells, typecheck, test, build
 ├── eslint.config.mjs   # typescript-eslint, react-hooks, storybook, module boundaries
 ├── coverage-baseline.json  # Coverage ratchet state (committed by coverage-baseline.yml)
-├── scripts/            # check-coverage + coverage-ratchet, verify-workflow-shells/-yaml
+├── scripts/            # nx-affected + nx-scope, verify-workflow-shells/-yaml, db-setup, e2e-backend
 ├── jest.preset.cjs
 ├── apps/web/Dockerfile # Multi-stage, non-root, NEXT_PUBLIC build args
 ├── .dockerignore      # Keeps node_modules, env files, .git and build output out of the image build
@@ -204,13 +206,29 @@ function is in its `GATES` table.
 
 ## CI / CD in generated projects
 
-The preset ships a full pipeline: `ci.yml` runs `nx affected` lint → typecheck →
-coverage check → build plus a Playwright e2e job on every PR, with a read-only
-token; after a merge, `coverage-baseline.yml` raises the coverage baseline on
-`main`; `secret-scan.yml` scans PRs, pushes to `main` and, weekly, the whole
-history for committed secrets; pushes to `main` deploy **staging**; merged PRs get a semver tag and a **draft** GitHub
-release; publishing the release deploys **production** (with main-ancestry
-verification over full history, so redeploying an older tag rolls back).
+The preset ships a full pipeline of thin callers of the shared actions and
+reusable workflows in [monkilabs/.github](https://github.com/monkilabs/.github),
+each pinned to a commit: `ci.yml` runs `nx affected` lint → typecheck →
+coverage check (`coverage-ratchet`, floored at `main`'s baseline) → build, then
+calls `e2e.yml`, whose Playwright job runs the e2e projects the PR affects
+(`e2e-gate`), all with a read-only token; after a merge, `coverage-baseline.yml`
+raises the coverage baseline on `main`; `cache-maintenance.yml` deletes a closed
+PR's caches, prunes superseded ones and keeps the Playwright browsers warm on
+`main`; `pin-check.yml` holds every action to a commit SHA; `secret-scan.yml`
+scans PRs, pushes to `main` and, weekly, the whole history for committed
+secrets; `translations.yml` checks the catalogs once the web app has more than
+one; pushes to `main` deploy **staging**; merged PRs get a semver tag and a
+**draft** GitHub release; publishing the release deploys **production** (with
+main-ancestry verification over full history, so redeploying an older tag rolls
+back).
+
+Every job has a timeout and a runner picked by its shape (`ubuntu-slim` for
+short jobs, `ubuntu-24.04-arm` for Node, Nx, Jest and Playwright, x64 only for
+the amd64 image and the Android build). PR runs cancel when a newer push
+arrives; production deploys, tags and releases queue. A draft PR runs only the
+secret scan until it is marked ready. Workflows start with a read-only token and raise it
+per job, and a failed scheduled run posts to the optional `ALERT_WEBHOOK_URL`
+secret.
 
 The deploy seam is the one MonkiLabs runs in production. Its build, Convex
 deploy, Dokku deploy and smoke check are the shared actions of

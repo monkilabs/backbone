@@ -22,14 +22,10 @@
         "command": "npx jest --config=packages/ui/jest.config.ts"
       }
     },
-    "test-coverage": {
+    "coverage": {
       "executor": "nx:run-commands",
       "options": {
-        "commands": [
-          "npx jest --config=packages/ui/jest.config.ts --coverage",
-          "npx tsx scripts/check-coverage.ts --project ui"
-        ],
-        "parallel": false,
+        "command": "npx jest --config=packages/ui/jest.config.ts --coverage",
         "env": {
           "NODE_OPTIONS": "--max-old-space-size=4096"
         }

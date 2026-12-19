@@ -93,8 +93,28 @@ describe('templates/nx/nx.json inputs', () => {
     expect(inputsOf('lint').filter((input) => typeof input !== 'string'), 'narrows the hash to the packages named').toEqual([]);
   });
 
-  it('never replays the coverage ratchet from cache', () => {
-    expect(nx.targetDefaults['test-coverage']?.cache).toBe(false);
+  // `coverage` is the Jest run alone, so a cache replay restores the same
+  // summaries the run would write; the ratchet reads them afterwards, outside
+  // Nx, where no cache can skip it.
+  it('caches the coverage run on the same inputs as the tests', () => {
+    expect(nx.targetDefaults['coverage']?.cache).toBe(true);
+    expect(nx.targetDefaults['coverage']?.inputs).toEqual(nx.targetDefaults['test']?.inputs);
+    expect(nx.targetDefaults).not.toHaveProperty('test-coverage');
+  });
+
+  it('gives every project with tests a coverage target that only runs Jest with coverage', () => {
+    const withCoverage = projectJsons().filter((file) => {
+      const project = JSON.parse(read(file)) as ProjectJson;
+      return project.targets['test'] !== undefined;
+    });
+    expect(withCoverage.length).toBeGreaterThan(0);
+    for (const file of withCoverage) {
+      const project = JSON.parse(read(file)) as ProjectJson;
+      expect(project.targets, file).not.toHaveProperty('test-coverage');
+      const test = project.targets['test']?.options?.command;
+      const coverage = project.targets['coverage']?.options?.command;
+      expect(coverage, file).toBe(`${test} --coverage`);
+    }
   });
 });
 
@@ -184,7 +204,7 @@ describe('dependency changes in nx affected', () => {
     const scope = ci.indexOf('npx tsx scripts/nx-affected.ts --scope-only --base=origin/main --head=HEAD');
     expect(scope).toBeGreaterThan(-1);
     expect(ci).toContain('echo "AFFECTED_SCOPE=$scope" >> "$GITHUB_ENV"');
-    for (const target of ['lint', 'typecheck', 'test-coverage', 'build', 'e2e']) {
+    for (const target of ['lint', 'typecheck', 'coverage', 'build']) {
       const call = ci.search(new RegExp(`npx tsx scripts/nx-affected\\.ts \\\\?\\s*--target=${target}\\b`));
       expect(call, target).toBeGreaterThan(scope);
     }

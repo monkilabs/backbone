@@ -33,26 +33,28 @@ concurrency:
   group: ci-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
+# Read-only by design, and no job raises it. The Test job used to hold
+# `contents: write` + `statuses: write` so it could push a coverage-baseline
+# commit to the PR branch and then write its own green "Test" status onto that
+# commit. The ratchet runs after the merge in coverage-baseline.yml, so PR CI
+# never writes to the repo and never asserts a result it has not verified.
+permissions:
+  contents: read
+
 jobs:
   test:
     name: Test
     if: github.event.pull_request.draft == false
     # ARM: $0.005 a minute against $0.006 for x64 in a private repository, and
     # free in a public one. Every native package the scaffold installs ships an
-    # arm64 build, and the node_modules and Playwright caches are keyed by
-    # runner.arch.
+    # arm64 build, and the node_modules and Nx caches are keyed by runner.arch.
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 15
-
-    # Read-only by design. This job used to hold `contents: write` +
-    # `statuses: write` so it could push a coverage-baseline commit to the PR
-    # branch and then write its own green "Test" status onto that commit. The
-    # ratchet now runs after the merge in coverage-baseline.yml, so PR CI never
-    # writes to the repo and never asserts a result it has not verified.
     permissions:
       contents: read
 
     steps:
+      # Credentials kept: setup-ci fetches the base branch with them.
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -67,8 +69,6 @@ jobs:
         with:
           base-ref: ${{ github.event.pull_request.base.ref }}
           nx-cache-key-prefix: nx-cache-${{ github.workflow }}
-          pr-or-ref: ${{ github.event.pull_request.number || github.ref_name }}
-          run-id: ${{ github.run_id }}
 
       # nx.json's `projectsAffectedByDependencyUpdates: "auto"` lets a lockfile
       # change mark only the projects that use a changed package. Root tooling
@@ -112,66 +112,72 @@ jobs:
       - name: Typecheck affected projects
         run: npx tsx scripts/nx-affected.ts --target=typecheck --base=origin/main --head=HEAD
 
-      # coverage-baseline.json in this checkout is the pull request's own
-      # copy, so a pull request could lower it, or delete a project's entry,
-      # and the coverage check stayed green. This fetches main's copy for the
-      # check to use as a floor the pull request cannot touch.
-      #
-      # Main's copy as of the commit this branch was cut from, not main's tip:
-      # this job measures the branch tip, which lacks whatever main merged
-      # since, and main's ratchet rises after most merges, so the tip's numbers
-      # would fail branches that changed nothing until they were rebased. The
-      # clone is shallow and cannot find that commit itself, so GitHub's
-      # compare API names it.
-      #
-      # It also compares this branch's whole coverage-baseline.json with main's,
-      # before any test runs (`--floor-only`). A pull request that changes only
-      # that file affects no Nx project, so no test-coverage run below would
-      # read the floor, and the lowered number, or the removed project, would
-      # land on main and become every later branch's floor.
-      #
-      # Everything here runs from the pull request's own checkout (this
-      # workflow, check-coverage.ts, the ratchet), so a pull request that edits
-      # them can switch this off; only the floor's numbers are out of its
-      # reach. A failed `gh` call ends the step under `-e` before any ::error::
-      # line; the step is red either way.
-      - name: Read main's coverage baseline as the floor, and check this branch's against it
-        shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          head=$(git rev-parse HEAD)
-          fork=$(gh api "repos/${GITHUB_REPOSITORY}/compare/main...${head}?per_page=1" --jq .merge_base_commit.sha)
-          if ! printf '%s' "$fork" | grep -qE '^[0-9a-f]{40}$'; then
-            echo "::error::GitHub did not name the commit this branch was cut from main (got '${fork}')."
-            exit 1
-          fi
-          floor="$RUNNER_TEMP/coverage-baseline-floor.json"
-          gh api "repos/${GITHUB_REPOSITORY}/contents/coverage-baseline.json?ref=${fork}" \
-            -H 'Accept: application/vnd.github.raw+json' > "$floor"
-          echo "COVERAGE_BASELINE_FLOOR=$floor" >> "$GITHUB_ENV"
-          echo "Coverage floor: coverage-baseline.json at ${fork}, where this branch was cut from main."
-          COVERAGE_BASELINE_FLOOR="$floor" npx tsx scripts/check-coverage.ts --floor-only
-
+      # The Jest suites, through the cacheable `coverage` target: a project
+      # whose inputs match an earlier run (a rebase, a re-push) restores its
+      # coverage/ output instead of rerunning its suite, and the check below
+      # reads that output either way. Two projects at a time: each Jest
+      # already forks workers (jest.preset.cjs caps them at half the cores).
       - name: Run tests with coverage
-        # --parallel=1: check-coverage.ts rewrites coverage-baseline.json after
-        # every project, and a second project's check reading it mid-write
-        # would die in JSON.parse.
-        run: npx tsx scripts/nx-affected.ts --target=test-coverage --base=origin/main --head=HEAD --parallel=1
+        run: npx tsx scripts/nx-affected.ts --target=coverage --base=origin/main --head=HEAD --parallel=2
         env:
           NODE_OPTIONS: --max-old-space-size=4096
 
-      # The coverage ratchet is NOT committed here. This job used to push the
-      # updated coverage-baseline.json to the PR branch and then forward itself
-      # a green "Test" status onto that new commit — mid-job, BEFORE the build
-      # step below had run, so the status asserted a result no run had
-      # produced. A GITHUB_TOKEN push does not trigger workflows, so the pushed
-      # commit had no CI of its own and the forwarded status was all a
-      # branch-protection gate would ever see.
+      # The projects the step above measured. The check fails each listed
+      # project the baseline records coverage for that left no summary, or one
+      # without numbers, which is what deleting every test of a project writes
+      # under passWithNoTests. A project this pull request does not affect left
+      # none and is not listed. `all` when the step above ran every project.
       #
-      # An improvement never fails check-coverage.ts (only a drop does), so
-      # deferring the ratchet costs a PR nothing. coverage-baseline.yml
-      # recomputes and commits it on main after the merge.
+      # --json=false: Nx prints a JSON array instead of one name a line when it
+      # detects an AI agent's shell, and the check would then read `["web"` as
+      # a project name and guard none of the real ones.
+      - name: Name the projects measured
+        id: measured
+        shell: bash
+        run: |
+          if [ "$AFFECTED_SCOPE" = all ]; then
+            echo "projects=all" >> "$GITHUB_OUTPUT"
+            echo "Projects measured: all"
+            exit 0
+          fi
+          projects=$(npx nx show projects --affected --withTarget=coverage --base=origin/main --head=HEAD --json=false)
+          {
+            echo 'projects<<END_OF_PROJECTS'
+            echo "$projects"
+            echo 'END_OF_PROJECTS'
+          } >> "$GITHUB_OUTPUT"
+          list=${projects//$'\n'/ }
+          echo "Projects measured: ${list:-none}"
+
+      # monkilabs/.github's coverage-ratchet, in check mode: fails naming every
+      # project and metric more than 0.3 points below coverage-baseline.json,
+      # and writes nothing. The baseline rises only on main, after the merge
+      # (coverage-baseline.yml), and an improvement never fails, so deferring
+      # the raise costs a pull request nothing.
+      #
+      # The floor. The baseline file here is the pull request's own copy, which
+      # could lower a number, or drop a project's entry, and pass.
+      # floor-from-default-branch holds every metric to main's copy as of the
+      # commit this branch was cut from, read through GitHub's API with the
+      # job's token (contents: read is all it needs): the checkout above is the
+      # branch tip at depth 1 and cannot find that commit itself. The fork
+      # point, not main's tip: this job measures the tip of the branch, which
+      # lacks whatever main merged since, and main's ratchet rises after most
+      # merges, so the tip's numbers would fail branches that changed nothing
+      # until they were rebased. The whole file is compared with the floor even
+      # when no project was measured: a pull request that changes only the
+      # baseline affects no project.
+      #
+      # Everything here runs from the pull request's own checkout, this
+      # workflow and the action's pin included, so a pull request that edits
+      # them can switch the check off; only the floor's numbers are out of its
+      # reach.
+      - name: Check coverage against main's baseline
+        uses: monkilabs/.github/actions/coverage-ratchet@85cb71a369d8b25f1649a427dfceaf243fc9bb64 # monkilabs/.github#12
+        with:
+          mode: check
+          projects: ${{ steps.measured.outputs.projects }}
+          floor-from-default-branch: true
 
       - name: Build affected projects
         run: npx tsx scripts/nx-affected.ts --target=build --base=origin/main --head=HEAD
@@ -183,10 +189,11 @@ jobs:
           NEXT_PUBLIC_CONVEX_URL: 'http://127.0.0.1:3210'
           NEXT_PUBLIC_SITE_URL: ${{ vars.NEXT_PUBLIC_SITE_URL || 'http://localhost:3000' }}
 
-      # The same two paths, in the same order, as setup-ci's restore: actions/cache
-      # versions an entry by its path list, so any other list is never restored.
+      # The same two paths, in the same order, as setup-nx's restore:
+      # actions/cache versions an entry by its path list, so any other list is
+      # never restored.
       - name: Save Nx cache
-        if: always() && !cancelled()
+        if: ${{ !cancelled() && steps.setup.outputs.nx-cache-primary-key != '' }}
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: |
@@ -206,130 +213,15 @@ jobs:
         if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
         run: node scripts/npm-audit-gate.mjs
 
+  # The E2E job lives in e2e.yml, a reusable workflow, so a later caller (a
+  # nightly run of every project, say) runs the very same steps. Here it runs
+  # the e2e projects this pull request affects, or none when its gate says
+  # nothing is affected; the check is named "E2E Tests / Playwright".
   e2e:
     name: E2E Tests
     if: github.event.pull_request.draft == false
-    # ARM, as the Test job.
-    runs-on: ubuntu-24.04-arm
-    timeout-minutes: 15
-
     permissions:
       contents: read
-
-    steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          fetch-depth: 1
-
-      - name: Setup CI environment
-        id: setup
-        uses: ./.github/actions/setup-ci
-        with:
-          base-ref: ${{ github.event.pull_request.base.ref }}
-          nx-cache-key-prefix: nx-cache-e2e
-          pr-or-ref: ${{ github.event.pull_request.number || github.ref_name }}
-          run-id: ${{ github.run_id }}
-
-      - name: Resolve Playwright version
-        id: playwright-version
-        run: |
-          version=$(node -p "require('playwright/package.json').version")
-          echo "version=$version" >> "$GITHUB_OUTPUT"
-          echo "Playwright version: $version"
-
-      - name: Restore Playwright browser cache
-        id: playwright-cache
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
-        with:
-          path: ~/.cache/ms-playwright
-          # The architecture is part of the key: browser binaries are native,
-          # so an x64 entry restored on an arm64 runner would not start.
-          key: playwright-${{ runner.os }}-${{ runner.arch }}-${{ steps.playwright-version.outputs.version }}
-
-      - name: Install Playwright browsers
-        if: steps.playwright-cache.outputs.cache-hit != 'true'
-        run: npx playwright install chromium --with-deps
-
-      - name: Install Playwright system deps only
-        # System libs aren't part of ~/.cache/ms-playwright, so install them every run.
-        if: steps.playwright-cache.outputs.cache-hit == 'true'
-        run: npx playwright install-deps chromium
-
-      # >>> convex-e2e
-      # The specs that sign in run against a throwaway Convex backend started
-      # in this job (scripts/e2e-backend.sh), never a shared deployment. The
-      # CLI downloads the backend on a cache miss; its version names the entry.
-      - name: Resolve the Convex local backend version
-        id: convex-backend
-        shell: bash
-        run: |
-          # pipefail (shell: bash) so a failed lookup is seen, then `|| true`:
-          # without a version the job runs uncached, it does not fail.
-          version=$(curl -fsS --max-time 20 --retry 3 https://version.convex.dev/v1/local_backend_version | jq -r '.version // empty' || true)
-          # The CLI's own pattern; anything else is not used as a cache key.
-          if ! printf '%s' "$version" | grep -qE '^precompiled-[0-9]{4}-[0-9]{2}-[0-9]{2}-[A-Za-z0-9._-]+$'; then
-            echo "::notice::No usable Convex backend version (got '${version}'); starting without the cache."
-            version=''
-          fi
-          echo "version=$version" >> "$GITHUB_OUTPUT"
-
-      - name: Restore the Convex local backend
-        if: steps.convex-backend.outputs.version != ''
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
-        with:
-          path: |
-            ~/.cache/convex/binaries/${{ steps.convex-backend.outputs.version }}
-            ~/.cache/convex/dashboard
-          # Native binaries: the architecture is part of the key.
-          key: convex-local-backend-${{ steps.convex-backend.outputs.version }}-${{ runner.os }}-${{ runner.arch }}
-
-      # Exports E2E_CONVEX_URL, E2E_SEEDED_EMAIL, E2E_SEEDED_PASSWORD (masked)
-      # and E2E_EMAIL_SINK_URL to the steps below.
-      - name: Start a throwaway Convex backend
-        run: bash scripts/e2e-backend.sh
-      # <<< convex-e2e
-
-      - name: Build web app
-        run: npx nx build web
-        env:
-          # Loopback, as in the Test job's build: the throwaway backend's
-          # address, never a shared deployment's.
-          NEXT_PUBLIC_CONVEX_URL: 'http://127.0.0.1:3210'
-          NEXT_PUBLIC_SITE_URL: ${{ vars.NEXT_PUBLIC_SITE_URL || 'http://localhost:3000' }}
-
-      - name: Run E2E tests
-        run: |
-          npx tsx scripts/nx-affected.ts \
-            --target=e2e \
-            --base=origin/main \
-            --head=HEAD \
-            --configuration=ci \
-            --output-style=stream \
-            -- --max-failures=5
-        env:
-          NEXT_PUBLIC_CONVEX_URL: 'http://127.0.0.1:3210'
-          NEXT_PUBLIC_SITE_URL: ${{ vars.NEXT_PUBLIC_SITE_URL || 'http://localhost:3000' }}
-          # Mobile (mobile-e2e): the Vite dev server reads VITE_* from the environment.
-          VITE_CONVEX_URL: 'http://127.0.0.1:3210'
-          FORCE_COLOR: '1'
-
-      - name: Upload Playwright report
-        if: failure()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
-        with:
-          name: playwright-report
-          # Parent dir captures every per-app e2e report.
-          path: dist/.playwright/apps/
-          retention-days: 7
-
-      # The same two paths, in the same order, as setup-ci's restore: actions/cache
-      # versions an entry by its path list, so any other list is never restored.
-      - name: Save Nx cache
-        if: always() && !cancelled()
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
-        with:
-          path: |
-            .nx/cache
-            .nx/workspace-data
-          key: ${{ steps.setup.outputs.nx-cache-primary-key }}
+    uses: ./.github/workflows/e2e.yml
+    with:
+      scope: affected

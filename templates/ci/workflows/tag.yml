@@ -52,6 +52,10 @@ on:
         required: false
         type: string
 
+# Raised for the one job that pushes the tag.
+permissions:
+  contents: read
+
 jobs:
   tag:
     name: Create semantic release tag
@@ -68,6 +72,8 @@ jobs:
       contents: write
 
     steps:
+      # Full history and kept credentials: the bump reads every commit since
+      # the last tag, and the step below fetches tags and pushes the new one.
       - name: Checkout target ref
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:

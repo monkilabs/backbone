@@ -1,0 +1,234 @@
+# Actions cache maintenance.
+#
+# WHY. A repository has a 10 GB cache budget, and GitHub evicts the least
+# recently used entries past it. A pull request can read only the caches on its
+# own ref and on its base branch, so a merged PR's caches are unreadable
+# forever, yet they count against the budget until eviction pushes them out,
+# and eviction takes the least recently used entry, not the useless one: the
+# Nx cache main's pull requests restore can go before a dead PR's copy.
+#
+# Jobs, one per trigger:
+#   cleanup          a PR closes: delete every cache on its merge ref and on
+#                    its head branch. Nothing can read them any more.
+#   sweep            weekly and on dispatch: delete the caches of PRs that are
+#                    no longer open, for any close event this workflow missed
+#                    (it was disabled, GitHub was down, the PR closed before
+#                    the workflow existed). Skips a PR whose state cannot be
+#                    read rather than guessing.
+#   prune-superseded weekly and on dispatch: a key ending in a run id (the Nx
+#                    cache's) mints a new entry every run, by design: cache
+#                    entries are immutable, so a fixed key could never be
+#                    refreshed. The older ones linger while only the newest is
+#                    reachable. Keeps the newest per family and ref, deletes
+#                    the rest. Content-keyed families (node_modules,
+#                    Playwright, the Convex backend) end in a hash or the
+#                    runner's architecture, not a run id, and are never touched.
+#   warm-playwright  a push to main that changes the lockfile, weekly, and on
+#                    dispatch: keep a main-scoped copy of the Playwright browser
+#                    cache. main never runs E2E, so every PR would save its own
+#                    copy of the browsers. One saved on main is readable by
+#                    every PR, which then restores it instead of saving
+#                    another. It runs on the same runner architecture as the
+#                    E2E job (e2e.yml): the cache holds native browser builds,
+#                    which is why the key carries `runner.arch`.
+#   alert            a failed scheduled run posts to the team (see the job).
+
+name: Cache Maintenance
+
+on:
+  pull_request:
+    types: [closed]
+  push:
+    branches: [main]
+    paths: ['package-lock.json']
+  schedule:
+    - cron: '41 4 * * 1' # Mondays 04:41 UTC
+  workflow_dispatch:
+
+# Raised per job: `actions: write` is what `gh cache delete` needs, and
+# `pull-requests: read` is for the sweep's `gh pr view`. Dependabot's pull
+# requests get a read-only token unless the permissions are spelled out.
+permissions:
+  contents: read
+
+# One group per closed PR (and one per main push, schedule or dispatch) rather
+# than a single group. GitHub keeps at most ONE pending run per group whatever
+# `cancel-in-progress` says, so a burst of merges in one group would drop the
+# cleanup of all but the last PR as "superseded". Queued, never cancelled:
+# parallel deletes are harmless, and a parallel warm-cache save is rejected by
+# actions/cache as "already exists", which is fine too.
+concurrency:
+  group: cache-maintenance-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  cleanup:
+    name: Delete the closed PR's caches
+    if: github.event_name == 'pull_request'
+    # ubuntu-slim: 1 vCPU at the lowest price per minute. This job only calls
+    # the cache API through gh and ends in seconds, but every job bills at
+    # least a whole minute.
+    runs-on: ubuntu-slim
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
+      - name: Delete caches on the merge ref and the head branch
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          HEAD_REF: ${{ github.event.pull_request.head.ref }}
+        run: |
+          set -euo pipefail
+          for ref in "refs/pull/${PR_NUMBER}/merge" "refs/heads/${HEAD_REF}"; do
+            echo "deleting caches on ${ref}"
+            gh cache delete --all --ref "${ref}" --succeed-on-no-caches
+          done
+          gh api "repos/${GH_REPO}/actions/cache/usage" \
+            --jq '"cache usage now: \(.active_caches_count) caches, \(.active_caches_size_in_bytes / 1073741824 * 100 | round / 100) GiB"'
+
+  sweep:
+    name: Delete caches of PRs no longer open
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    # ubuntu-slim, as the cleanup job: gh calls only.
+    runs-on: ubuntu-slim
+    timeout-minutes: 10
+    permissions:
+      actions: write
+      pull-requests: read
+    steps:
+      - name: Compare every PR-scoped cache ref against the PR's state
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          refs=$(gh cache list --limit 1000 --json ref \
+            --jq '[.[].ref | select(startswith("refs/pull/"))] | unique | .[]')
+          if [ -z "${refs}" ]; then
+            echo "no pull-request caches"
+            exit 0
+          fi
+          for ref in ${refs}; do
+            pr="${ref#refs/pull/}"
+            pr="${pr%%/*}"
+            state=$(gh pr view "${pr}" --json state --jq .state 2>/dev/null || echo UNKNOWN)
+            case "${state}" in
+              OPEN)    echo "keep   ${ref} (open)" ;;
+              UNKNOWN) echo "skip   ${ref} (state unreadable, not guessing)" ;;
+              *)       echo "delete ${ref} (${state})"
+                       gh cache delete --all --ref "${ref}" --succeed-on-no-caches ;;
+            esac
+          done
+          gh api "repos/${GH_REPO}/actions/cache/usage" \
+            --jq '"cache usage now: \(.active_caches_count) caches, \(.active_caches_size_in_bytes / 1073741824 * 100 | round / 100) GiB"'
+
+  prune-superseded:
+    name: Keep only the newest cache per family and ref
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    # ubuntu-slim, as the cleanup job: gh calls only.
+    runs-on: ubuntu-slim
+    timeout-minutes: 10
+    permissions:
+      actions: write
+    steps:
+      - name: Delete entries a newer run has already replaced
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          # A "family" is the key with its trailing run id removed, per ref:
+          # `nx-cache-CI-Linux-ARM64-12-4001` and `...-12-4002` are the same
+          # family, and only the newest can ever be restored, because
+          # restore-keys match the most recently created entry first.
+          #
+          # The `-[0-9]+$` test is what keeps this off the content-keyed
+          # caches: node_modules and Playwright end in a hex hash or a version,
+          # and the Convex backend in the runner's architecture.
+          doomed=$(gh cache list --limit 1000 --json id,key,ref,createdAt --jq '
+            map(select(.key | test("-[0-9]+$")))
+            | group_by([(.key | sub("-[0-9]+$"; "")), .ref])
+            | map(sort_by(.createdAt) | reverse | .[1:])
+            | flatten | .[] | "\(.id)\t\(.key)"')
+          if [ -z "${doomed}" ]; then
+            echo "nothing superseded"
+          else
+            printf '%s\n' "${doomed}" | while IFS="$(printf '\t')" read -r id key; do
+              [ -n "${id}" ] || continue
+              echo "delete ${key}"
+              gh cache delete "${id}" || echo "  (already gone)"
+            done
+          fi
+          gh api "repos/${GH_REPO}/actions/cache/usage" \
+            --jq '"cache usage now: \(.active_caches_count) caches, \(.active_caches_size_in_bytes / 1073741824 * 100 | round / 100) GiB"'
+
+  warm-playwright:
+    name: Keep a main-scoped Playwright browser cache
+    if: github.event_name != 'pull_request'
+    # The E2E job's label (e2e.yml); see the header.
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+
+      # From the lockfile, not node_modules: no install needed, and it is the
+      # version the E2E job resolves through `require('playwright/package.json')`.
+      - name: Resolve the Playwright version
+        id: playwright-version
+        run: |
+          version=$(node -p "require('./package-lock.json').packages['node_modules/playwright'].version")
+          echo "version=${version}" >> "$GITHUB_OUTPUT"
+          echo "Playwright version: ${version}"
+
+      - name: Restore or reserve the browser cache
+        id: playwright-cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ runner.arch }}-${{ steps.playwright-version.outputs.version }}
+
+      # Browsers only. The E2E job installs the system libraries itself on
+      # every run (`install-deps`), because they are not part of the cached
+      # directory. The version reaches the command through env, never pasted
+      # into the script.
+      - name: Download Chromium into the cache
+        if: steps.playwright-cache.outputs.cache-hit != 'true'
+        env:
+          PLAYWRIGHT_VERSION: ${{ steps.playwright-version.outputs.version }}
+        run: npx --yes "playwright@${PLAYWRIGHT_VERSION}" install chromium
+
+  # A scheduled run is watched by nobody: GitHub emails only whoever last
+  # changed the cron line. So a failed scheduled run posts its link, through
+  # monkilabs/.github's notify-webhook, to this repository's ALERT_WEBHOOK_URL
+  # secret (as {"text": ...}: Slack, or anything that takes that body). Other
+  # runs fail in front of whoever started them. An unset secret fails this
+  # job, so a missing alert is never silent.
+  alert:
+    name: Tell the team
+    needs: [sweep, prune-superseded, warm-playwright]
+    if: failure() && github.event_name == 'schedule'
+    # ubuntu-slim: one curl, done in seconds.
+    runs-on: ubuntu-slim
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Send the failure alert
+        uses: monkilabs/.github/actions/notify-webhook@15326968123be3023e02aa6b72c42c0d726a3b2c # monkilabs/.github#4
+        with:
+          webhook-url: ${{ secrets.ALERT_WEBHOOK_URL }}
+          what: cache maintenance failure alert
+          text: |-
+            ${{ github.repository }}: weekly cache maintenance failed
+            sweep=${{ needs.sweep.result }} prune-superseded=${{ needs.prune-superseded.result }} warm-playwright=${{ needs.warm-playwright.result }}
+            ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}

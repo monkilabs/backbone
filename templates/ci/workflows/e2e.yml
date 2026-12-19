@@ -1,0 +1,256 @@
+# The E2E job, as a reusable workflow. ci.yml calls it on every pull request
+# for the e2e projects the change affects; a later caller (a nightly run of
+# every project on main, say) calls it with `scope: all` and runs the very same
+# steps, so the two cannot drift apart.
+#
+# Which projects run is monkilabs/.github's e2e-gate: it decides before the job
+# pays for browsers and a build, and checks afterwards that each chosen project
+# ran a test, so this check can never go green having tested nothing. Its
+# README section has the rules; any answer it cannot reach cleanly is "run".
+name: E2E
+
+on:
+  workflow_call:
+    inputs:
+      scope:
+        description: >
+          'affected': only the e2e projects the pull request affects, and none
+          when the gate says so. 'all': every e2e project.
+        type: string
+        required: true
+      timeout-minutes:
+        description: The job's time limit.
+        type: number
+        default: 15
+
+permissions:
+  contents: read
+
+jobs:
+  e2e:
+    name: Playwright
+    # ARM, as ci.yml's Test job: Playwright's Chromium and every native
+    # package the scaffold installs ship arm64 builds, and the browser cache is
+    # keyed by runner.arch.
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: ${{ inputs.timeout-minutes }}
+    permissions:
+      contents: read
+
+    steps:
+      # The PR MERGE ref (actions/checkout's default for pull_request), unlike
+      # the Test job's branch tip: diffing the merge commit against main's tip
+      # yields exactly the PR's change, where the branch tip would also carry
+      # main's newer commits in reverse whenever the branch is behind.
+      # Credentials kept: the gate and setup-ci fetch the base branch with them.
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 1
+
+      # Before any setup, with git and the runner's own Node only. A change to
+      # the machinery below runs every e2e project; one made only of files
+      # matching the skip patterns (by default .github/, which no Nx project
+      # owns) runs none; anything else is Nx's to decide.
+      #
+      # MACHINERY: files Nx cannot attribute to an e2e project but which decide
+      # how E2E runs, so a change to one must be proven by a run: this job and
+      # its call in ci.yml (in a called workflow the gate's own "running
+      # workflow" is the caller, never this file, so both are listed), setup-ci,
+      # and the scope scripts the nx stage asks.
+      - name: Classify the change for E2E
+        id: lane
+        uses: monkilabs/.github/actions/e2e-gate@5353c0a793c74c736cc33ba0f1932b7da3f4d7c4 # monkilabs/.github#11
+        with:
+          stage: files
+          all-projects: ${{ inputs.scope == 'all' }}
+          machinery: |
+            ^\.github/workflows/(ci|e2e)\.yml$
+            ^\.github/actions/setup-ci/
+            ^scripts/nx-(affected|scope)\.ts$
+            # >>> convex-e2e
+            ^scripts/e2e-[^/]+\.(sh|mjs)$
+            ^scripts/db-setup\.mjs$
+            ^convex/seed\.ts$
+            # <<< convex-e2e
+
+      # No Nx cache key, so setup-ci restores none: every Nx task in this job
+      # runs with --skip-nx-cache, which reads nothing from the cache.
+      - name: Setup CI environment
+        if: steps.lane.outputs.verdict != 'skip'
+        uses: ./.github/actions/setup-ci
+        with:
+          base-ref: ${{ github.event.pull_request.base.ref || 'main' }}
+
+      # Which e2e projects to run, decided once, before the browser install and
+      # the web build: every one when the files stage said `run` (or with scope
+      # 'all'), or when the change affects every project (scripts/nx-affected.ts
+      # --scope-only, which reads the NX_BASE and NX_HEAD the gate sets), else
+      # the ones Nx names as affected. The run steps below run exactly this
+      # answer.
+      #
+      # expected-projects are the projects this job has a run step and a ran
+      # check for. The gate compares them with Nx's own list of projects with
+      # an e2e target, so a new e2e project fails the pull request that adds it
+      # until it has both, instead of never running.
+      - name: Ask Nx which e2e projects run
+        id: gate
+        if: steps.lane.outputs.verdict != 'skip'
+        uses: monkilabs/.github/actions/e2e-gate@5353c0a793c74c736cc33ba0f1932b7da3f4d7c4 # monkilabs/.github#11
+        with:
+          stage: nx
+          files-verdict: ${{ steps.lane.outputs.verdict }}
+          all-projects: ${{ inputs.scope == 'all' }}
+          scope-command: npx tsx scripts/nx-affected.ts --scope-only
+          # Folded: one line, the names separated by spaces.
+          expected-projects: >-
+            web-e2e
+            # >>> mobile-e2e
+            mobile-e2e
+            # <<< mobile-e2e
+
+      # >>> convex-e2e
+      # The specs that sign in run against a throwaway Convex backend started
+      # in this job (scripts/e2e-backend.sh), never a shared deployment. The
+      # CLI downloads the backend on a cache miss; its version names the entry.
+      - name: Resolve the Convex local backend version
+        id: convex-backend
+        if: steps.gate.outputs.verdict == 'run'
+        shell: bash
+        run: |
+          # pipefail (shell: bash) so a failed lookup is seen, then `|| true`:
+          # without a version the job runs uncached, it does not fail.
+          version=$(curl -fsS --max-time 20 --retry 3 https://version.convex.dev/v1/local_backend_version | jq -r '.version // empty' || true)
+          # The CLI's own pattern; anything else is not used as a cache key. A
+          # here-string, not a pipe: under pipefail, grep -q exiting on its
+          # first match can fail the writer.
+          if ! grep -qE '^precompiled-[0-9]{4}-[0-9]{2}-[0-9]{2}-[A-Za-z0-9._-]+$' <<< "$version"; then
+            echo "::notice::No usable Convex backend version (got '${version}'); starting without the cache."
+            version=''
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      # The key ends in the runner's architecture, not the version:
+      # cache-maintenance.yml prunes keys that end in `-<digits>` as run ids,
+      # and versions end in digits.
+      - name: Restore the Convex local backend
+        if: steps.gate.outputs.verdict == 'run' && steps.convex-backend.outputs.version != ''
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: |
+            ~/.cache/convex/binaries/${{ steps.convex-backend.outputs.version }}
+            ~/.cache/convex/dashboard
+          # Native binaries: the architecture is part of the key.
+          key: convex-local-backend-${{ steps.convex-backend.outputs.version }}-${{ runner.os }}-${{ runner.arch }}
+
+      # Exports E2E_CONVEX_URL, E2E_SEEDED_EMAIL, E2E_SEEDED_PASSWORD (masked)
+      # and E2E_EMAIL_SINK_URL to the steps below.
+      - name: Start a throwaway Convex backend
+        if: steps.gate.outputs.verdict == 'run'
+        run: bash scripts/e2e-backend.sh
+      # <<< convex-e2e
+
+      - name: Resolve Playwright version
+        id: playwright-version
+        if: steps.gate.outputs.verdict == 'run'
+        run: |
+          version=$(node -p "require('playwright/package.json').version")
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "Playwright version: $version"
+
+      # Chromium only. cache-maintenance.yml keeps a copy of this key on main,
+      # where every pull request can read it, so a PR restores it instead of
+      # saving its own copy.
+      - name: Restore Playwright browser cache
+        id: playwright-cache
+        if: steps.gate.outputs.verdict == 'run'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: ~/.cache/ms-playwright
+          # The architecture is part of the key: browser binaries are native,
+          # so an x64 entry restored on an arm64 runner would not start.
+          key: playwright-${{ runner.os }}-${{ runner.arch }}-${{ steps.playwright-version.outputs.version }}
+
+      - name: Install Playwright browsers
+        if: steps.gate.outputs.verdict == 'run' && steps.playwright-cache.outputs.cache-hit != 'true'
+        run: npx playwright install chromium --with-deps
+
+      - name: Install Playwright system deps only
+        # System libs aren't part of ~/.cache/ms-playwright, so install them every run.
+        if: steps.gate.outputs.verdict == 'run' && steps.playwright-cache.outputs.cache-hit == 'true'
+        run: npx playwright install-deps chromium
+
+      # Never from the Nx cache: a restored `.next` can lack the
+      # `.next/node_modules` links the server resolves externals through, and
+      # `next start` then fails pages a fresh build serves.
+      - name: Build web app
+        if: steps.gate.outputs.verdict == 'run'
+        run: npx nx build web --skip-nx-cache
+        env:
+          # Loopback, as in the Test job's build: the throwaway backend's
+          # address, never a shared deployment's.
+          NEXT_PUBLIC_CONVEX_URL: 'http://127.0.0.1:3210'
+          NEXT_PUBLIC_SITE_URL: ${{ vars.NEXT_PUBLIC_SITE_URL || 'http://localhost:3000' }}
+
+      # The projects the gate chose, by name. Never `nx affected` again: a
+      # change to the E2E machinery alone affects no e2e project, so that
+      # second question would select nothing and pass having tested nothing.
+      # Never from the Nx cache either: the e2e target is cacheable, and a
+      # replayed pass proves nothing about this change. The JSON report is
+      # deleted first so only this run's counts reach the check below.
+      - name: Run web E2E tests
+        if: contains(fromJSON(steps.gate.outputs.projects-json || '[]'), 'web-e2e')
+        run: |
+          rm -f dist/.playwright/apps/web-e2e/results.json
+          npx nx run web-e2e:e2e:ci --skip-nx-cache --output-style=stream -- --max-failures=5
+        env:
+          NEXT_PUBLIC_CONVEX_URL: 'http://127.0.0.1:3210'
+          NEXT_PUBLIC_SITE_URL: ${{ vars.NEXT_PUBLIC_SITE_URL || 'http://localhost:3000' }}
+          FORCE_COLOR: '1'
+
+      # When the gate chose web-e2e, Playwright's JSON report must show a
+      # passed test; no report (the step above skipped, or Nx ran no task) or a
+      # run whose every test skipped fails here. Keyed on the verdict, not on
+      # the run step's condition, so a typo there cannot skip both. report-path
+      # is where apps/web-e2e/playwright.config.ts writes its JSON report in CI.
+      - name: Check that web E2E ran tests
+        if: steps.gate.outputs.verdict == 'run'
+        uses: monkilabs/.github/actions/e2e-gate@5353c0a793c74c736cc33ba0f1932b7da3f4d7c4 # monkilabs/.github#11
+        with:
+          stage: ran
+          projects: ${{ steps.gate.outputs.projects }}
+          only: web-e2e
+          report-path: dist/.playwright/apps/{project}/results.json
+
+      # >>> mobile-e2e
+      - name: Run mobile E2E tests
+        if: contains(fromJSON(steps.gate.outputs.projects-json || '[]'), 'mobile-e2e')
+        run: |
+          rm -f dist/.playwright/apps/mobile-e2e/results.json
+          npx nx run mobile-e2e:e2e:ci --skip-nx-cache --output-style=stream -- --max-failures=5
+        env:
+          NEXT_PUBLIC_CONVEX_URL: 'http://127.0.0.1:3210'
+          # The Vite dev server reads VITE_* from the environment.
+          VITE_CONVEX_URL: 'http://127.0.0.1:3210'
+          FORCE_COLOR: '1'
+
+      - name: Check that mobile E2E ran tests
+        if: steps.gate.outputs.verdict == 'run'
+        uses: monkilabs/.github/actions/e2e-gate@5353c0a793c74c736cc33ba0f1932b7da3f4d7c4 # monkilabs/.github#11
+        with:
+          stage: ran
+          projects: ${{ steps.gate.outputs.projects }}
+          only: mobile-e2e
+          report-path: dist/.playwright/apps/{project}/results.json
+      # <<< mobile-e2e
+
+      - name: Upload Playwright report
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          # A caller with scope 'all' gets its own name, so a pull request's
+          # upload and a full run's never collide.
+          name: ${{ inputs.scope == 'all' && 'playwright-report-all' || 'playwright-report' }}
+          # Parent dir captures every per-app e2e report.
+          path: dist/.playwright/apps/
+          retention-days: 7

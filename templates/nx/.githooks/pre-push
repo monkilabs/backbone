@@ -51,12 +51,12 @@ echo "--- typecheck ---"
 npx tsx scripts/nx-affected.ts --target=typecheck --base="$BASE" --head="$HEAD"
 
 echo ""
-echo "--- test-coverage ---"
-# test-coverage runs each project's Jest suite with coverage and then the
-# ratchet, so a separate `test` step would run every suite twice.
-# Sequential (--parallel=1): the ratchet's atomic write keeps a concurrent
-# reader safe, but two concurrent writers would still lose one project's update.
-npx tsx scripts/nx-affected.ts --target=test-coverage --base="$BASE" --head="$HEAD" --parallel=1
+echo "--- test ---"
+# Plain tests, no coverage: CI compares coverage with the default branch's
+# baseline through monkilabs/.github's coverage-ratchet action, and nothing
+# here edits coverage-baseline.json, so a push never carries a stray baseline
+# change. Run `npm run test:coverage` to see the numbers locally.
+npx tsx scripts/nx-affected.ts --target=test --base="$BASE" --head="$HEAD" --parallel=2
 
 echo ""
 echo "--- build ---"

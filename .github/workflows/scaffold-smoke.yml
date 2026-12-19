@@ -177,12 +177,16 @@ jobs:
         working-directory: ${{ runner.temp }}/smoke-app
         run: npm test
 
-      - name: Coverage ratchet on the generated project
-        # The generated CI's own gate. One at a time: the ratchet rewrites
-        # coverage-baseline.json, and parallel writers lose updates.
+      - name: Coverage run on the generated project
+        # The run the generated CI's coverage check reads: monkilabs/.github's
+        # coverage-ratchet finds one coverage-summary.json per project under
+        # coverage/, so a run that writes none would leave that check nothing
+        # to compare.
         if: ${{ !matrix.scaffold-only }}
         working-directory: ${{ runner.temp }}/smoke-app
-        run: npx nx run-many -t test-coverage --parallel=1
+        run: |
+          npx nx run-many -t coverage --parallel=2
+          test -n "$(find coverage -name coverage-summary.json -print -quit)"
 
       - name: Verify generated workflows
         if: ${{ !matrix.scaffold-only }}
