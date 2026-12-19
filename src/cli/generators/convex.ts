@@ -232,10 +232,14 @@ export function ConvexClientProvider({ children }: { children: ReactNode }) {
 
 const CONVEX_LAYOUT = `import './globals.css';
 import type { ReactNode } from 'react';
+import { connection } from 'next/server';
 import { ConvexClientProvider } from './ConvexClientProvider';
 
 export const metadata = { title: '{{projectName}}', description: '{{projectName}} web app' };
-export default function RootLayout({ children }: { children: ReactNode }) {
+export default async function RootLayout({ children }: { children: ReactNode }) {
+  // Every page renders per request. One rendered at build time has no nonce
+  // on its scripts, and the Content-Security-Policy (src/proxy.ts) blocks them.
+  await connection();
   return (
     <html lang="en">
       <body>

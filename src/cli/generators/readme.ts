@@ -567,6 +567,8 @@ function buildRichReadme(projectName: string, options: CliOptions, hasTranslatio
     ...(packages.uiLib ? ['- Storybook: `npx nx storybook ui`'] : []),
     '- Project graph: `npx nx graph`',
     '- Sync local env: `npm run env:sync` (see [.env.d/README.md](.env.d/README.md))',
+    '- Check a deployment\'s security headers, its per-request CSP nonce included:',
+    '  `npm run verify:security-headers -- https://staging.example.com`',
     '',
     '## CI / CD',
     '',

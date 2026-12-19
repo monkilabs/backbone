@@ -89,6 +89,21 @@ describe('generateConvex', () => {
     expect(content).toContain('useMutation');
   });
 
+  // A page rendered at build time has no nonce on its scripts, so the
+  // proxy's Content-Security-Policy would block them.
+  it('writes a root layout that renders every page per request', async () => {
+    vol.fromJSON({
+      ...TEMPLATE_FILES,
+      [join(OUT_DIR, 'package.json')]: INITIAL_ROOT_PKG,
+    });
+    const { generateConvex } = await import('../../cli/generators/convex.js');
+    await generateConvex('my-project', OUT_DIR, DEFAULT_OPTIONS);
+
+    const layout = vol.readFileSync(join(OUT_DIR, 'apps', 'web', 'src', 'app', 'layout.tsx'), 'utf8') as string;
+    expect(layout).toContain("import { connection } from 'next/server';");
+    expect(layout).toMatch(/export default async function RootLayout\([^)]*\) \{\n(?:\s*\/\/.*\n)*\s*await connection\(\);/);
+  });
+
   it('adds convex to root package.json dependencies', async () => {
     vol.fromJSON({
       ...TEMPLATE_FILES,
