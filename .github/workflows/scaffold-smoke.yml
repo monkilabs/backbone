@@ -49,7 +49,10 @@ jobs:
           set -euo pipefail
 
           # The variants. fullstack: the preset, with the Convex backend and
-          # web E2E. fullstack-lean: the preset without mobile and payments.
+          # web E2E. fullstack-lean: the preset without mobile and payments,
+          # in two languages, so the second catalog, the Tolgee scripts and
+          # their tests, and the translation workflows are linted, type-checked
+          # and tested.
           # nx-astro: its typecheck target is `astro check`, which nothing else
           # here runs; off the rich-CI path (no workflow-YAML guard, no features
           # package). nx-next-supabase-dokku: the Supabase auth pages and the
@@ -62,7 +65,7 @@ jobs:
           # only (its output predates the alignment work).
           all='[
             {"name": "fullstack", "args": "--preset fullstack", "convex": true, "e2e": true},
-            {"name": "fullstack-lean", "args": "--preset fullstack --mobile none --payments none", "convex": true},
+            {"name": "fullstack-lean", "args": "--preset fullstack --mobile none --payments none --locales en,cs", "convex": true},
             {"name": "nx-astro", "args": "--monorepo nx --framework astro --backend supabase --cms none --testing playwright --deployment none --mobile none --packages none --payments none --observability none", "simple-ci": true, "no-features": true},
             {"name": "nx-next-supabase-dokku", "args": "--monorepo nx --framework nextjs --backend supabase --cms none --testing playwright --deployment dokku --mobile none --packages ui --payments none --observability none", "no-features": true},
             {"name": "nx-next-prisma", "args": "--monorepo nx --framework nextjs --backend prisma --cms none --testing playwright --deployment none --mobile none --packages ui --payments none --observability none", "no-features": true},
