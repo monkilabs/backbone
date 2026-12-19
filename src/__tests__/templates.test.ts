@@ -14,6 +14,9 @@ import type { CliOptions } from '../cli/types.js';
 const TEMPLATES = resolve(dirname(fileURLToPath(import.meta.url)), '../../templates');
 const read = (rel: string) => readFileSync(join(TEMPLATES, rel), 'utf8');
 
+/** The version comment beside a pinned SHA: a release tag, or the monkilabs/.github pull request that made the commit. */
+const PIN_COMMENT = String.raw`v[0-9]+(\.[0-9]+)*|monkilabs/\.github#[0-9]+`;
+
 /** Every `.yml` under templates/ci, as a path relative to templates/. */
 function ciYamlFiles(dir = 'ci'): string[] {
   return readdirSync(join(TEMPLATES, dir), { withFileTypes: true }).flatMap((entry) => {
@@ -366,19 +369,39 @@ describe('templates/ci token permissions and the coverage ratchet', () => {
     expect(workflow).toMatch(/on:\s*\n\s+push:\s*\n\s+branches:\s*\n\s+- main/);
     const [ratchet] = [...jobs(workflow).values()];
     expect(permissionsAt(ratchet, 4)).toEqual(['contents: write']);
-    expect(workflow).toContain('git push origin HEAD:main');
-    // workflow_dispatch runs on any branch, and `HEAD:main` from a branch that
-    // descends from main fast-forwards its unreviewed commits onto main.
+    // workflow_dispatch runs on any branch, and a push of HEAD to main from a
+    // branch that descends from it fast-forwards its unreviewed commits onto
+    // main. The shared action refuses that push; this stops the run sooner.
     expect(ratchet).toMatch(/^ {4}if: github\.ref == 'refs\/heads\/main'$/m);
-    expect(ratchet.indexOf('[ "$GITHUB_REF" != refs/heads/main ]')).toBeGreaterThan(-1);
-    expect(ratchet.indexOf('[ "$GITHUB_REF" != refs/heads/main ]')).toBeLessThan(ratchet.indexOf('git commit'));
-    // A cache hit replays the task without running the ratchet check, so the
-    // baseline would never be written.
-    expect(workflow).toContain('npm run test:coverage -- --skip-nx-cache');
-    // Serialised, and a newer merge cancels the running ratchet: the push step
+    // The rules and the guarded push are the shared action's.
+    expect(ratchet).toMatch(
+      /uses: monkilabs\/\.github\/actions\/coverage-ratchet@[0-9a-f]{40} # monkilabs\/\.github#\d+\n\s+with:\n\s+mode: ratchet\n\s+push: true\n/,
+    );
+    expect(ratchet).not.toContain('git push');
+    // A cache hit replays the coverage run, so the baseline would describe a
+    // PR's run rather than main's own.
+    const run = ratchet.indexOf('npx nx run-many -t coverage --skip-nx-cache');
+    expect(run).toBeGreaterThan(-1);
+    expect(run).toBeLessThan(ratchet.indexOf('mode: ratchet'));
+    // Serialised, and a newer merge cancels the running ratchet: the push
     // drops numbers measured on a tip main has moved past, so an overtaken
     // run's minutes buy nothing.
     expect(workflow).toMatch(/concurrency:\s*\n\s+group: coverage-baseline\s*\n\s+cancel-in-progress: true/);
+  });
+
+  // The PR's own copy of the baseline could lower a number and pass; the
+  // floor holds it to main's.
+  it('checks PR coverage against the baseline, floored at main\'s copy', () => {
+    const test = jobs(read('ci/workflows/ci.yml')).get('test') ?? '';
+    const run = test.indexOf('npx tsx scripts/nx-affected.ts --target=coverage');
+    const check = test.indexOf('mode: check');
+    expect(run).toBeGreaterThan(-1);
+    expect(check).toBeGreaterThan(run);
+    expect(test).toMatch(
+      /uses: monkilabs\/\.github\/actions\/coverage-ratchet@[0-9a-f]{40} # monkilabs\/\.github#\d+\n\s+with:\n\s+mode: check\n\s+projects: \$\{\{ steps\.measured\.outputs\.projects \}\}\n\s+floor-from-default-branch: true\n/,
+    );
+    // Nx prints a JSON array to an agent's shell unless told not to.
+    expect(test).toContain('--withTarget=coverage --base=origin/main --head=HEAD --json=false');
   });
 
   // A composite is validated only when a job loads it, so a duplicate key or a
@@ -422,10 +445,166 @@ describe('templates/ci token permissions and the coverage ratchet', () => {
     expect(ci.indexOf("- 'apps/**/*.md'")).toBeGreaterThan(ci.indexOf("- '!**.md'"));
   });
 
-  it('keys the Playwright browser cache by architecture', () => {
-    expect(read('ci/workflows/ci.yml')).toContain(
-      'key: playwright-${{ runner.os }}-${{ runner.arch }}-${{ steps.playwright-version.outputs.version }}',
-    );
+  it('keys the Playwright browser cache by architecture, where the warm copy is saved too', () => {
+    const key = 'key: playwright-${{ runner.os }}-${{ runner.arch }}-${{ steps.playwright-version.outputs.version }}';
+    expect(read('ci/workflows/e2e.yml')).toContain(key);
+    // cache-maintenance.yml keeps the copy every PR restores, on main, under
+    // the same key on the same runner.
+    const warm = jobs(read('ci/workflows/cache-maintenance.yml')).get('warm-playwright') ?? '';
+    expect(warm).toContain(key);
+    expect(warm).toMatch(/^ {4}runs-on: ubuntu-24\.04-arm$/m);
+    expect(jobs(read('ci/workflows/e2e.yml')).get('e2e')).toMatch(/^ {4}runs-on: ubuntu-24\.04-arm$/m);
+  });
+});
+
+/**
+ * Each step that uses `action` (a prefix such as `actions/checkout@`): the
+ * comment lines right above the step, and the step's own lines.
+ */
+function stepsUsing(content: string, action: string): Array<{ comments: string; body: string }> {
+  const lines = content.split('\n');
+  const out: Array<{ comments: string; body: string }> = [];
+  lines.forEach((line, i) => {
+    if (!line.includes(`uses: ${action}`)) return;
+    let start = i;
+    while (start > 0 && !/^\s*- /.test(lines[start])) start--;
+    const dash = lines[start].search(/-/);
+    let end = start + 1;
+    while (end < lines.length && (lines[end].trim() === '' || lines[end].search(/\S/) > dash)) end++;
+    let top = start;
+    while (top > 0 && /^\s*#/.test(lines[top - 1])) top--;
+    out.push({ comments: lines.slice(top, start).join('\n'), body: lines.slice(start, end).join('\n') });
+  });
+  return out;
+}
+
+describe('templates/ci workflow defaults', () => {
+  const workflows = (): Array<[string, string]> => ciWorkflows().map((wf): [string, string] => [wf, read(wf)]);
+  /** A job that calls a reusable workflow: it has no runner, steps or timeout of its own. */
+  const callsWorkflow = (block: string) => /^ {4}uses: /m.test(block);
+
+  // Without one, a stalled step holds the runner for GitHub's six-hour default.
+  it('caps every job with a timeout', () => {
+    for (const [wf, content] of [...workflows(), ...simpleWorkflows()]) {
+      for (const [id, block] of jobs(content)) {
+        if (callsWorkflow(block)) continue;
+        expect(block, `${wf} job '${id}' has no timeout-minutes`).toMatch(/^ {4}timeout-minutes: \S/m);
+      }
+    }
+  });
+
+  // By job shape: slim for a short job with no Docker or browser, ARM for
+  // Node, Nx, Jest and Playwright, x64 only where an amd64 image or the
+  // Android tools need it. ubuntu-latest moves to a new image on GitHub's
+  // schedule.
+  it('picks a named runner for every job, never ubuntu-latest', () => {
+    const runners = new Set(['ubuntu-slim', 'ubuntu-24.04-arm', 'ubuntu-24.04']);
+    for (const [wf, content] of [...workflows(), ...simpleWorkflows()]) {
+      expect(content, wf).not.toContain('ubuntu-latest');
+      for (const [id, block] of jobs(content)) {
+        if (callsWorkflow(block)) continue;
+        const runner = block.match(/^ {4}runs-on: (\S+)/m)?.[1];
+        expect(runners.has(runner ?? ''), `${wf} job '${id}' runs on ${runner}`).toBe(true);
+      }
+    }
+  });
+
+  it('starts every workflow read-only, so a job raises only what it needs', () => {
+    for (const [wf, content] of [...workflows(), ...simpleWorkflows()]) {
+      expect(permissionsAt(content, 0), wf).toEqual(['contents: read']);
+    }
+  });
+
+  // The comment is what a reader and Dependabot go by, and the shape the
+  // generated pin-check.yml accepts.
+  it('pins every action and reusable workflow to a commit, with its version beside it', () => {
+    const files: Array<[string, string]> = [
+      ...ciYamlFiles().map((f): [string, string] => [f, read(f)]),
+      ...simpleWorkflows(),
+    ];
+    const comment = new RegExp(`^ # (?:${PIN_COMMENT})$`);
+    for (const [file, content] of files) {
+      for (const [, ref, rest] of content.matchAll(/^\s*(?:-\s+)?uses:\s+([^\s.][^\s]*)(.*)$/gm)) {
+        expect(ref, `${file} has an unpinned action: ${ref}`).toMatch(/@[0-9a-f]{40}$/);
+        expect(rest, `${file}: ${ref} has no version comment`).toMatch(comment);
+      }
+    }
+    expect(read('ci/workflows/pin-check.yml')).toContain(`comment-pattern: '${PIN_COMMENT}'`);
+  });
+
+  // Pull requests cancel the run a newer push makes stale; production,
+  // tags and releases queue. A called workflow runs in its caller's group.
+  it('gives every workflow a concurrency group', () => {
+    for (const [wf, content] of [...workflows(), ...simpleWorkflows()]) {
+      if (/^on:\n {2}workflow_call:/m.test(content)) continue;
+      expect(content, wf).toMatch(/^(?: {4})?concurrency:\n/m);
+    }
+    for (const wf of ['deploy-production.yml', 'rollback-production-web.yml', 'tag.yml']) {
+      expect(read(`ci/workflows/${wf}`), wf).toMatch(/concurrency:\n(?:\s*#.*\n)*\s+group: .+\n\s+cancel-in-progress: false\n/);
+    }
+  });
+
+  // A draft runs nothing; marking it ready runs everything. The secret scan
+  // runs on drafts on purpose (a pushed secret is exposed either way), and
+  // cache maintenance runs only when a pull request closes.
+  it('skips drafts in every job a pull request starts, and runs once one is marked ready', () => {
+    const exempt = new Set(['ci/workflows/secret-scan.yml', 'ci/workflows/cache-maintenance.yml']);
+    let checked = 0;
+    for (const [wf, content] of workflows()) {
+      if (exempt.has(wf) || !/^ {2}pull_request:/m.test(content)) continue;
+      expect(content, wf).toMatch(/types: \[[^\]]*\bready_for_review\b[^\]]*\]/);
+      for (const [id, block] of jobs(content)) {
+        // Skipped with the job it waits on.
+        if (/^ {4}needs: /m.test(block)) continue;
+        expect(block, `${wf} job '${id}' runs on drafts`).toMatch(/^ {4}if: .*\bdraft\b/m);
+        checked++;
+      }
+    }
+    expect(checked).toBeGreaterThan(4);
+  });
+
+  // actions/checkout leaves the token in .git/config, where every later step
+  // can read it. A checkout keeps it only where a step after it fetches or
+  // pushes, and says so.
+  it('drops the checkout credentials unless a comment says which step needs them', () => {
+    const files: Array<[string, string]> = [
+      ...ciYamlFiles().map((f): [string, string] => [f, read(f)]),
+      ...simpleWorkflows(),
+    ];
+    let checked = 0;
+    for (const [file, content] of files) {
+      for (const { comments, body } of stepsUsing(content, 'actions/checkout@')) {
+        checked++;
+        if (/persist-credentials: false/.test(body)) continue;
+        expect(comments, `${file}: a checkout keeps its credentials with no reason given\n${body}`).toMatch(
+          /credentials kept|kept credentials/i,
+        );
+      }
+    }
+    expect(checked).toBeGreaterThan(10);
+  });
+
+  it('keeps every uploaded artifact for a set number of days', () => {
+    for (const f of ciYamlFiles()) {
+      for (const { body } of stepsUsing(read(f), 'actions/upload-artifact@')) {
+        expect(body, `${f} uploads an artifact with no retention-days`).toMatch(/retention-days: \d+/);
+      }
+    }
+  });
+
+  // A scheduled run fails with nobody watching it.
+  it('reports a failed scheduled run through the alert webhook', () => {
+    let scheduled = 0;
+    for (const [wf, content] of workflows()) {
+      if (!/^ {2}schedule:/m.test(content)) continue;
+      scheduled++;
+      expect(content, wf).toMatch(
+        /notify-webhook@[0-9a-f]{40}|alert-webhook-url: \$\{\{ secrets\.ALERT_WEBHOOK_URL \}\}/,
+      );
+    }
+    expect(scheduled).toBeGreaterThan(0);
+    // The secret is the scaffold's to set, so its guide names it.
+    expect(read('docs/env-vars-management.md')).toContain('`ALERT_WEBHOOK_URL`');
   });
 });
 
@@ -436,7 +615,8 @@ describe('templates/ci secret scan', () => {
   // the weekly run keeps the whole history clean.
   it('scans each PR, each push to main and the full history weekly with the shared workflow', () => {
     const content = workflow();
-    expect(content).toMatch(/^on:\n {2}pull_request:\n {2}push:\n {4}branches: \[main\]\n {2}schedule:/m);
+    const uncommented = content.replace(/^\s*#.*\n/gm, '');
+    expect(uncommented).toMatch(/^on:\n {2}pull_request:\n {2}push:\n {4}branches: \[main\]\n {2}schedule:/m);
     const found = jobs(content);
     expect(found.get('pr')).toContain('mode: pr');
     expect(found.get('pr')).toContain('base-ref: ${{ github.base_ref }}');
@@ -779,50 +959,41 @@ describe('templates/ci Nx cache', () => {
     readdirSync(join(TEMPLATES, 'ci/workflows'))
       .filter((f) => f.endsWith('.yml'))
       .map((f) => `ci/workflows/${f}`);
+  /**
+   * The list monkilabs/.github's setup-nx restores, in its order. Without the
+   * index (.nx/workspace-data) every warm run prints "Unrecognized Cache
+   * Artifacts" and misses every task whose outputs it has just restored.
+   */
+  const RESTORED = ['.nx/cache', '.nx/workspace-data'];
 
-  // Without the index, every warm run prints "Unrecognized Cache Artifacts"
-  // and misses every task whose outputs it has just restored.
-  it('restores the task index together with the artifacts', () => {
-    expect(nxCachePaths(setupCi())).toEqual([['.nx/cache', '.nx/workspace-data']]);
+  // The restore, the discarded project graph, the adopted index and the
+  // NX_CACHE_DIRECTORY pin all live in setup-nx, so a fix to them lands once.
+  it('sets up the workspace with the shared setup-nx, pinned, and hands its cache key back', () => {
+    const action = setupCi();
+    expect(action).toMatch(
+      /uses: monkilabs\/\.github\/actions\/setup-nx@[0-9a-f]{40} # monkilabs\/\.github#\d+\n/,
+    );
+    expect(action).toContain('nx-cache-key-prefix: ${{ inputs.nx-cache-key-prefix }}');
+    expect(action).toContain('value: ${{ steps.nx.outputs.nx-cache-key }}');
+    // Nothing of its own left to drift from the shared copy.
+    expect(nxCachePaths(action)).toEqual([]);
+    expect(action).not.toContain('NX_CACHE_DIRECTORY=');
   });
 
   // actions/cache versions an entry by its path list: a save with any other
   // list writes an entry the restore never matches, and every run starts cold.
-  it('saves exactly the path list it restores, wherever it saves', () => {
-    const [restored] = nxCachePaths(setupCi());
+  it('saves exactly the path list setup-nx restores, under the key it hands back', () => {
     const saves = workflows().flatMap((wf) => nxCachePaths(read(wf)).map((paths) => ({ wf, paths })));
     expect(saves.length).toBeGreaterThan(0);
     for (const { wf, paths } of saves) {
-      expect(paths, `${wf} saves an Nx path list the restore cannot match`).toEqual(restored);
+      expect(paths, `${wf} saves an Nx path list the restore cannot match`).toEqual(RESTORED);
     }
-  });
-
-  // The three steps only work as a set. Restoring `.nx/workspace-data` also
-  // restores the previous run's project graph, whose stale import edges make
-  // `nx affected` under-select without failing anything; and the index is named
-  // for the runner's machine id, which rotates, so about half of all warm runs
-  // miss every task unless the restored index is adopted under this one's name.
-  it('never restores the index without discarding the graph and adopting the index', () => {
-    const action = setupCi();
-    const step = (name: string) => action.indexOf(`- name: ${name}`);
-    const restore = step('Restore Nx cache');
-    const discard = step('Discard the restored project graph');
-    const adopt = step("Adopt the restored index under this runner's name");
-    expect(restore).toBeGreaterThan(-1);
-    expect(discard, 'the restored project graph is kept').toBeGreaterThan(restore);
-    expect(adopt, 'the restored index is not adopted').toBeGreaterThan(restore);
-    // An allow-list that keeps the index and its SQLite companions: clearing
-    // the whole directory would throw the task-cache hits away with the graph.
-    expect(action).toContain("! -name '*.db' ! -name '*.db-wal' ! -name '*.db-shm'");
-  });
-
-  // Nx 23 moves the cache under ~/.nx unless this is set, and actions/cache
-  // only warns about a path that does not exist.
-  it('pins the Nx cache into the checkout, then checks that Nx agrees', () => {
-    const action = setupCi();
-    const pin = action.indexOf('NX_CACHE_DIRECTORY=$GITHUB_WORKSPACE/.nx/cache');
-    expect(pin).toBeGreaterThan(-1);
-    expect(action.indexOf('- name: Verify Nx agrees where its cache lives')).toBeGreaterThan(pin);
+    for (const wf of ['ci/workflows/ci.yml', 'ci/workflows/coverage-baseline.yml']) {
+      const content = read(wf);
+      expect(content, wf).toContain("if: ${{ !cancelled() && steps.setup.outputs.nx-cache-primary-key != '' }}");
+      expect(content, wf).toContain('key: ${{ steps.setup.outputs.nx-cache-primary-key }}');
+      expect(content, wf).toMatch(/nx-cache-key-prefix: nx-cache-\S+/);
+    }
   });
 
   // Both are machine-local state. A scaffold that ignores only the cache lets
@@ -834,7 +1005,7 @@ describe('templates/ci Nx cache', () => {
       .filter((l) => l && !l.startsWith('#'));
     const covers = (path: string) =>
       ignored.some((l) => l.replace(/\/$/, '') === path || path.startsWith(l.replace(/\/?$/, '/')));
-    for (const path of nxCachePaths(setupCi())[0]) {
+    for (const path of RESTORED) {
       expect(covers(path), `${path} is not in the scaffold's .gitignore`).toBe(true);
     }
   });

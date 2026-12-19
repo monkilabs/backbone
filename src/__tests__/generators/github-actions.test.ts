@@ -232,7 +232,46 @@ describe('generateGithubActions', () => {
       const ciRoot = realResolve(realDirname(fileURLToPath(import.meta.url)), '../../../templates/ci');
       vol.fromJSON({
         [realJoin(ciRoot, 'workflows/ci.yml')]:
-          'name: CI\n# nx affected pipeline\n  - run: npm run verify:workflow-shells\n  # >>> convex-e2e\n  - run: bash scripts/e2e-backend.sh\n  # <<< convex-e2e\n  - run: npx nx build web\n',
+          'name: CI\n# nx affected pipeline\n  - run: npm run verify:workflow-shells\n  - uses: ./.github/workflows/e2e.yml\n',
+        // Markers inside block scalars too, where a marker line that shipped
+        // would be text handed to the action.
+        [realJoin(ciRoot, 'workflows/e2e.yml')]: [
+          'name: E2E',
+          '          machinery: |',
+          '            ^scripts/nx-affected\\.ts$',
+          '            # >>> convex-e2e',
+          '            ^scripts/e2e-[^/]+\\.(sh|mjs)$',
+          '            # <<< convex-e2e',
+          '          expected-projects: >-',
+          '            web-e2e',
+          '            # >>> mobile-e2e',
+          '            mobile-e2e',
+          '            # <<< mobile-e2e',
+          '      # >>> convex-e2e',
+          '      - run: bash scripts/e2e-backend.sh',
+          '      # <<< convex-e2e',
+          '      - run: npx nx build web --skip-nx-cache',
+          '      # >>> mobile-e2e',
+          '      - run: npx nx run mobile-e2e:e2e:ci',
+          '      # <<< mobile-e2e',
+          '',
+        ].join('\n'),
+        [realJoin(ciRoot, 'workflows/cache-maintenance.yml')]: 'name: Cache maintenance\n',
+        [realJoin(ciRoot, 'workflows/pin-check.yml')]: 'name: Pin check\n',
+        [realJoin(ciRoot, 'workflows/translations.yml')]: [
+          'name: Translations',
+          '    paths:',
+          "      - 'apps/web/src/**'",
+          '      # >>> packages-source',
+          "      - 'packages/**'",
+          '      # <<< packages-source',
+          '      source-dirs: >-',
+          '        apps/web/src',
+          '        # >>> packages-source',
+          '        packages',
+          '        # <<< packages-source',
+          '',
+        ].join('\n'),
         [realJoin(ciRoot, 'workflows/coverage-baseline.yml')]: 'name: Coverage Baseline\n',
         [realJoin(ciRoot, 'workflows/tag.yml')]: 'name: Create Release Tag\n',
         [realJoin(ciRoot, 'workflows/secret-scan.yml')]: 'name: Secret Scan\n',
@@ -365,7 +404,9 @@ describe('generateGithubActions', () => {
       await generateGithubActions('my-project', OUT_DIR, makeOptions());
       expect(vol.existsSync(join(OUT_DIR, 'scripts/verify-workflow-yaml.mjs'))).toBe(false);
       expect(vol.existsSync(join(OUT_DIR, 'scripts/npm-audit-gate.mjs'))).toBe(false);
-      expect(vol.existsSync(join(OUT_DIR, '.github/workflows/pr-title.yml'))).toBe(false);
+      for (const workflow of ['pr-title.yml', 'e2e.yml', 'cache-maintenance.yml', 'pin-check.yml', 'translations.yml']) {
+        expect(vol.existsSync(join(OUT_DIR, '.github/workflows', workflow)), workflow).toBe(false);
+      }
       expect(vol.existsSync(join(OUT_DIR, 'package.json'))).toBe(false);
     });
 
@@ -376,6 +417,7 @@ describe('generateGithubActions', () => {
 
       const action = vol.readFileSync(join(OUT_DIR, '.github/actions/setup-ci/action.yml'), 'utf8') as string;
       expect(action).toContain('convex/_generated/api.d.ts');
+      expect(action).not.toContain('convex-verify');
     });
 
     it('strips the convex-verify block for non-convex backends', async () => {
@@ -389,19 +431,108 @@ describe('generateGithubActions', () => {
       expect(action).toContain('npm ci');
     });
 
+    const read = (rel: string) => vol.readFileSync(join(OUT_DIR, rel), 'utf8') as string;
+
+    it('emits the standard callers of the shared monkilabs/.github pieces', async () => {
+      await seedCiTemplates();
+      const { generateGithubActions } = await import('../../cli/generators/github-actions.js');
+      await generateGithubActions('my-project', OUT_DIR, richOptions({ deployment: 'none', mobile: 'none' }));
+
+      for (const workflow of [
+        'ci.yml',
+        'e2e.yml',
+        'coverage-baseline.yml',
+        'cache-maintenance.yml',
+        'pin-check.yml',
+        'secret-scan.yml',
+        'tag.yml',
+        'pr-title.yml',
+        'deploy.yml',
+      ]) {
+        expect(vol.existsSync(join(OUT_DIR, '.github/workflows', workflow)), workflow).toBe(true);
+      }
+      expect(read('.github/workflows/cache-maintenance.yml')).toContain('Cache maintenance');
+      expect(read('.github/workflows/pin-check.yml')).toContain('Pin check');
+      // One catalog: nothing to compare it with.
+      expect(vol.existsSync(join(OUT_DIR, '.github/workflows/translations.yml'))).toBe(false);
+    });
+
     it("starts the E2E job's throwaway backend only in a Convex scaffold", async () => {
       await seedCiTemplates();
       const { generateGithubActions } = await import('../../cli/generators/github-actions.js');
       await generateGithubActions('my-project', OUT_DIR, richOptions({ backend: 'convex' }));
-      expect(vol.readFileSync(join(OUT_DIR, '.github/workflows/ci.yml'), 'utf8')).toContain('bash scripts/e2e-backend.sh');
+      const convex = read('.github/workflows/e2e.yml');
+      expect(convex).toContain('bash scripts/e2e-backend.sh');
+      expect(convex).toContain('^scripts/e2e-[^/]+\\.(sh|mjs)$');
+      expect(convex).not.toContain('convex-e2e');
 
       vol.reset();
       await seedCiTemplates();
       await generateGithubActions('my-project', OUT_DIR, richOptions({ backend: 'supabase' }));
-      const ci = vol.readFileSync(join(OUT_DIR, '.github/workflows/ci.yml'), 'utf8') as string;
-      expect(ci).not.toContain('e2e-backend.sh');
-      expect(ci).not.toContain('convex-e2e');
-      expect(ci).toContain('npx nx build web');
+      const e2e = read('.github/workflows/e2e.yml');
+      expect(e2e).not.toContain('e2e-backend.sh');
+      expect(e2e).not.toContain('scripts/e2e-');
+      expect(e2e).not.toContain('convex-e2e');
+      expect(e2e).toContain('npx nx build web --skip-nx-cache');
+    });
+
+    // The gate fails a pull request when an e2e project has no run step, and
+    // when one it expects does not exist.
+    it('runs and expects mobile-e2e only in an Ionic scaffold, and ships no marker', async () => {
+      await seedCiTemplates();
+      const { generateGithubActions } = await import('../../cli/generators/github-actions.js');
+      await generateGithubActions('my-project', OUT_DIR, richOptions({ mobile: 'ionic' }));
+      const ionic = read('.github/workflows/e2e.yml');
+      expect(ionic).toContain('          expected-projects: >-\n            web-e2e\n            mobile-e2e\n');
+      expect(ionic).toContain('npx nx run mobile-e2e:e2e:ci');
+      expect(ionic).not.toMatch(/# (>>>|<<<) /);
+
+      vol.reset();
+      await seedCiTemplates();
+      await generateGithubActions('my-project', OUT_DIR, richOptions({ mobile: 'none' }));
+      const web = read('.github/workflows/e2e.yml');
+      expect(web).toContain('          expected-projects: >-\n            web-e2e\n');
+      expect(web).not.toContain('mobile-e2e');
+      expect(web).not.toMatch(/# (>>>|<<<) /);
+    });
+
+    const seedCatalogs = (...locales: string[]) => {
+      vol.mkdirSync(join(OUT_DIR, 'apps/web/messages'), { recursive: true });
+      for (const locale of locales) vol.writeFileSync(join(OUT_DIR, `apps/web/messages/${locale}.json`), '{}\n');
+    };
+
+    it('adds the translation check once the web app has a second catalog', async () => {
+      await seedCiTemplates();
+      seedCatalogs('en', 'cs');
+      vol.mkdirSync(join(OUT_DIR, 'packages/ui'), { recursive: true });
+      const { generateGithubActions } = await import('../../cli/generators/github-actions.js');
+      await generateGithubActions('my-project', OUT_DIR, richOptions());
+
+      const workflow = read('.github/workflows/translations.yml');
+      expect(workflow).toContain("      - 'packages/**'\n");
+      expect(workflow).toContain('      source-dirs: >-\n        apps/web/src\n        packages\n');
+      expect(workflow).not.toContain('packages-source');
+    });
+
+    // The scan fails on a source directory that does not exist.
+    it('leaves packages/ out of the translation scan when the scaffold has none', async () => {
+      await seedCiTemplates();
+      seedCatalogs('en', 'de');
+      const { generateGithubActions } = await import('../../cli/generators/github-actions.js');
+      await generateGithubActions('my-project', OUT_DIR, richOptions());
+
+      const workflow = read('.github/workflows/translations.yml');
+      expect(workflow).not.toContain('packages');
+      expect(workflow).toContain('      source-dirs: >-\n        apps/web/src\n');
+    });
+
+    it('counts only JSON catalogs', async () => {
+      await seedCiTemplates();
+      seedCatalogs('en');
+      vol.writeFileSync(join(OUT_DIR, 'apps/web/messages/README.md'), 'notes\n');
+      const { generateGithubActions } = await import('../../cli/generators/github-actions.js');
+      await generateGithubActions('my-project', OUT_DIR, richOptions());
+      expect(vol.existsSync(join(OUT_DIR, '.github/workflows/translations.yml'))).toBe(false);
     });
 
     // The seam's actions are monkilabs/.github's: the workflows call them,

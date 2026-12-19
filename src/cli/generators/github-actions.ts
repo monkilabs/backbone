@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { copyFile, mkdir, readFile, stat, writeFile } from 'node:fs/promises';
+import { copyFile, mkdir, readdir, readFile, stat, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { CliOptions } from '../types.js';
@@ -37,10 +37,10 @@ export function dependabotDay(projectName: string): number {
 
 /**
  * True for the stack the rich CI pipeline is written against: Nx `affected`
- * fan-out, the per-app Playwright projects, and the Jest coverage-ratchet
- * targets all exist only on the Nx + Next.js + Playwright path. Exported for
- * the docs generator: the env guide names these workflows only where they are
- * written.
+ * fan-out, the per-app Playwright projects, and the per-project Jest
+ * `coverage` targets all exist only on the Nx + Next.js + Playwright path.
+ * Exported for the docs generator: the env guide names these workflows only
+ * where they are written.
  */
 export function hasRichCi(options: CliOptions): boolean {
   return (
@@ -123,10 +123,22 @@ export function buildSimpleWorkflow(projectName: string, options: CliOptions): s
     '    branches:',
     '      - main',
     '',
+    // A deploy is never cancelled halfway: a newer merge waits for the running
+    // one, and GitHub keeps only the newest of the waiting runs, which deploys
+    // main's tip.
+    'concurrency:',
+    '  group: deploy',
+    '  cancel-in-progress: false',
+    '',
+    'permissions:',
+    '  contents: read',
+    '',
     'jobs:',
     '  deploy:',
     `    name: Deploy ${projectName}`,
-    '    runs-on: ubuntu-latest',
+    // ARM: cheaper than x64 per minute, and every deploy CLI here (npm
+    // packages, Prisma's engines, git over SSH) ships an arm64 build.
+    '    runs-on: ubuntu-24.04-arm',
     // Without one, a stalled install or deploy holds the runner for GitHub's
     // six-hour default. An install and one deploy finish well inside 20.
     '    timeout-minutes: 20',
@@ -138,12 +150,14 @@ export function buildSimpleWorkflow(projectName: string, options: CliOptions): s
     '    steps:',
     '      - name: Checkout',
     `        uses: ${PINNED.checkout}`,
+    '        with:',
     // A `git push` deploy needs real history: the default fetch-depth of 1 is a
     // shallow clone, and Dokku's receiving end rejects it ("shallow update not
     // allowed"). Only the dokku path pushes, so only it pays for the deep clone.
-    ...(options.deployment === 'dokku'
-      ? ['        with:', '          fetch-depth: 0']
-      : []),
+    ...(options.deployment === 'dokku' ? ['          fetch-depth: 0'] : []),
+    // Nothing here talks to GitHub after the checkout; the Dokku push goes
+    // over its own SSH key.
+    '          persist-credentials: false',
     '',
     '      - name: Setup Node.js',
     `        uses: ${PINNED.setupNode}`,
@@ -238,6 +252,29 @@ export function buildSimpleWorkflow(projectName: string, options: CliOptions): s
   return lines.join('\n');
 }
 
+/**
+ * Keeps a marked block when `keep` is true (markers dropped) and removes it
+ * otherwise. Either way no marker ships: some sit inside YAML block scalars,
+ * where a marker line is text, not a comment.
+ */
+function forOption(content: string, marker: string, keep: boolean): string {
+  return keep ? unwrapMarkedBlock(content, marker) : stripMarkedBlock(content, marker);
+}
+
+/**
+ * How many locale catalogs apps/web/messages holds when the workflows are
+ * written. The translation check compares every catalog with en.json, so it is
+ * written only once there is a second one to compare.
+ */
+async function webCatalogCount(outDir: string): Promise<number> {
+  const entries = await readdir(join(outDir, 'apps', 'web', 'messages')).catch(() => []);
+  return entries.filter((name) => name.endsWith('.json')).length;
+}
+
+async function isDirectory(path: string): Promise<boolean> {
+  return (await stat(path).catch(() => null))?.isDirectory() ?? false;
+}
+
 async function copyTemplate(
   src: string,
   dest: string,
@@ -305,15 +342,22 @@ async function addCiScripts(outDir: string): Promise<void> {
 }
 
 /**
- * Rich path (Nx + Next.js + Playwright): the full pipeline —
- * `ci.yml` (read-only: nx affected lint/typecheck/test-coverage/build held to
- * main's coverage, the production-dependency audit, and e2e with browser
- * caching), `coverage-baseline.yml` (the ratchet, committed on main after the
- * merge), `tag.yml` (semver + draft release), `pr-title.yml` (the conventional
+ * Rich path (Nx + Next.js + Playwright): the full pipeline, thin callers of
+ * the shared actions and reusable workflows of monkilabs/.github, each pinned
+ * to a commit —
+ * `ci.yml` (read-only: nx affected lint/typecheck/coverage/build, coverage
+ * held to main's baseline by the shared coverage-ratchet, the
+ * production-dependency audit, then `e2e.yml`), `e2e.yml` (the Playwright job
+ * as a reusable workflow, gated by the shared e2e-gate), `coverage-baseline.yml`
+ * (the ratchet, committed on main after the merge), `cache-maintenance.yml`
+ * (deletes a closed PR's caches, prunes superseded ones, keeps the Playwright
+ * browsers warm on main), `pin-check.yml` (every action pinned to a commit),
+ * `tag.yml` (semver + draft release), `pr-title.yml` (the conventional
  * titles tag.yml reads), `secret-scan.yml`
- * (the org's shared scan, with its `.infisical-scan.toml` allowlist), Dependabot
- * config, and — with Dokku — the staging/production deploy split built on the
- * `build-web-image` → `deploy-convex` → `deploy-dokku` → `smoke-check`
+ * (the org's shared scan, with its `.infisical-scan.toml` allowlist),
+ * `translations.yml` once apps/web/messages holds more than one catalog,
+ * Dependabot config, and — with Dokku — the staging/production deploy split
+ * built on the `build-web-image` → `deploy-convex` → `deploy-dokku` → `smoke-check`
  * actions of monkilabs/.github, which the workflows call pinned to a commit
  * (a native image pushed by digest and cosign-signed, then the Convex deploy,
  * then that digest deployed and probed), with `rollback-production-web.yml`
@@ -340,13 +384,13 @@ export async function generateGithubActions(
     throw new Error(`[GitHub Actions] CI template directory not found: ${CI_TEMPLATE_DIR}`);
   }
 
-  const stripConvex = options.backend !== 'convex';
+  const isConvex = options.backend === 'convex';
 
-  // The E2E job's throwaway backend is Convex's (scripts/e2e-backend.sh).
-  await copyTemplate(
-    join(CI_TEMPLATE_DIR, 'workflows', 'ci.yml'),
-    join(workflowsDir, 'ci.yml'),
-    stripConvex ? (content) => stripMarkedBlock(content, 'convex-e2e') : undefined,
+  await copyTemplate(join(CI_TEMPLATE_DIR, 'workflows', 'ci.yml'), join(workflowsDir, 'ci.yml'));
+  // ci.yml calls it. The throwaway backend its signed-in specs run against is
+  // Convex's (scripts/e2e-backend.sh), and mobile-e2e exists only with Ionic.
+  await copyTemplate(join(CI_TEMPLATE_DIR, 'workflows', 'e2e.yml'), join(workflowsDir, 'e2e.yml'), (content) =>
+    forOption(forOption(content, 'convex-e2e', isConvex), 'mobile-e2e', options.mobile === 'ionic'),
   );
   // ci.yml is read-only, so the coverage ratchet it no longer commits has to
   // land somewhere: this runs it on main after every merge. One without the
@@ -355,6 +399,24 @@ export async function generateGithubActions(
     join(CI_TEMPLATE_DIR, 'workflows', 'coverage-baseline.yml'),
     join(workflowsDir, 'coverage-baseline.yml'),
   );
+  // Without it every closed PR's caches stay until GitHub evicts them, and
+  // the repository's 10 GB fills with entries no run can read.
+  await copyTemplate(
+    join(CI_TEMPLATE_DIR, 'workflows', 'cache-maintenance.yml'),
+    join(workflowsDir, 'cache-maintenance.yml'),
+  );
+  // A tag can be moved to other code; a commit cannot. This keeps every
+  // workflow and action written later pinned the way these are.
+  await copyTemplate(join(CI_TEMPLATE_DIR, 'workflows', 'pin-check.yml'), join(workflowsDir, 'pin-check.yml'));
+  if ((await webCatalogCount(outDir)) > 1) {
+    // The scan reads packages/ too, and fails on a directory that is missing.
+    const hasPackages = await isDirectory(join(outDir, 'packages'));
+    await copyTemplate(
+      join(CI_TEMPLATE_DIR, 'workflows', 'translations.yml'),
+      join(workflowsDir, 'translations.yml'),
+      (content) => forOption(content, 'packages-source', hasPackages),
+    );
+  }
   await copyTemplate(join(CI_TEMPLATE_DIR, 'workflows', 'tag.yml'), join(workflowsDir, 'tag.yml'));
   // tag.yml picks the version from the subjects merged since the last tag, so
   // the check on them ships with it.
@@ -390,7 +452,7 @@ export async function generateGithubActions(
   await copyTemplate(
     join(CI_TEMPLATE_DIR, 'actions', 'setup-ci', 'action.yml'),
     join(setupCiDir, 'action.yml'),
-    stripConvex ? (content) => stripMarkedBlock(content, 'convex-verify') : undefined,
+    (content) => forOption(content, 'convex-verify', isConvex),
   );
 
   if (options.mobile === 'ionic') {

@@ -1,4 +1,4 @@
-import { mkdir, writeFile } from 'node:fs/promises';
+import { mkdir, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { CliOptions } from '../types.js';
 
@@ -420,7 +420,7 @@ function buildEnvExample(options: CliOptions): string {
   return lines.join('\n');
 }
 
-function buildRichReadme(projectName: string, options: CliOptions): string {
+function buildRichReadme(projectName: string, options: CliOptions, hasTranslationCheck: boolean): string {
   const { mobile, packages, payments, deployment, preset } = options;
   const hasMobile = mobile === 'ionic';
   const isPreset = preset === 'fullstack';
@@ -561,7 +561,7 @@ function buildRichReadme(projectName: string, options: CliOptions): string {
     '## Helpful Commands',
     '',
     '- Run tests: `npx nx test features` (or any project)',
-    '- Coverage ratchet: `npm run test:coverage` (baseline in `coverage-baseline.json`)',
+    '- Coverage: `npm run test:coverage` (CI holds it to `coverage-baseline.json`)',
     '- Lint (typescript-eslint, react-hooks, jsx-a11y, module boundaries): `npm run lint`',
     '- E2E: `npx nx e2e web-e2e`' + (hasMobile ? ' / `npx nx e2e mobile-e2e`' : ''),
     ...(packages.uiLib ? ['- Storybook: `npx nx storybook ui`'] : []),
@@ -570,11 +570,18 @@ function buildRichReadme(projectName: string, options: CliOptions): string {
     '',
     '## CI / CD',
     '',
-    '- `ci.yml` — PRs run `nx affected` lint → typecheck → test-coverage → build, plus',
-    '  Playwright e2e, with a read-only token. The e2e job starts a throwaway Convex',
-    '  backend (`scripts/e2e-backend.sh`), which the sign-in and sign-up specs run against.',
-    "  Coverage is held to `main`'s baseline, and a high or critical advisory in a",
-    '  production dependency fails the PR unless `npm-audit-allowlist.json` accepts it.',
+    'The workflows are thin callers of the shared actions and reusable workflows of',
+    '[monkilabs/.github](https://github.com/monkilabs/.github), each pinned to a commit.',
+    'A draft PR runs only the secret scan until it is marked ready for review.',
+    '',
+    '- `ci.yml` — PRs run `nx affected` lint → typecheck → coverage → build with a',
+    "  read-only token. Coverage is held to `main`'s baseline (`coverage-ratchet`), and",
+    '  a high or critical advisory in a production dependency fails the PR unless',
+    '  `npm-audit-allowlist.json` accepts it. Then it calls `e2e.yml`.',
+    '- `e2e.yml` — Playwright for the e2e projects the PR affects, decided by',
+    '  `e2e-gate`, which also fails the check when a chosen project ran no test. It',
+    '  starts a throwaway Convex backend (`scripts/e2e-backend.sh`), which the sign-in',
+    '  and sign-up specs run against.',
     '- `pr-title.yml` — PR titles and commit subjects must be conventional commits,',
     '  which `tag.yml` reads to pick the version.',
     '- `coverage-baseline.yml` — after a merge, raises `coverage-baseline.json` on `main`',
@@ -585,6 +592,17 @@ function buildRichReadme(projectName: string, options: CliOptions): string {
     '  change `main` without review.',
     '- `secret-scan.yml` — PRs, pushes to `main` and a weekly run are scanned for committed secrets.',
     '  A failed weekly run posts its link to the optional `ALERT_WEBHOOK_URL` secret.',
+    "- `cache-maintenance.yml` — deletes a closed PR's caches, prunes superseded ones,",
+    '  and keeps the Playwright browsers cached on `main` for every PR to restore. A',
+    '  failed scheduled run posts to `ALERT_WEBHOOK_URL` too.',
+    '- `pin-check.yml` — PRs that touch `.github/` must pin every action and reusable',
+    '  workflow to a full commit SHA, with the version in a comment.',
+    ...(hasTranslationCheck
+      ? [
+          '- `translations.yml` — PRs that touch a catalog or the code reading it check',
+          '  every locale in `apps/web/messages/` against `en.json`.',
+        ]
+      : []),
     ...(deployment === 'dokku'
       ? [
           '- `deploy.yml` — pushes to `main` deploy **staging**: a native image pushed to',
@@ -638,7 +656,10 @@ export async function generateReadme(
   // Rich path: full stack-table/architecture README; .env.local.example is
   // owned by the env-setup generator there, so the legacy .env.example is skipped.
   if (options.monorepo === 'nx' && options.framework === 'nextjs' && options.backend === 'convex') {
-    await writeFile(join(outDir, 'README.md'), buildRichReadme(projectName, options), 'utf8');
+    // The GitHub Actions generator has run: it writes the translation check
+    // only for an app with more than one catalog.
+    const hasTranslationCheck = (await stat(join(outDir, '.github', 'workflows', 'translations.yml')).catch(() => null)) !== null;
+    await writeFile(join(outDir, 'README.md'), buildRichReadme(projectName, options, hasTranslationCheck), 'utf8');
     return;
   }
 

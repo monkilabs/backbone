@@ -36,6 +36,10 @@ concurrency:
   group: deploy-production
   cancel-in-progress: false
 
+# Read-only unless a job raises it; the Dokku deploy job drops even this.
+permissions:
+  contents: read
+
 env:
   REGISTRY: ghcr.io
   IMAGE_NAME: ${{ github.repository }}
@@ -65,7 +69,8 @@ env:
 jobs:
   prepare:
     name: Prepare (once)
-    runs-on: ubuntu-24.04
+    # ARM: git over the full history and the gate's API calls, no Docker.
+    runs-on: ubuntu-24.04-arm
     timeout-minutes: 15
     environment: production
     permissions:
@@ -88,6 +93,7 @@ jobs:
           echo "value=$ref" >> "$GITHUB_OUTPUT"
           echo "Production deploy ref: $ref"
 
+      # Credentials kept: the next step fetches main to check the ancestry.
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -373,6 +379,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           ref: ${{ needs.prepare.outputs.sha }}
+          persist-credentials: false
 
       # Its layer cache is a registry ref per plane; production also reads
       # staging's (the action's shared-cache-scope, `staging` by default).
@@ -417,7 +424,9 @@ jobs:
   deploy-convex:
     name: Deploy Convex
     needs: [prepare, build]
-    runs-on: ubuntu-24.04
+    # ARM, as CI: Node work only, and the node_modules key below then matches
+    # the entries setup-ci saves on main.
+    runs-on: ubuntu-24.04-arm
     timeout-minutes: 30
     environment: production
     permissions:
@@ -427,6 +436,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           ref: ${{ needs.prepare.outputs.sha }}
+          persist-credentials: false
 
       # The action runs the `convex` package from node_modules and installs
       # nothing itself. setup-ci's node_modules key, so a deploy restores what

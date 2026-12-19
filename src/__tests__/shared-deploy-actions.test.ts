@@ -291,11 +291,15 @@ describe('the Convex deploy', () => {
         'Install dependencies',
       ]);
       expect(job[1].inputs['node-version'], file).toBe('24');
-      // setup-ci's key, so a deploy restores what CI on main saved.
+      // The key setup-nx computes for Node 24 with dependency-cache
+      // node-modules (runner, Node major, lockfile), so a deploy restores what
+      // CI on main saved.
       expect(job[2].inputs['key'], file).toBe(
         "node-modules-${{ runner.os }}-${{ runner.arch }}-node24-${{ hashFiles('package-lock.json') }}",
       );
-      expect(read('ci/actions/setup-ci/action.yml')).toContain(`key: ${job[2].inputs['key']}`);
+      const setupCi = read('ci/actions/setup-ci/action.yml');
+      expect(setupCi).toContain('node-version: 24\n');
+      expect(setupCi).toContain('dependency-cache: node-modules\n');
     }
   });
 

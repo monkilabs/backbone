@@ -125,6 +125,18 @@ Convex functions read their variables from the deployment they run on.
   the deploy itself has succeeded.
 <!-- <<< convex -->
 
+<!-- >>> rich-ci -->
+## CI secrets
+
+| Secret | Read by | What it holds |
+|---|---|---|
+| `ALERT_WEBHOOK_URL` (optional) | `secret-scan.yml`, `cache-maintenance.yml` | A webhook URL that accepts a JSON `POST` of `{"text": "..."}`, such as a chat bridge. A failed scheduled run posts its summary and link there. |
+
+Set it as a repository secret. Without it a failed scheduled run is still red
+in the Actions tab, but nobody is told: GitHub emails only the person who last
+edited the cron line, and only if their settings ask for it.
+
+<!-- <<< rich-ci -->
 ## Local development
 
 `.env.d/` holds scoped credential files aggregated into `.env.local` by

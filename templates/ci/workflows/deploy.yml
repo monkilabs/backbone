@@ -33,6 +33,10 @@ concurrency:
   group: deploy-staging
   cancel-in-progress: true
 
+# Read-only unless a job raises it; the Dokku deploy job drops even this.
+permissions:
+  contents: read
+
 env:
   REGISTRY: ghcr.io
   IMAGE_NAME: ${{ github.repository }}
@@ -58,7 +62,9 @@ env:
 jobs:
   prepare:
     name: Prepare (once)
-    runs-on: ubuntu-24.04
+    # ubuntu-slim: a shell check of variables, done in seconds, and every job
+    # bills at least a whole minute.
+    runs-on: ubuntu-slim
     timeout-minutes: 15
     environment: staging
     # Reads only variables; no checkout, so the token needs no scope at all.
@@ -130,6 +136,8 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
 
       # Its layer cache is a registry ref per plane; production also reads
       # staging's (the action's shared-cache-scope, `staging` by default).
@@ -172,7 +180,9 @@ jobs:
   deploy-convex:
     name: Deploy Convex
     needs: build
-    runs-on: ubuntu-24.04
+    # ARM, as CI: Node work only, and the node_modules key below then matches
+    # the entries setup-ci saves on main.
+    runs-on: ubuntu-24.04-arm
     timeout-minutes: 30
     environment: staging
     permissions:
@@ -180,6 +190,8 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
 
       # The action runs the `convex` package from node_modules and installs
       # nothing itself. setup-ci's node_modules key, so a deploy restores what
