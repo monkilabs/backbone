@@ -90,6 +90,42 @@ describe('parseCliArgs()', () => {
     });
   });
 
+  describe('--locales', () => {
+    it('is unset unless given, so the scaffold keeps one language', () => {
+      expect(parseCliArgs(['my-app']).provided.locales).toBeUndefined();
+    });
+
+    it('parses a comma-separated list in canonical form, keeping the order', () => {
+      expect(parseCliArgs(['my-app', '--locales', 'en, cs']).provided.locales).toEqual(['en', 'cs']);
+      // The first is the default locale, so cs first is a Czech-first app.
+      expect(parseCliArgs(['my-app', '--locales', 'cs,en']).provided.locales).toEqual(['cs', 'en']);
+      expect(parseCliArgs(['my-app', '--locales', 'en,PT-br,zh-hant-tw']).provided.locales).toEqual([
+        'en',
+        'pt-BR',
+        'zh-Hant-TW',
+      ]);
+    });
+
+    it('refuses a list without en, the source catalog', () => {
+      expect(() => parseCliArgs(['my-app', '--locales', 'cs,de'])).toThrow(UsageError);
+      expect(() => parseCliArgs(['my-app', '--locales', 'cs,de'])).toThrow(/Include en/);
+    });
+
+    it('refuses an empty list, a duplicate, a malformed tag and a tag with extensions', () => {
+      expect(() => parseCliArgs(['my-app', '--locales', ' , '])).toThrow(/at least one locale/);
+      expect(() => parseCliArgs(['my-app', '--locales', 'en,cs,CS'])).toThrow(/"cs" is listed twice/);
+      expect(() => parseCliArgs(['my-app', '--locales', 'en,c$'])).toThrow(/not a locale tag/);
+      expect(() => parseCliArgs(['my-app', '--locales', 'en,de-u-co-phonebk'])).toThrow(/optional script and region/);
+      expect(() => parseCliArgs(['my-app', '--locales', 'en,c$'])).toThrow(/^Invalid --locales "en,c\$"/);
+    });
+
+    it('carries through --yes into the resolved options', () => {
+      const options = resolveNonInteractiveOptions('my-app', parseCliArgs(['my-app', '--yes', '--locales', 'en,cs']));
+      expect(options.locales).toEqual(['en', 'cs']);
+      expect(options.preset).toBe('fullstack');
+    });
+  });
+
   describe('--preset', () => {
     it('fills provided from the preset and marks nonInteractive', () => {
       const parsed = parseCliArgs(['my-app', '--preset', 'fullstack']);

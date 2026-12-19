@@ -1,9 +1,27 @@
 import * as clack from '@clack/prompts';
 import type { CliOptions, FrameworkChoice, BackendChoice, CmsChoice, TestingChoice, DeploymentChoice, MonorepoChoice, MobileChoice, PaymentsChoice, ObservabilityChoice } from './types.js';
 import { CancelledError } from './types.js';
+import { DEFAULT_LOCALES, parseLocales } from './locales.js';
 
 /** Option values already fixed (by CLI flags / a preset) — their prompts are skipped. */
 export type ProvidedOptions = Partial<Omit<CliOptions, 'projectName'>>;
+
+/**
+ * The options asked before the languages, each a prompt unless a flag gave it.
+ * (Mobile is not asked on Astro, where the languages are not asked either.)
+ */
+const STACK_OPTIONS = [
+  'monorepo',
+  'framework',
+  'backend',
+  'cms',
+  'testing',
+  'deployment',
+  'mobile',
+  'packages',
+  'payments',
+  'observability',
+] as const satisfies readonly (keyof ProvidedOptions)[];
 
 /** Returns `provided` if set, otherwise runs the prompt and unwraps cancellation. */
 async function resolveOption<T>(
@@ -158,6 +176,32 @@ export async function collectOptions(
     }),
   );
 
+  // More than one language is wired only on Nx + Next.js (create.ts), so
+  // elsewhere the question has one possible answer and is not asked. Nor is it
+  // asked of a run that gave every other option as a flag: that is a script,
+  // written before this question existed, and it would stop at a prompt it
+  // cannot answer. It gets the default; --locales chooses otherwise.
+  const answeredAQuestion = STACK_OPTIONS.some((key) => provided[key] === undefined);
+  let locales = provided.locales;
+  if (locales === undefined && answeredAQuestion && monorepo === 'nx' && framework === 'nextjs') {
+    const answer = await resolveOption<string>(undefined, () =>
+      clack.text({
+        message: 'Which languages does the web app ship? (comma-separated, the default first; en is required)',
+        placeholder: 'en,cs',
+        initialValue: DEFAULT_LOCALES.join(','),
+        validate: (value) => {
+          try {
+            parseLocales(value);
+            return undefined;
+          } catch (err) {
+            return err instanceof Error ? err.message : String(err);
+          }
+        },
+      }),
+    );
+    locales = parseLocales(answer);
+  }
+
   clack.outro('Options collected — scaffolding your project…');
 
   return {
@@ -172,6 +216,7 @@ export async function collectOptions(
     packages,
     payments,
     observability,
+    locales: locales ?? DEFAULT_LOCALES,
     ...(provided.preset !== undefined ? { preset: provided.preset } : {}),
   };
 }

@@ -101,6 +101,9 @@ vi.mock('../cli/generators/sentry.js', () => ({
 vi.mock('../cli/generators/stripe.js', () => ({
   generateStripe: vi.fn().mockResolvedValue(undefined),
 }));
+vi.mock('../cli/generators/i18n.js', () => ({
+  generateI18n: vi.fn().mockResolvedValue(undefined),
+}));
 vi.mock('node:fs', () => ({
   existsSync: vi.fn(() => false),
 }));
@@ -147,6 +150,7 @@ import { generateExpo } from '../cli/generators/expo.js';
 import { generateSentry } from '../cli/generators/sentry.js';
 import { generateStripe } from '../cli/generators/stripe.js';
 import { generateSharedLibs } from '../cli/generators/shared-libs.js';
+import { generateI18n } from '../cli/generators/i18n.js';
 
 function makeOptions(overrides: Partial<CliOptions> = {}): CliOptions {
   return {
@@ -460,6 +464,41 @@ describe('create()', () => {
       await create(makeOptions({ preset: 'fullstack', mobile: 'none' }));
       expect(generateSharedLibs).toHaveBeenCalledOnce();
       expect(generateIonicApp).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('languages', () => {
+    it('writes no extra language for the default single locale', async () => {
+      await create(makeOptions());
+      await create(makeOptions({ projectName: 'one-lang', locales: ['en'] }));
+      expect(generateI18n).not.toHaveBeenCalled();
+    });
+
+    it('adds the languages after the preset overlay and before the workflows', async () => {
+      const opts = makeOptions({ preset: 'fullstack', locales: ['en', 'cs'] });
+      await create(opts);
+      expect(generateI18n).toHaveBeenCalledWith('test-app', expect.any(String), opts);
+      const order = (fn: unknown) => vi.mocked(fn as () => void).mock.invocationCallOrder[0];
+      expect(order(generateSharedLibs)).toBeLessThan(order(generateI18n));
+      expect(order(generateI18n)).toBeLessThan(order(generateGithubActions));
+    });
+
+    it('rejects more than one locale off Nx + Next.js, before writing anything', async () => {
+      await expect(create(makeOptions({ monorepo: 'turborepo', locales: ['en', 'cs'] }))).rejects.toThrow(
+        /More than one locale \(en, cs\) needs the Nx \+ Next.js stack/,
+      );
+      await expect(
+        create(makeOptions({
+          framework: 'astro',
+          backend: 'supabase',
+          mobile: 'none',
+          packages: { uiLib: false, emailLib: false, llmLib: false },
+          locales: ['en', 'cs'],
+        })),
+      ).rejects.toThrow(/needs the Nx \+ Next.js stack/);
+      expect(generateNxWorkspace).not.toHaveBeenCalled();
+      expect(generateTurborepo).not.toHaveBeenCalled();
+      expect(generateI18n).not.toHaveBeenCalled();
     });
   });
 

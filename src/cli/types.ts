@@ -48,6 +48,7 @@ export interface PackageOptions {
  * - astro + expo (Expo requires React Native)
  * - astro + convex (Convex requires React)
  * - astro + uiLib (UI library uses React)
+ * - more than one locale off Nx + Next.js
  */
 export interface CliOptions {
   projectName: string;
@@ -61,6 +62,14 @@ export interface CliOptions {
   packages: PackageOptions;
   payments: PaymentsChoice;
   observability: ObservabilityChoice;
+  /**
+   * The web app's languages (`--locales`), its default locale first; absent
+   * means `['en']`. `en` is always among them, since `en.json` is the source
+   * catalog. More than one needs Nx + Next.js (validated in create.ts): the
+   * second catalog, the Tolgee sync and the translation workflows are written
+   * only there. Read it through `appLocales()` in locales.ts.
+   */
+  locales?: readonly string[];
   /**
    * Set by an explicit `--preset`, or by `--yes` when the resolved stack is
    * still preset-shaped (nx + nextjs + convex). Generators use it to emit

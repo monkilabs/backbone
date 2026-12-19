@@ -33,6 +33,8 @@ import { generateReadme } from './generators/readme.js';
 import { generateSharedLibs } from './generators/shared-libs.js';
 import { generateEnvSetup } from './generators/env-setup.js';
 import { generateDocs } from './generators/docs.js';
+import { generateI18n } from './generators/i18n.js';
+import { appLocales, isMultiLanguage } from './locales.js';
 import { isValidProjectName, type CliOptions } from './types.js';
 
 const NX_CLEANUP_DIRS = ['apps', 'packages', 'backend', 'convex', 'supabase', 'templates', 'docs'];
@@ -130,6 +132,14 @@ export async function create(options: CliOptions): Promise<void> {
     );
   }
 
+  if (isMultiLanguage(options) && (options.monorepo !== 'nx' || options.framework !== 'nextjs')) {
+    throw new Error(
+      `More than one locale (${appLocales(options).join(', ')}) needs the Nx + Next.js stack: the ` +
+      'catalogs, locale routing, Tolgee sync and translation workflows are written only there. ' +
+      'Choose --monorepo nx --framework nextjs, or a single locale.',
+    );
+  }
+
   if (options.preset === 'fullstack') {
     const violations: string[] = [];
     if (options.monorepo !== 'nx') violations.push(`monorepo must be "nx" (got "${options.monorepo}")`);
@@ -167,6 +177,8 @@ export async function create(options: CliOptions): Promise<void> {
     //    (ALL subsequent generators assume root package.json exists)
     // 2. Framework, Mobile, Packages — create app/package scaffolds
     // 3. Backend — mutates root package.json; must run after monorepo
+    //    (then shared libs on the preset, then i18n with more than one
+    //    locale: it copies the final en.json)
     // 4. CMS, Testing, Vitest, Deployment — independent of each other
     // 5. Always-on: GitHub Actions, README
     // 6. Cleanup: removeNxProjectFiles (turborepo mode only)
@@ -251,6 +263,16 @@ export async function create(options: CliOptions): Promise<void> {
       spinner.start('Generating shared library architecture…');
       await generateSharedLibs(options.projectName, tempDir, options);
       spinner.stop('Shared libraries created');
+    }
+
+    // Languages beyond the source one — after the shared-library overlay,
+    // whose en.json is the one each new catalog starts as a copy of. Before
+    // the GitHub Actions generator, which writes the translation workflows
+    // for the catalogs and the sync scripts it finds.
+    if (isMultiLanguage(options)) {
+      spinner.start('Generating languages and Tolgee sync…');
+      await generateI18n(options.projectName, tempDir, options);
+      spinner.stop('Languages and Tolgee sync created');
     }
 
     // CMS

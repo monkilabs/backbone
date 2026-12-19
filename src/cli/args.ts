@@ -5,6 +5,7 @@ import {
   type PackageOptions,
   type PresetChoice,
 } from './types.js';
+import { parseLocales } from './locales.js';
 
 /** Thrown for malformed argv; callers print the message + usage and exit(1). */
 export class UsageError extends Error {
@@ -76,6 +77,13 @@ Options:
                                (ui is required with --framework nextjs)
   --payments stripe|none
   --observability sentry|none
+  --locales <list>             The web app's languages, comma-separated, the
+                               default locale first, e.g. --locales en,cs or
+                               cs,en. en is required: en.json is the source
+                               catalog. Default: en. More than one adds a
+                               catalog per language, locale routing, the
+                               Tolgee sync scripts and the translation
+                               workflows (Nx + Next.js only).
   --setup-db                   After scaffolding, run \`npm install\` and
                                \`npm run db:setup\` in the new project: a local
                                Convex backend with its sign-in keys, no Convex
@@ -130,6 +138,7 @@ export function parseCliArgs(argv: string[]): ParsedCliArgs {
         packages: { type: 'string' },
         payments: { type: 'string' },
         observability: { type: 'string' },
+        locales: { type: 'string' },
         'setup-db': { type: 'boolean', default: false },
         admin: { type: 'string' },
         yes: { type: 'boolean', short: 'y', default: false },
@@ -174,6 +183,15 @@ export function parseCliArgs(argv: string[]): ParsedCliArgs {
   const packagesRaw = values['packages'] as string | undefined;
   if (packagesRaw !== undefined) {
     provided.packages = parsePackagesFlag(packagesRaw);
+  }
+
+  const localesRaw = values['locales'] as string | undefined;
+  if (localesRaw !== undefined) {
+    try {
+      provided.locales = parseLocales(localesRaw);
+    } catch (err) {
+      throw new UsageError(`Invalid --locales "${localesRaw}": ${err instanceof Error ? err.message : String(err)}`);
+    }
   }
 
   const admin = values['admin'] as string | undefined;
