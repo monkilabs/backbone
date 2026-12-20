@@ -21,8 +21,8 @@ const TEMPLATES = resolve(dirname(fileURLToPath(import.meta.url)), '../../templa
 const read = (rel: string) => readFileSync(join(TEMPLATES, rel), 'utf8');
 
 /** The commit the templates pin, and the release it is. */
-const PIN = '68954dddfaf79d86e4f2928c13f01e72e5c749f6';
-const PIN_VERSION = 'v1.1.0';
+const PIN = '9de7a9eabc6a76b2c0de0263cc99e09bfd045269';
+const PIN_VERSION = 'v1.2.0';
 
 /**
  * The inputs each action declares at PIN, from its action.yml. Moving the pin

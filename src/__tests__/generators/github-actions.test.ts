@@ -196,7 +196,7 @@ describe('generateGithubActions', () => {
     // The deploy workflows' shape, reduced to what the generator acts on: the
     // plane check, the build and its build args, and the convex-deploy blocks
     // it strips or unwraps.
-    const shared = (action: string) => `monkilabs/.github/actions/${action}@68954dddfaf79d86e4f2928c13f01e72e5c749f6 # v1.1.0`;
+    const shared = (action: string) => `monkilabs/.github/actions/${action}@9de7a9eabc6a76b2c0de0263cc99e09bfd045269 # v1.2.0`;
     const deployFixture = (name: string, plane: string) =>
       [
         `name: ${name}`,

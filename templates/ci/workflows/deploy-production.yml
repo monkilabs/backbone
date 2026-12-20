@@ -385,7 +385,7 @@ jobs:
       # staging's (the action's shared-cache-scope, `staging` by default).
       - name: Build and sign the web image
         id: image
-        uses: monkilabs/.github/actions/build-web-image@68954dddfaf79d86e4f2928c13f01e72e5c749f6 # v1.1.0
+        uses: monkilabs/.github/actions/build-web-image@9de7a9eabc6a76b2c0de0263cc99e09bfd045269 # v1.2.0
         with:
           image-repo: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}
           cache-scope: production
@@ -467,7 +467,7 @@ jobs:
       # built with name one deployment of this plane, so a repository-level
       # secret, which every environment inherits, cannot deploy here.
       - name: Deploy Convex functions
-        uses: monkilabs/.github/actions/deploy-convex@68954dddfaf79d86e4f2928c13f01e72e5c749f6 # v1.1.0
+        uses: monkilabs/.github/actions/deploy-convex@9de7a9eabc6a76b2c0de0263cc99e09bfd045269 # v1.2.0
         with:
           plane: production
           # The URL the image was built with: the deploy must target it.
@@ -496,7 +496,7 @@ jobs:
     permissions: {}
     steps:
       - name: Deploy to Dokku
-        uses: monkilabs/.github/actions/deploy-dokku@68954dddfaf79d86e4f2928c13f01e72e5c749f6 # v1.1.0
+        uses: monkilabs/.github/actions/deploy-dokku@9de7a9eabc6a76b2c0de0263cc99e09bfd045269 # v1.2.0
         with:
           image: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}@${{ needs.build.outputs.digest }}
           app: ${{ vars.DOKKU_APP }}
@@ -547,7 +547,7 @@ jobs:
       # action requires `{"status":"ok"}` from <site>/api/public-health, which
       # apps/web/src/app/api/public-health/route.ts answers.
       - name: Smoke check
-        uses: monkilabs/.github/actions/smoke-check@68954dddfaf79d86e4f2928c13f01e72e5c749f6 # v1.1.0
+        uses: monkilabs/.github/actions/smoke-check@9de7a9eabc6a76b2c0de0263cc99e09bfd045269 # v1.2.0
         with:
           site-url: ${{ vars.NEXT_PUBLIC_SITE_URL }}
           # >>> convex-deploy
