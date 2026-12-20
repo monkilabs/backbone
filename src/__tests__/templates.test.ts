@@ -1068,15 +1068,18 @@ function pageFiles(dir: string, sub = ''): string[] {
 }
 
 describe('templates/apps/web routes', () => {
-  // proxy.ts sends every path that INTERNAL_ROUTES does not match through
-  // next-intl, which rewrites it to a locale-prefixed one (`/` → `/en` with
-  // `localePrefix: 'as-needed'`). A page outside [locale] is reached only when
-  // its route is internal; any other answers 404.
-  const internalRoutes = () => {
-    const source = read('apps/web/src/proxy.ts').match(/^const INTERNAL_ROUTES = \/(.+)\/;$/m)?.[1];
-    expect(source, 'INTERNAL_ROUTES in proxy.ts').toBeDefined();
+  // proxy.ts sends every path that neither INTERNAL_ROUTES nor NOT_A_PAGE
+  // (/api, /_next, a dot) matches through next-intl, which rewrites it to a
+  // locale-prefixed one (`/` → `/en` with `localePrefix: 'as-needed'`). A page
+  // outside [locale] is reached only when its route is internal; any other
+  // answers 404. A page under [locale] on a NOT_A_PAGE path is never rewritten
+  // to, so it answers 404 too.
+  const proxyRegex = (name: string) => {
+    const source = read('apps/web/src/proxy.ts').match(new RegExp(`^const ${name} = \\/(.+)\\/;$`, 'm'))?.[1];
+    expect(source, `${name} in proxy.ts`).toBeDefined();
     return new RegExp(source as string);
   };
+  const internalRoutes = () => proxyRegex('INTERNAL_ROUTES');
   /** `(auth)/sign-in/page.tsx` → `/sign-in`: route groups add no path segment. */
   const routeOf = (file: string) =>
     '/' + file.split('/').slice(0, -1).filter((segment) => !/^\(.+\)$/.test(segment)).join('/');
@@ -1105,6 +1108,21 @@ describe('templates/apps/web routes', () => {
       expect(unreachable).toEqual([]);
     },
   );
+
+  it('reads which paths the proxy keeps out of locale routing', () => {
+    const notAPage = proxyRegex('NOT_A_PAGE');
+    expect(['/api/x', '/api', '/_next/x', '/robots.txt', '/.env'].filter((path) => !notAPage.test(path))).toEqual([]);
+    expect(['/', '/api-docs', '/_nextish', '/about/api'].filter((path) => notAPage.test(path))).toEqual([]);
+  });
+
+  it('puts no page under [locale] on a path the proxy keeps out of locale routing', () => {
+    const localePages = pageFiles('apps/web/src/app').filter((file) => file.startsWith('[locale]/'));
+    expect(localePages.length).toBeGreaterThan(0);
+    const shadowed = localePages.filter((file) =>
+      proxyRegex('NOT_A_PAGE').test(routeOf(file).replace(/^\/\[locale\]/, '') || '/'),
+    );
+    expect(shadowed).toEqual([]);
+  });
 
   // The proxy gives each request its own CSP nonce, and Next.js puts it on the
   // scripts of a page it renders for that request. A page rendered at build
