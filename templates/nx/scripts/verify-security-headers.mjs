@@ -3,8 +3,10 @@
 // Checks deployed security-header invariants: the headers set in
 // apps/web/next.config.ts and the per-request Content-Security-Policy of
 // apps/web/src/proxy.ts. Run it against staging and production after a deploy
-// to catch header parity drift. Give it pages: the proxy leaves /api routes
-// and static files alone.
+// to catch header parity drift. Give it pages, or any other URL the proxy
+// answers (an API route, a file in public/, a path that doesn't exist): all
+// but Next.js's static assets (/_next/static/...) and image optimizer
+// (/_next/image) carry the policy.
 //
 //   node scripts/verify-security-headers.mjs https://staging.example.com https://example.com
 //   npm run verify:security-headers -- https://staging.example.com
@@ -18,11 +20,12 @@ function usage() {
   return `
 Usage: node scripts/verify-security-headers.mjs [--timeout-ms=<ms>] <url> [url ...]
 
-Checks each URL, a page, for:
+Checks each URL (a page, an API route, any path but /_next/static and
+/_next/image) for:
   - Content-Security-Policy present, its script-src with a nonce and
     'strict-dynamic', no 'unsafe-eval', and no 'unsafe-inline' a browser honours
   - a different nonce on a second request (a cached or prerendered page repeats it)
-  - that nonce on every script the page runs
+  - that nonce on every script the page runs, when the response is HTML
   - Strict-Transport-Security with max-age >= ${REQUIRED_HSTS_MAX_AGE} and includeSubDomains
   - X-Content-Type-Options: nosniff
   - X-Frame-Options present
@@ -160,9 +163,20 @@ export function checkScripts(html, nonce) {
   ];
 }
 
+/**
+ * Whether the body is an HTML page, whose scripts must carry the nonce. An API
+ * route's JSON or a robots.txt has none to check. A body with no type may be
+ * sniffed as HTML, so it counts as one.
+ */
+export function isHtml(contentType) {
+  if (!contentType) return true;
+  const type = contentType.split(';')[0].trim().toLowerCase();
+  return type === 'text/html' || type === 'application/xhtml+xml';
+}
+
 async function get(url, timeoutMs) {
   const response = await fetch(url, { redirect: 'follow', signal: AbortSignal.timeout(timeoutMs) });
-  return { headers: response.headers, html: await response.text() };
+  return { headers: response.headers, body: await response.text() };
 }
 
 async function main() {
@@ -187,7 +201,9 @@ async function main() {
       if (scriptNonce(second.headers.get('content-security-policy') ?? '') === nonce) {
         failures.push('the nonce is the same on two requests, so anyone who has seen the page knows it');
       }
-      failures.push(...checkScripts(first.html, nonce));
+      if (isHtml(first.headers.get('content-type'))) {
+        failures.push(...checkScripts(first.body, nonce));
+      }
     }
 
     if (failures.length === 0) {
