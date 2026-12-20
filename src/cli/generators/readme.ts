@@ -1,6 +1,7 @@
 import { mkdir, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { CliOptions } from '../types.js';
+import { isMultiLanguage } from '../locales.js';
 
 /** How the generated Convex backend decides who may call what (convex/access.ts, roles.ts). */
 const rolesSection = (nx: boolean): string[] => [
@@ -37,6 +38,10 @@ const secretScanPrerequisite = (nx: boolean): string[] =>
 
 function buildReadme(projectName: string, options: CliOptions): string {
   const { backend, framework, monorepo, mobile, packages, cms, deployment } = options;
+  const multiLanguage = isMultiLanguage(options);
+  // The docs generator writes docs/ (the translation style guide with it)
+  // only on Nx + Next.js.
+  const hasDocs = monorepo === 'nx' && framework === 'nextjs';
   const devCmd = monorepo === 'nx' ? 'npx nx serve web' : 'npx turbo dev';
   const appLabel = framework === 'astro' ? 'Astro' : 'Next.js';
 
@@ -281,6 +286,10 @@ function buildReadme(projectName: string, options: CliOptions): string {
     );
   }
 
+  if (multiLanguage) {
+    lines.push('| `TOLGEE_API_KEY` | Tolgee project API key `i18n-push.yml` pushes `en.json` with |');
+  }
+
   if (deployment === 'dokku') {
     lines.push(
       '| `DOKKU_DEPLOY_SSH_KEY` | Deploy-only private key accepted for the `dokku` user |',
@@ -302,6 +311,18 @@ function buildReadme(projectName: string, options: CliOptions): string {
         'The anon key ships to every browser, so it is a variable, not a secret.',
       );
     }
+  }
+
+  if (multiLanguage) {
+    lines.push(
+      '',
+      'With more than one language, `translations.yml` checks every catalog in',
+      '`apps/web/messages/` against `en.json` on pull requests, and `i18n-push.yml`',
+      'pushes `en.json` to Tolgee when it changes on `main`. It also reads the',
+      'repository **variables** `TOLGEE_URL` and `TOLGEE_PROJECT_ID`. Locally,',
+      '`npx nx run web:i18n-sync` pushes and then pulls (see',
+      '[scripts/tolgee/README.md](scripts/tolgee/README.md)).',
+    );
   }
 
   lines.push(
@@ -348,7 +369,20 @@ function buildReadme(projectName: string, options: CliOptions): string {
     lines.push(`  ${cms}/         ${cmsLabel} CMS`);
   }
 
+  if (multiLanguage) {
+    lines.push('scripts/tolgee/ Translation sync with Tolgee (push en.json, pull translations)');
+  }
+
   lines.push('```', '');
+
+  if (hasDocs) {
+    lines.push(
+      '## Docs',
+      '',
+      '- [Translation style](docs/translation-style.md): who each screen addresses, and how, per language',
+      '',
+    );
+  }
 
   return lines.join('\n');
 }
@@ -422,6 +456,7 @@ function buildEnvExample(options: CliOptions): string {
 
 function buildRichReadme(projectName: string, options: CliOptions, hasTranslationCheck: boolean): string {
   const { mobile, packages, payments, deployment, preset } = options;
+  const multiLanguage = isMultiLanguage(options);
   const hasMobile = mobile === 'ionic';
   const isPreset = preset === 'fullstack';
   const scope = `@${projectName}`;
@@ -463,7 +498,8 @@ function buildRichReadme(projectName: string, options: CliOptions, hasTranslatio
     ...(packages.emailLib ? ['  email/        @email             email templates (Resend)'] : []),
     ...(packages.llmLib ? ['  llm/          @llm               LLM provider utilities'] : []),
     'convex/         Backend functions, schema, auth (scope:shared, type:backend)',
-    'docs/           HLD, LLD, env guide' + (isPreset ? ', architecture/ (ADRs)' : ''),
+    ...(multiLanguage ? ['scripts/tolgee/ Translation sync with Tolgee (push en.json, pull translations)'] : []),
+    'docs/           HLD, LLD, env guide, translation style' + (isPreset ? ', architecture/ (ADRs)' : ''),
     '```',
   ];
 
@@ -566,6 +602,9 @@ function buildRichReadme(projectName: string, options: CliOptions, hasTranslatio
     '- E2E: `npx nx e2e web-e2e`' + (hasMobile ? ' / `npx nx e2e mobile-e2e`' : ''),
     ...(packages.uiLib ? ['- Storybook: `npx nx storybook ui`'] : []),
     '- Project graph: `npx nx graph`',
+    ...(multiLanguage
+      ? ['- Translations: `npx nx run web:i18n-sync` (see [scripts/tolgee/README.md](scripts/tolgee/README.md))']
+      : []),
     '- Sync local env: `npm run env:sync` (see [.env.d/README.md](.env.d/README.md))',
     '- Check a deployment\'s security headers, its per-request CSP nonce included:',
     '  `npm run verify:security-headers -- https://staging.example.com`',
@@ -605,6 +644,12 @@ function buildRichReadme(projectName: string, options: CliOptions, hasTranslatio
           '  every locale in `apps/web/messages/` against `en.json`.',
         ]
       : []),
+    ...(multiLanguage
+      ? [
+          '- `i18n-push.yml` — a change to `en.json` on `main` is pushed to Tolgee. It reads',
+          '  the `TOLGEE_URL` and `TOLGEE_PROJECT_ID` variables and the `TOLGEE_API_KEY` secret.',
+        ]
+      : []),
     ...(deployment === 'dokku'
       ? [
           '- `deploy.yml` — pushes to `main` deploy **staging**: a native image pushed to',
@@ -633,6 +678,7 @@ function buildRichReadme(projectName: string, options: CliOptions, hasTranslatio
     '## Docs',
     '',
     '- [High-Level Design](docs/HLD.md) · [Low-Level Design](docs/LLD.md)',
+    '- [Translation style](docs/translation-style.md): who each screen addresses, and how, per language',
     ...(isPreset ? ['- [Architecture ADRs](docs/architecture/README.md)'] : []),
     '',
     '## Agent layer',

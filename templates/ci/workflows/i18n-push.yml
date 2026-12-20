@@ -1,0 +1,84 @@
+# Pushes the web app's source catalog to Tolgee whenever it changes on main,
+# so translators always work on the current English. Written when the app has
+# more than one language. Pulling translations back is manual:
+# scripts/tolgee/README.md is the runbook.
+#
+# WHAT. `nx run web:i18n-push` (scripts/tolgee/run-push.ts): uploads the keys
+# en.json added or reworded, and deletes from Tolgee the keys it no longer
+# has. It refuses to delete anything when Tolgee returns fewer keys than it
+# says it holds. A run with nothing changed uploads nothing.
+#
+# CONFIG. The Tolgee server and project come from the repository's Actions
+# variables TOLGEE_URL and TOLGEE_PROJECT_ID, the API key from the secret
+# TOLGEE_API_KEY. There is no default server: until all three are set, a run
+# fails and names the one that is missing.
+name: i18n push (Tolgee)
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      # Only when the source copy changes. A change to the push scripts or
+      # this file can be tried with workflow_dispatch.
+      - 'apps/web/messages/en.json'
+  workflow_dispatch:
+
+# Queued, never cancelled: a push cut off between its upload and its deletes
+# leaves Tolgee half updated, and the run after it would start from that.
+concurrency:
+  group: i18n-push
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  push:
+    name: Push source catalog to Tolgee
+    # ARM: Node work only, cheaper per minute than x64. Where the scaffold has
+    # ci.yml, the node_modules key below is setup-ci's, so a run restores what
+    # CI on main saved.
+    runs-on: ubuntu-24.04-arm
+    # One Tolgee listing, one upload and one delete; an install on a cache
+    # miss takes most of it.
+    timeout-minutes: 10
+    permissions:
+      contents: read
+
+    steps:
+      # Talks to Tolgee, never to git, so the checkout drops its token.
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: 24
+          # No `cache: 'npm'`: it would duplicate the node_modules cache below,
+          # never read whenever node_modules hits.
+
+      # Exact match only: a partial restore of node_modules ships native
+      # binaries built for another lockfile.
+      - name: Cache node_modules
+        id: node-modules-cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: node_modules
+          key: node-modules-${{ runner.os }}-${{ runner.arch }}-node24-${{ hashFiles('package-lock.json') }}
+
+      - name: Install dependencies
+        if: steps.node-modules-cache.outputs.cache-hit != 'true'
+        run: npm ci
+
+      - name: Push source catalog to Tolgee
+        env:
+          TOLGEE_URL: ${{ vars.TOLGEE_URL }}
+          TOLGEE_PROJECT_ID: ${{ vars.TOLGEE_PROJECT_ID }}
+          TOLGEE_API_KEY: ${{ secrets.TOLGEE_API_KEY }}
+        # Static output: the script's log, which keys it added, changed and
+        # deleted, is the record of what this run did to Tolgee.
+        run: npx nx run web:i18n-push --output-style=static

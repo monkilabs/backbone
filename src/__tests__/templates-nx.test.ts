@@ -35,11 +35,13 @@ function projectJsons(dir = TEMPLATES): string[] {
 /**
  * Where a template project lands in the generated repo, and the template
  * folders that are copied there. Convex's Nx-only files (its jest config and
- * tsconfig.spec.json) are laid over convex/ from backend/convex-nx.
+ * tsconfig.spec.json) are laid over convex/ from backend/convex-nx. The
+ * Tolgee sync scripts land in scripts/tolgee (generateI18n).
  */
 function projectLayout(templateProjectJson: string): { root: string; sources: string[] } {
   const dir = dirname(templateProjectJson);
   if (dir === 'backend/convex') return { root: 'convex', sources: ['backend/convex', 'backend/convex-nx'] };
+  if (dir === 'i18n/tolgee') return { root: 'scripts/tolgee', sources: [dir] };
   return { root: dir, sources: [dir] };
 }
 

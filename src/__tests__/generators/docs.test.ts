@@ -17,6 +17,15 @@ const __filename = fileURLToPath(import.meta.url);
 const DOCS_DIR = resolve(dirname(__filename), '../../../templates/docs');
 const OUT_DIR = '/test-output';
 
+const realFs = await vi.importActual<typeof import('node:fs')>('node:fs');
+/** The style guide and the agent line, as shipped: their tests read the real text. */
+const STYLE_TEMPLATES = Object.fromEntries(
+  ['translation-style.md', 'agent-instructions.md'].map((file) => [
+    join(DOCS_DIR, file),
+    realFs.readFileSync(join(DOCS_DIR, file), 'utf8'),
+  ]),
+);
+
 function makeOptions(overrides: Partial<CliOptions> = {}): CliOptions {
   return {
     projectName: 'my-project',
@@ -43,6 +52,7 @@ function seed() {
     [join(DOCS_DIR, 'env-vars-management.md')]: '# Environment variables',
     [join(DOCS_DIR, 'architecture/README.md')]: '# Architecture docs',
     [join(DOCS_DIR, 'architecture/adr-0001-shared-nx-libraries.md')]: '# ADR-0001 for {{scope}}/features',
+    ...STYLE_TEMPLATES,
     [join(OUT_DIR, '.keep')]: '',
   });
 }
@@ -80,6 +90,50 @@ describe('generateDocs', () => {
     await generateDocs('my-project', OUT_DIR, makeOptions({ preset: undefined }));
     expect(vol.existsSync(join(OUT_DIR, 'docs/architecture'))).toBe(false);
     expect(vol.existsSync(join(OUT_DIR, 'docs/HLD.md'))).toBe(true);
+  });
+
+  describe('translation style', () => {
+    const style = () => vol.readFileSync(join(OUT_DIR, 'docs/translation-style.md'), 'utf8') as string;
+
+    it('gives a one-language app a register map with its one row, and no sync section', async () => {
+      seed();
+      const { generateDocs } = await import('../../cli/generators/docs.js');
+      await generateDocs('my-project', OUT_DIR, makeOptions());
+      expect(style()).toContain('How my-project addresses its readers');
+      expect(style()).toContain(
+        '| Language | _Audience 1_ | _Audience 2_ |\n|---|---|---|\n| en | _formal or informal_ | _formal or informal_ |\n\n',
+      );
+      expect(style()).not.toContain('translations.yml');
+      expect(style()).not.toContain('tolgee');
+      expect(style()).not.toMatch(/\{\{|<!--/);
+    });
+
+    it('gives a multi-language app a row per language and the check and sync section', async () => {
+      seed();
+      const { generateDocs } = await import('../../cli/generators/docs.js');
+      await generateDocs('my-project', OUT_DIR, makeOptions({ locales: ['cs', 'en'] }));
+      expect(style()).toContain(
+        '|---|---|---|\n| cs | _formal or informal_ | _formal or informal_ |\n| en | _formal or informal_ | _formal or informal_ |\n\n',
+      );
+      expect(style()).toContain('`translations.yml` fails a pull request');
+      expect(style()).toContain('[Tolgee runbook](../scripts/tolgee/README.md)');
+      expect(style()).not.toMatch(/\{\{|<!--/);
+    });
+
+    it('points the agent instructions at the style guide', async () => {
+      seed();
+      const { generateDocs } = await import('../../cli/generators/docs.js');
+      await generateDocs('my-project', OUT_DIR, makeOptions());
+      const agents = vol.readFileSync(join(OUT_DIR, 'CLAUDE.md'), 'utf8') as string;
+      expect(agents).toContain('[docs/translation-style.md](docs/translation-style.md)');
+    });
+
+    it('fails visibly when the style template lost its register-map placeholder', async () => {
+      seed();
+      vol.writeFileSync(join(DOCS_DIR, 'translation-style.md'), '# Translation style\n');
+      const { generateDocs } = await import('../../cli/generators/docs.js');
+      await expect(generateDocs('my-project', OUT_DIR, makeOptions())).rejects.toThrow(/registerMapRows/);
+    });
   });
 
   it('throws when the docs template directory is missing', async () => {
@@ -189,6 +243,7 @@ describe('selectDocBlocks', () => {
       [join(DOCS_DIR, 'HLD.md')]: '# HLD',
       [join(DOCS_DIR, 'LLD.md')]: '# LLD',
       [join(DOCS_DIR, 'env-vars-management.md')]: template,
+      ...STYLE_TEMPLATES,
       [join(OUT_DIR, '.keep')]: '',
     });
     const { generateDocs } = await import('../../cli/generators/docs.js');

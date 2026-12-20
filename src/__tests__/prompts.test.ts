@@ -6,6 +6,7 @@ vi.mock('@clack/prompts', () => ({
   outro: vi.fn(),
   select: vi.fn(),
   multiselect: vi.fn(),
+  text: vi.fn(),
   isCancel: vi.fn().mockReturnValue(false),
   cancel: vi.fn(),
 }));
@@ -52,6 +53,8 @@ describe('collectOptions()', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     vi.mocked(clack.isCancel).mockReturnValue(false);
+    // The languages prompt, asked on Nx + Next.js: Enter on its initial value.
+    vi.mocked(clack.text).mockResolvedValue('en');
   });
 
   afterEach(() => {
@@ -74,6 +77,7 @@ describe('collectOptions()', () => {
         packages: { uiLib: true, emailLib: true, llmLib: true },
         payments: 'none',
         observability: 'none',
+        locales: ['en'],
       });
     });
 
@@ -115,6 +119,7 @@ describe('collectOptions()', () => {
         packages: { uiLib: true, emailLib: false, llmLib: false },
         payments: 'none',
         observability: 'none',
+        locales: ['en'],
       });
     });
 
@@ -197,6 +202,67 @@ describe('collectOptions()', () => {
     });
   });
 
+  describe('languages', () => {
+    it('asks on Nx + Next.js and returns the canonical list, default first', async () => {
+      mockAllSelects();
+      vi.mocked(clack.text).mockResolvedValueOnce('cs, EN');
+      const result = await collectOptions('my-app');
+      expect(clack.text).toHaveBeenCalledOnce();
+      expect(result.locales).toEqual(['cs', 'en']);
+    });
+
+    it('offers en, and refuses an answer without it before it is submitted', async () => {
+      mockAllSelects();
+      await collectOptions('my-app');
+      const [prompt] = vi.mocked(clack.text).mock.calls[0];
+      expect(prompt.initialValue).toBe('en');
+      expect(prompt.validate?.('en,cs')).toBeUndefined();
+      expect(prompt.validate?.('cs')).toMatch(/Include en/);
+      expect(prompt.validate?.('en,c$')).toMatch(/not a locale tag/);
+    });
+
+    it('is not asked off Nx + Next.js, where only one language is wired', async () => {
+      mockAllSelects({ monorepo: 'turborepo' });
+      expect((await collectOptions('my-app')).locales).toEqual(['en']);
+      mockAllSelects({ framework: 'astro', backend: 'supabase', mobile: 'none', packages: [] });
+      expect((await collectOptions('my-app')).locales).toEqual(['en']);
+      expect(clack.text).not.toHaveBeenCalled();
+    });
+
+    it('is asked in a session that answers another question, even with most options flagged', async () => {
+      vi.mocked(clack.select).mockResolvedValueOnce('none' as never);
+      const result = await collectOptions('my-app', {
+        monorepo: 'nx',
+        framework: 'nextjs',
+        backend: 'convex',
+        cms: 'none',
+        testing: 'playwright',
+        deployment: 'dokku',
+        mobile: 'ionic',
+        packages: { uiLib: true, emailLib: true, llmLib: true },
+        payments: 'stripe',
+      });
+      expect(clack.text).toHaveBeenCalledOnce();
+      expect(result.locales).toEqual(['en']);
+    });
+
+    it('is not asked when --locales gave the list', async () => {
+      mockAllSelects();
+      const result = await collectOptions('my-app', { locales: ['en', 'de'] });
+      expect(clack.text).not.toHaveBeenCalled();
+      expect(result.locales).toEqual(['en', 'de']);
+    });
+
+    it('throws CancelledError when the languages prompt is cancelled', async () => {
+      mockAllSelects();
+      const cancelSymbol = Symbol('cancel');
+      vi.mocked(clack.text).mockResolvedValueOnce(cancelSymbol as never);
+      vi.mocked(clack.isCancel).mockImplementation((value) => value === cancelSymbol);
+      const { CancelledError } = await import('../cli/types.js');
+      await expect(collectOptions('my-app')).rejects.toThrow(CancelledError);
+    });
+  });
+
   describe('provided options (CLI flags / preset)', () => {
     it('skips prompts whose values are provided', async () => {
       // Everything provided except observability → exactly one select fires.
@@ -238,6 +304,9 @@ describe('collectOptions()', () => {
 
       expect(vi.mocked(clack.select)).not.toHaveBeenCalled();
       expect(vi.mocked(clack.multiselect)).not.toHaveBeenCalled();
+      // A run that flags every option is a script: no languages question, the default.
+      expect(vi.mocked(clack.text)).not.toHaveBeenCalled();
+      expect(result.locales).toEqual(['en']);
       expect(result.preset).toBe('fullstack');
       expect(result.projectName).toBe('my-app');
     });

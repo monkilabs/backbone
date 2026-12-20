@@ -67,6 +67,24 @@ describe('generateEnvSetup', () => {
     expect(env).not.toContain('OPENAI_API_KEY');
   });
 
+  it('lists the Tolgee settings, all empty, only for an app with more than one language', async () => {
+    seedOutDir();
+    const { generateEnvSetup } = await import('../../cli/generators/env-setup.js');
+    await generateEnvSetup('my-project', OUT_DIR, makeOptions());
+    expect(vol.readFileSync(join(OUT_DIR, '.env.local.example'), 'utf8')).not.toContain('TOLGEE');
+
+    vol.reset();
+    seedOutDir();
+    await generateEnvSetup('my-project', OUT_DIR, makeOptions({ locales: ['en', 'cs'] }));
+    const env = vol.readFileSync(join(OUT_DIR, '.env.local.example'), 'utf8') as string;
+    // .env.local is generated from .env.d/*.env, so the values go in a scoped file.
+    expect(env).toContain('# Put these in .env.d/tolgee.env and run `npm run env:sync`.');
+    // No default server: the value is the app's own.
+    expect(env).toMatch(/^TOLGEE_URL=$/m);
+    expect(env).toMatch(/^TOLGEE_PROJECT_ID=$/m);
+    expect(env).toMatch(/^TOLGEE_API_KEY=$/m);
+  });
+
   it('composes .mcp.json from selections with envFile scoping', async () => {
     seedOutDir();
     const { generateEnvSetup } = await import('../../cli/generators/env-setup.js');

@@ -170,6 +170,11 @@ const COMBINATIONS: Combination[] = [
     ),
   ),
   { name: 'fullstack preset', options: { ...PRESETS.fullstack, projectName: 'preset-app', preset: 'fullstack' } },
+  // The Tolgee scripts and their tests import each other by relative path.
+  {
+    name: 'fullstack preset with two languages',
+    options: { ...PRESETS.fullstack, projectName: 'preset-two-lang', preset: 'fullstack', locales: ['en', 'cs'] },
+  },
 ];
 
 /**

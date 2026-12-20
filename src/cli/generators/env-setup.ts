@@ -1,6 +1,7 @@
 import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { CliOptions } from '../types.js';
+import { isMultiLanguage } from '../locales.js';
 
 /**
  * Composes `.env.local.example` from the selected options — each integration
@@ -79,6 +80,18 @@ function buildEnvExample(projectName: string, options: CliOptions): string {
       '# --- Observability ---',
       'SENTRY_DSN=',
       'NEXT_PUBLIC_SENTRY_DSN=',
+    );
+  }
+
+  if (isMultiLanguage(options)) {
+    lines.push(
+      '',
+      '# --- Translation sync (scripts/tolgee, local runs; CI reads repository variables + secret) ---',
+      '# Put these in .env.d/tolgee.env and run `npm run env:sync`. No default',
+      '# server: the scripts stop until all three are set.',
+      'TOLGEE_URL=',
+      'TOLGEE_PROJECT_ID=',
+      'TOLGEE_API_KEY=',
     );
   }
 

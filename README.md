@@ -82,6 +82,7 @@ Every prompt has a matching flag; any flag skips its prompt. `--preset` (or `--y
 --deployment vercel|netlify|cloudflare|dokku|none
 --mobile ionic|expo|none         --packages ui,email,llm|none
 --payments stripe|none           --observability sentry|none
+--locales en,cs                  # the web app's languages, default first (Nx + Next.js)
 --setup-db [--admin <email>]     # Convex: install, then npm run db:setup
 -y, --yes
 ```
@@ -100,6 +101,7 @@ Every prompt has a matching flag; any flag skips its prompt. `--preset` (or `--y
 | **Packages** | UI library (React), Email library (Resend), LLM library |
 | **Payments** | Stripe, None |
 | **Observability** | Sentry, None |
+| **Languages** | `en` (default), or a list such as `en,cs` (Nx + Next.js) |
 
 Unit testing is included on every path: **Jest** (per-project configs) on Nx + Next.js workspaces, **Vitest** on Turborepo and Astro workspaces.
 
@@ -109,6 +111,21 @@ Auth comes with the backend. Convex and Supabase bring an auth provider, so a Ne
 
 - **Astro** is not compatible with Ionic, Expo, Convex, or the UI library (all require React). The interactive CLI prevents these selections automatically.
 - **Next.js requires the UI library** — the web template's home and auth pages import `@ui` components.
+- **More than one language needs Nx + Next.js** — the catalogs, locale routing, Tolgee sync and translation workflows are written only there.
+
+### Languages
+
+Every Nx + Next.js app is wired for next-intl, with ICU messages in `apps/web/messages/en.json`, the source catalog. `--locales` (or the languages prompt on Nx + Next.js) picks the languages it ships, the default locale first; `en` is required, and a single `en` is the default. A run that passes every other option as a flag is not asked, so a script written for an earlier version keeps working and gets `en`. With more than one, the scaffold adds:
+
+- a catalog per language, each starting as a copy of `en.json`, and all of them in `apps/web/src/i18n/routing.ts`;
+- `scripts/tolgee/`, push and pull scripts for a [Tolgee](https://tolgee.io) project, with their tests, and `nx run web:i18n-push`, `web:i18n-pull` and `web:i18n-sync`. The push refuses to delete keys from a truncated listing; the pull keeps a translation edited in the repo over Tolgee's English placeholder and never takes one Tolgee marks outdated. They read the server, project and key from `TOLGEE_URL`, `TOLGEE_PROJECT_ID` and `TOLGEE_API_KEY`, with no default server;
+- `translations.yml`, the shared catalog check, and `i18n-push.yml`, which pushes `en.json` to Tolgee when it changes on `main`.
+
+`--locales` covers the web app only. The mobile app's copy (with the preset, `apps/mobile/src/i18n/messages.en.ts`), the email templates (`packages/email`) and the locale Convex picks for an email stay English: the email package serves English for any locale it lacks, and Convex falls back to `en` for a user with no saved locale.
+
+Until the first pull brings real translations, every added catalog holds English copies, so a default locale other than `en` serves English at `/`. List `en` first until translations land, or expect that.
+
+Every Nx + Next.js scaffold gets `docs/translation-style.md`, a register map to fill in (which form of "you" each audience gets in each language), and a root `CLAUDE.md` line that points agents at it.
 
 ## Check an existing repo
 
@@ -167,7 +184,7 @@ my-app/
 ├── convex/             # Convex backend (auth, roles and access, plans, Stripe webhooks, crons)
 │   ├── _generated/     # Committed codegen output (regenerate via npx convex dev)
 │   └── __tests__/      # Jest suites on an in-memory Convex (fakeConvex.ts), Nx only
-├── docs/               # HLD/LLD skeletons, env-vars guide, architecture ADR
+├── docs/               # HLD/LLD skeletons, env-vars guide, translation style, architecture ADR
 ├── .github/
 │   ├── workflows/      # ci.yml (nx affected, read-only) calling e2e.yml,
 │   │                   # coverage-baseline.yml (ratchet after merge),
@@ -186,6 +203,7 @@ my-app/
 ├── eslint.config.mjs   # typescript-eslint, react-hooks, storybook, module boundaries
 ├── coverage-baseline.json  # Coverage ratchet state (committed by coverage-baseline.yml)
 ├── scripts/            # nx-affected + nx-scope, verify-workflow-shells/-yaml, db-setup, e2e-backend
+│                       # (+ tolgee/ with more than one language)
 ├── jest.preset.cjs
 ├── apps/web/Dockerfile # Multi-stage, non-root, NEXT_PUBLIC build args
 ├── .dockerignore      # Keeps node_modules, env files, .git and build output out of the image build
@@ -229,7 +247,7 @@ PR's caches, prunes superseded ones and keeps the Playwright browsers warm on
 `main`; `pin-check.yml` holds every action to a commit SHA; `secret-scan.yml`
 scans PRs, pushes to `main` and, weekly, the whole history for committed
 secrets; `translations.yml` checks the catalogs once the web app has more than
-one; pushes to `main` deploy **staging**; merged PRs get a semver tag and a
+one, and `i18n-push.yml` pushes `en.json` to Tolgee; pushes to `main` deploy **staging**; merged PRs get a semver tag and a
 **draft** GitHub release; publishing the release deploys **production** (with
 main-ancestry verification over full history, so redeploying an older tag rolls
 back).

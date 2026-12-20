@@ -289,6 +289,27 @@ async function copyTemplate(
 }
 
 /**
+ * The workflows of an app with more than one language. `translations.yml`
+ * (the shared catalog check) once apps/web/messages holds a second catalog,
+ * and `i18n-push.yml` (the source catalog pushed to Tolgee from main) once
+ * the i18n generator wrote the script it runs.
+ */
+async function addTranslationWorkflows(outDir: string, workflowsDir: string): Promise<void> {
+  if ((await webCatalogCount(outDir)) > 1) {
+    // The scan reads packages/ too, and fails on a directory that is missing.
+    const hasPackages = await isDirectory(join(outDir, 'packages'));
+    await copyTemplate(
+      join(CI_TEMPLATE_DIR, 'workflows', 'translations.yml'),
+      join(workflowsDir, 'translations.yml'),
+      (content) => forOption(content, 'packages-source', hasPackages),
+    );
+  }
+  if ((await stat(join(outDir, 'scripts', 'tolgee', 'push.ts')).catch(() => null))?.isFile()) {
+    await copyTemplate(join(CI_TEMPLATE_DIR, 'workflows', 'i18n-push.yml'), join(workflowsDir, 'i18n-push.yml'));
+  }
+}
+
+/**
  * The `yaml` range the workflow-YAML guard is written against: `parseDocument`
  * with `uniqueKeys` reporting duplicate keys as errors, as in 2.x. Only this
  * generator adds it, so it lives here rather than in TEMPLATE_VERSIONS.
@@ -355,7 +376,6 @@ async function addCiScripts(outDir: string): Promise<void> {
  * `tag.yml` (semver + draft release), `pr-title.yml` (the conventional
  * titles tag.yml reads), `secret-scan.yml`
  * (the org's shared scan, with its `.infisical-scan.toml` allowlist),
- * `translations.yml` once apps/web/messages holds more than one catalog,
  * Dependabot config, and — with Dokku — the staging/production deploy split
  * built on the `build-web-image` → `deploy-convex` → `deploy-dokku` → `smoke-check`
  * actions of monkilabs/.github, which the workflows call pinned to a commit
@@ -365,6 +385,10 @@ async function addCiScripts(outDir: string): Promise<void> {
  * `mobile-build.yml` is added when Ionic is selected.
  *
  * Every other combination keeps the original single `deploy.yml`.
+ *
+ * Either way, an app with more than one language also gets `translations.yml`
+ * (once apps/web/messages holds a second catalog) and `i18n-push.yml` (once
+ * scripts/tolgee/push.ts exists).
  */
 export async function generateGithubActions(
   projectName: string,
@@ -376,6 +400,9 @@ export async function generateGithubActions(
 
   if (!hasRichCi(options)) {
     await writeFile(join(workflowsDir, 'deploy.yml'), buildSimpleWorkflow(projectName, options), 'utf8');
+    // The translation workflows follow the app's languages, not its test
+    // runner, so Nx + Next.js on Cypress gets them too.
+    await addTranslationWorkflows(outDir, workflowsDir);
     return;
   }
 
@@ -408,15 +435,7 @@ export async function generateGithubActions(
   // A tag can be moved to other code; a commit cannot. This keeps every
   // workflow and action written later pinned the way these are.
   await copyTemplate(join(CI_TEMPLATE_DIR, 'workflows', 'pin-check.yml'), join(workflowsDir, 'pin-check.yml'));
-  if ((await webCatalogCount(outDir)) > 1) {
-    // The scan reads packages/ too, and fails on a directory that is missing.
-    const hasPackages = await isDirectory(join(outDir, 'packages'));
-    await copyTemplate(
-      join(CI_TEMPLATE_DIR, 'workflows', 'translations.yml'),
-      join(workflowsDir, 'translations.yml'),
-      (content) => forOption(content, 'packages-source', hasPackages),
-    );
-  }
+  await addTranslationWorkflows(outDir, workflowsDir);
   await copyTemplate(join(CI_TEMPLATE_DIR, 'workflows', 'tag.yml'), join(workflowsDir, 'tag.yml'));
   // tag.yml picks the version from the subjects merged since the last tag, so
   // the check on them ships with it.

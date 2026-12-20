@@ -1,0 +1,52 @@
+{
+  "name": "tolgee",
+  "$schema": "../../node_modules/nx/schemas/project-schema.json",
+  "sourceRoot": "scripts/tolgee",
+  "projectType": "library",
+  "tags": [
+    "scope:tools",
+    "type:util"
+  ],
+  "//": "The Tolgee sync scripts, with a project of their own so their tests run, and count, apart from the web app's. The i18n-push / i18n-pull / i18n-sync targets that run them sit on apps/web/project.json, the project whose catalogs they sync. projects.test.ts reads that project.json and .github/workflows/i18n-push.yml, so both are test inputs.",
+  "namedInputs": {
+    "checkedRepoFiles": [
+      "{workspaceRoot}/.github/workflows/i18n-push.yml",
+      "{workspaceRoot}/apps/web/project.json",
+      "{workspaceRoot}/apps/web/messages/en.json"
+    ]
+  },
+  "targets": {
+    "test": {
+      "executor": "nx:run-commands",
+      "options": {
+        "command": "npx jest --config=scripts/tolgee/jest.config.ts"
+      },
+      "inputs": ["default", "^production", "jestRuntime", "checkedRepoFiles"]
+    },
+    "coverage": {
+      "executor": "nx:run-commands",
+      "options": {
+        "command": "npx jest --config=scripts/tolgee/jest.config.ts --coverage",
+        "env": {
+          "NODE_OPTIONS": "--max-old-space-size=4096"
+        }
+      },
+      "inputs": ["default", "^production", "jestRuntime", "checkedRepoFiles"],
+      "outputs": [
+        "{workspaceRoot}/coverage/scripts/tolgee"
+      ]
+    },
+    "lint": {
+      "executor": "nx:run-commands",
+      "options": {
+        "command": "eslint 'scripts/tolgee/**/*.ts'"
+      }
+    },
+    "typecheck": {
+      "executor": "nx:run-commands",
+      "options": {
+        "command": "tsc -p scripts/tolgee/tsconfig.json --noEmit"
+      }
+    }
+  }
+}

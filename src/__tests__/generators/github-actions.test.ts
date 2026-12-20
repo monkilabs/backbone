@@ -272,6 +272,7 @@ describe('generateGithubActions', () => {
           '        # <<< packages-source',
           '',
         ].join('\n'),
+        [realJoin(ciRoot, 'workflows/i18n-push.yml')]: 'name: i18n push (Tolgee)\n',
         [realJoin(ciRoot, 'workflows/coverage-baseline.yml')]: 'name: Coverage Baseline\n',
         [realJoin(ciRoot, 'workflows/tag.yml')]: 'name: Create Release Tag\n',
         [realJoin(ciRoot, 'workflows/secret-scan.yml')]: 'name: Secret Scan\n',
@@ -533,6 +534,47 @@ describe('generateGithubActions', () => {
       const { generateGithubActions } = await import('../../cli/generators/github-actions.js');
       await generateGithubActions('my-project', OUT_DIR, richOptions());
       expect(vol.existsSync(join(OUT_DIR, '.github/workflows/translations.yml'))).toBe(false);
+    });
+
+    // The i18n generator writes scripts/tolgee only for an app with more than
+    // one language; the push workflow runs its push.ts.
+    const seedTolgeeScripts = () => {
+      vol.mkdirSync(join(OUT_DIR, 'scripts/tolgee'), { recursive: true });
+      vol.writeFileSync(join(OUT_DIR, 'scripts/tolgee/push.ts'), '// push\n');
+    };
+
+    it('adds the Tolgee push workflow beside the translation check once the push script exists', async () => {
+      await seedCiTemplates();
+      seedCatalogs('en', 'cs');
+      seedTolgeeScripts();
+      const { generateGithubActions } = await import('../../cli/generators/github-actions.js');
+      await generateGithubActions('my-project', OUT_DIR, richOptions());
+      expect(read('.github/workflows/i18n-push.yml')).toBe('name: i18n push (Tolgee)\n');
+      expect(vol.existsSync(join(OUT_DIR, '.github/workflows/translations.yml'))).toBe(true);
+      expect(vol.existsSync(join(OUT_DIR, '.github/workflows/ci.yml'))).toBe(true);
+    });
+
+    it('writes no Tolgee push workflow without the push script', async () => {
+      await seedCiTemplates();
+      seedCatalogs('en', 'cs');
+      const { generateGithubActions } = await import('../../cli/generators/github-actions.js');
+      await generateGithubActions('my-project', OUT_DIR, richOptions());
+      expect(vol.existsSync(join(OUT_DIR, '.github/workflows/i18n-push.yml'))).toBe(false);
+    });
+
+    // Languages are an Nx + Next.js feature, whatever the test runner: on
+    // Cypress the simple deploy workflow gets the translation pair too.
+    it('adds both translation workflows on the simple path, next to deploy.yml only', async () => {
+      await seedCiTemplates();
+      seedCatalogs('en', 'cs');
+      seedTolgeeScripts();
+      const { generateGithubActions } = await import('../../cli/generators/github-actions.js');
+      await generateGithubActions('my-project', OUT_DIR, richOptions({ testing: 'cypress' }));
+      expect((vol.readdirSync(join(OUT_DIR, '.github/workflows')) as string[]).sort()).toEqual([
+        'deploy.yml',
+        'i18n-push.yml',
+        'translations.yml',
+      ]);
     });
 
     // The seam's actions are monkilabs/.github's: the workflows call them,
