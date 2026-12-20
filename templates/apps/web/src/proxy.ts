@@ -63,13 +63,20 @@ export default function proxy(request: NextRequest) {
  * Every path but Next.js's static assets and its image optimizer, so that
  * every HTML document carries the policy: a path the proxy skips gets none,
  * and when it doesn't exist Next answers with the scripted not-found page.
- * Real files in public/ (icons, robots.txt) pass through too; a policy on an
- * image or a text file is harmless.
+ * Real files in public/ (icons, robots.txt) pass through too. A policy on an
+ * image or a text file changes nothing, but a static HTML file in public/
+ * that runs scripts is blocked: it has no nonce.
  *
- * The cost: API routes pass through the proxy too, and Next.js buffers a
- * proxied request's body only up to `experimental.proxyClientMaxBodySize` in
- * next.config.ts (10 MB by default), dropping the rest. An app that takes
- * larger uploads through an API route must raise it.
+ * What it costs:
+ * - The proxy's policy replaces one that a route handler sets on its own
+ *   response, including a stricter one (`sandbox; default-src 'none'` on a
+ *   route that serves user files). Such a route must stay out of the matcher.
+ * - Next.js holds a proxied request's whole body in memory before the route
+ *   handler runs, so uploads no longer stream, and it keeps only the first
+ *   `experimental.proxyClientMaxBodySize` (next.config.ts, 10 MB by
+ *   default). The cut is silent: the handler gets a truncated body and no
+ *   error. An app that takes larger uploads through an API route must raise
+ *   it.
  */
 export const config = {
   matcher: ['/((?!_next/static/.|_next/image$).*)'],

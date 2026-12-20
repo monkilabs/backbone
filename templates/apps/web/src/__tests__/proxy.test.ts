@@ -127,6 +127,9 @@ describe('the proxy matcher', () => {
   type Matchers = { regexp: string }[];
   // Next.js's own compiler for config.matcher, which its type declarations
   // leave out: what the built app runs to decide which requests the proxy sees.
+  // These are Next.js internals. If an upgrade moves them, find the new paths
+  // in node_modules/next/dist (grep for getMiddlewareMatchers) rather than
+  // dropping the test: it is what proves the matcher skips no HTML page.
   const { getMiddlewareMatchers } = jest.requireActual<{
     getMiddlewareMatchers: (matcher: string[], nextConfig: object) => Matchers;
   }>('next/dist/build/analysis/get-page-static-info');
