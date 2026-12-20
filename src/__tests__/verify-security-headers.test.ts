@@ -9,6 +9,7 @@ import {
   checkHeaders,
   checkScriptPolicy,
   checkScripts,
+  isHtml,
   scriptNonce,
 } from '../../templates/nx/scripts/verify-security-headers.mjs';
 import { contentSecurityPolicy, createNonce, securityHeaders } from '../../templates/apps/web/src/security-headers';
@@ -117,17 +118,45 @@ describe('the page script check', () => {
   });
 });
 
+// The proxy now sends the policy with API routes, files and missing paths too:
+// only an HTML body has scripts the nonce must be on.
+describe('the body type check', () => {
+  it.each(['text/html; charset=utf-8', 'TEXT/HTML', 'application/xhtml+xml', null])('reads %s as HTML', (type) => {
+    expect(isHtml(type)).toBe(true);
+  });
+
+  it.each(['application/json', 'text/plain; charset=UTF-8', 'image/svg+xml', 'application/xml'])(
+    'reads %s as no HTML page',
+    (type) => {
+      expect(isHtml(type)).toBe(false);
+    },
+  );
+});
+
 describe('the script, run against a server', () => {
   let server: Server | undefined;
   afterEach(() => new Promise<void>((done) => (server ? server.close(() => done()) : done())));
 
-  /** A page server whose nonce comes from `nextNonce`, with the production headers. */
-  async function serve(nextNonce: () => string): Promise<string> {
+  interface Served {
+    /** The Content-Type, or null for none. */
+    type?: string | null;
+    body?: (nonce: string) => string;
+  }
+
+  /** A server whose nonce comes from `nextNonce`, with the production headers. */
+  async function serve(
+    nextNonce: () => string,
+    {
+      type = 'text/html',
+      body = (nonce) => `<html><body><script nonce="${nonce}">self.__next_f=[]</script></body></html>`,
+    }: Served = {},
+  ): Promise<string> {
     server = createServer((_request, response) => {
       const nonce = nextNonce();
       for (const [key, value] of headersWith(production(nonce))) response.setHeader(key, value);
-      response.setHeader('Content-Type', 'text/html');
-      response.end(`<html><body><script nonce="${nonce}">self.__next_f=[]</script></body></html>`);
+      // Node adds no Content-Type of its own.
+      if (type !== null) response.setHeader('Content-Type', type);
+      response.end(body(nonce));
     });
     await new Promise<void>((done) => server?.listen(0, '127.0.0.1', done));
     return `http://127.0.0.1:${(server.address() as AddressInfo).port}/`;
@@ -150,5 +179,33 @@ describe('the script, run against a server', () => {
 
     expect(result.code).toBe(1);
     expect(result.out).toContain('the nonce is the same on two requests');
+  });
+
+  it('fails a page with a script that lacks the nonce', async () => {
+    const result = await run(await serve(createNonce, { body: () => '<html><body><script>alert(1)</script></body></html>' }));
+
+    expect(result.code).toBe(1);
+    expect(result.out).toContain("1 script(s) without this response's nonce");
+  });
+
+  it("passes an API route's JSON with a fresh nonce, whose text is no script", async () => {
+    const url = await serve(createNonce, { type: 'application/json', body: () => '{"html":"<script>alert(1)</script>"}' });
+
+    expect(await run(url)).toEqual({ code: 0, out: `✓ ${url}\n` });
+  });
+
+  it('fails an API route that repeats its nonce', async () => {
+    const result = await run(await serve(() => NONCE, { type: 'application/json', body: () => '{"status":"ok"}' }));
+
+    expect(result.code).toBe(1);
+    expect(result.out).toContain('the nonce is the same on two requests');
+  });
+
+  // A browser may sniff it as HTML.
+  it('checks the scripts of a body with no type', async () => {
+    const result = await run(await serve(createNonce, { type: null, body: () => '<script>alert(1)</script>' }));
+
+    expect(result.code).toBe(1);
+    expect(result.out).toContain("1 script(s) without this response's nonce");
   });
 });

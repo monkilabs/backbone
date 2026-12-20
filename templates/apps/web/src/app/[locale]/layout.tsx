@@ -6,10 +6,11 @@ import { routing } from '../../i18n/routing';
 
 /**
  * Public pages live under this segment. The proxy sends every path outside
- * its internal routes through next-intl, which rewrites an unprefixed path to
- * the default locale (`/` → `/en`, `/pricing` → `/en/pricing`) and serves the
- * other locales at their prefix. A public page outside `[locale]` is never
- * reached: its URL is rewritten to one that has no page.
+ * its internal routes, /api, /_next and paths with a dot through next-intl,
+ * which rewrites an unprefixed path to the default locale (`/` → `/en`,
+ * `/pricing` → `/en/pricing`) and serves the other locales at their prefix.
+ * A public page outside `[locale]` is never reached: its URL is rewritten to
+ * one that has no page.
  */
 export default async function LocaleLayout({
   children,
