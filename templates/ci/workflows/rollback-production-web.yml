@@ -120,7 +120,7 @@ jobs:
       # branch signs with that branch's ref, and is refused. A `.` in the
       # repository's name matches any character; the rest still pins it.
       - name: Deploy to Dokku
-        uses: monkilabs/.github/actions/deploy-dokku@68954dddfaf79d86e4f2928c13f01e72e5c749f6 # v1.1.0
+        uses: monkilabs/.github/actions/deploy-dokku@9de7a9eabc6a76b2c0de0263cc99e09bfd045269 # v1.2.0
         with:
           image: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}@${{ steps.image.outputs.digest }}
           app: ${{ vars.DOKKU_APP }}
@@ -157,7 +157,7 @@ jobs:
 
       # Probes <site>/api/public-health, as Deploy Production's smoke check does.
       - name: Smoke check
-        uses: monkilabs/.github/actions/smoke-check@68954dddfaf79d86e4f2928c13f01e72e5c749f6 # v1.1.0
+        uses: monkilabs/.github/actions/smoke-check@9de7a9eabc6a76b2c0de0263cc99e09bfd045269 # v1.2.0
         with:
           site-url: ${{ vars.NEXT_PUBLIC_SITE_URL }}
           # >>> convex-deploy
