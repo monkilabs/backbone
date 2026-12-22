@@ -5,11 +5,16 @@ import { create } from './create.js';
 import { join } from 'node:path';
 import { setupDatabase } from './setupDb.js';
 import { checkCommand } from './check.js';
+import { unitCommand } from './unit.js';
 
 export async function main(): Promise<void> {
   const argv = process.argv.slice(2);
   if (argv[0] === 'check') {
     process.exitCode = await checkCommand(argv.slice(1));
+    return;
+  }
+  if (argv[0] === 'unit') {
+    process.exitCode = await unitCommand(argv.slice(1));
     return;
   }
 

@@ -20,8 +20,11 @@ npx @monkilabs/backbone my-app --preset fullstack --mobile none --payments none
 # The golden path with a working local database and you as its admin, no prompt
 npx @monkilabs/backbone my-app --preset fullstack --setup-db --admin you@example.com
 
-# Audit an existing repo against the minimal MonkiLabs requirements
+# Audit an existing repo against the baseline the preset meets
 npx @monkilabs/backbone check ../my-repo
+
+# Add a feature whose code can be rebuilt from its spec and tests
+npx @monkilabs/backbone unit packages/features/src/password-reset
 ```
 
 Then:
@@ -127,9 +130,30 @@ Until the first pull brings real translations, every added catalog holds English
 
 Every Nx + Next.js scaffold gets `docs/translation-style.md`, a register map to fill in (which form of "you" each audience gets in each language), and a root `CLAUDE.md` line that points agents at it.
 
+## Add a unit
+
+A **unit** is a folder whose code can be deleted and built again from what is left, by a person or by a later model. `backbone unit` writes one:
+
+```bash
+npx @monkilabs/backbone unit packages/features/src/password-reset --risk critical --prefix PWR
+```
+
+```
+password-reset/
+├── SPEC.md        # what it does, as requirements with IDs (PWR-1, PWR-2)
+├── contract.ts    # its public types
+├── acceptance/    # tests through its public interface, named after requirements
+├── unit.json      # who built it and how it scores; only tools write it
+└── src/           # the code, and its own unit tests — the part you can delete
+```
+
+`--risk` sets how much it asks for: a `critical` or `standard` unit gets requirements and acceptance tests, and a `low` one gets a purpose and a contract. In a folder that already has code, the command adds the spec, contract, tests and record around it. It never overwrites a file, and it refuses an ID or a requirement prefix that another unit uses. It works in any repository with a root `package.json`.
+
+An Nx + Next.js scaffold is ready for units: `manifest.yaml` says which version of the manifesto for LLM-driven development it follows, and `docs/` holds skeletons for what no single unit can say (design, glossary, quality targets, data and threats, runbook). After `opencastle init`, agents know how to work with a `SPEC.md`.
+
 ## Check an existing repo
 
-`backbone check` audits any existing repository against the **minimal MonkiLabs requirements** — the baseline every MonkiLabs repo should meet, derived from what the `fullstack` preset scaffolds:
+`backbone check` audits any existing repository against the baseline the `fullstack` preset meets:
 
 ```bash
 npx @monkilabs/backbone check           # audit the current directory
@@ -139,7 +163,7 @@ npx @monkilabs/backbone check ../my-repo
 It prints a pass/fail report in two tiers and exits `0` only when all **required** checks pass (so it can gate CI):
 
 - **Required** — root `package.json` with `lint`/`test`/`build` scripts; a monorepo config (`nx.json` or `turbo.json`); `apps/` and `packages/` with content; workspace `tsconfig`; ESLint module-boundary enforcement (Nx workspaces); a CI workflow; a unit-test runner; an e2e project; a non-empty `README.md`; `.gitignore` covering `.env` files.
-- **Recommended** — env var docs (`.env.d/` or `.env.local.example`), `docs/` scaffold, `.mcp.json`, a pre-push hook, Renovate, a deploy workflow, and a coverage ratchet (`coverage-baseline.json`). These flag golden-path conveniences worth adopting but never fail the run.
+- **Recommended** — env var docs (`.env.d/` or `.env.local.example`), `docs/` scaffold, a `manifest.yaml`, an agent layer (`.opencastle/` or `.mcp.json`), a pre-push hook, dependency updates (`.github/dependabot.yml`), a deploy workflow, and a coverage ratchet (`coverage-baseline.json`). These flag golden-path conveniences worth adopting but never fail the run.
 
 Each failed check names exactly what's missing, so the report doubles as a remediation list.
 
@@ -157,7 +181,7 @@ For every failing check this writes a [Claude Code](https://claude.com/claude-co
 
 ## Project name rules
 
-Must start with a lowercase letter, contain only lowercase letters, digits, hyphens, or underscores, and be at most 214 characters. Reserved names (`node_modules`, `dist`, `build`, `test`, `src`, `lib`, `bin`, `tmp`, `temp`, `cache`, `coverage`, `check`) are not allowed.
+Must start with a lowercase letter, contain only lowercase letters, digits, hyphens, or underscores, and be at most 214 characters. Reserved names (`node_modules`, `dist`, `build`, `test`, `src`, `lib`, `bin`, `tmp`, `temp`, `cache`, `coverage`, `check`, `unit`) are not allowed.
 
 ## Generated project structure
 
@@ -260,7 +284,7 @@ secret scan until it is marked ready. Workflows start with a read-only token and
 per job, and a failed scheduled run posts to the optional `ALERT_WEBHOOK_URL`
 secret.
 
-The deploy seam is the one MonkiLabs runs in production. Its build, Convex
+The deploy seam is one we run in production. Its build, Convex
 deploy, Dokku deploy and smoke check are the shared actions of
 [monkilabs/.github](https://github.com/monkilabs/.github), which the generated
 workflows call pinned to one commit:

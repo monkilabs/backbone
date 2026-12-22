@@ -1,7 +1,8 @@
 # {{projectName}} — Low-Level Design
 
-> Skeleton — document the details that aren't obvious from reading one file:
-> schema relationships, cross-module flows, invariants.
+> Skeleton — hold only what no single unit can tell you: the data model, rules
+> that always hold, and flows across units. What one unit does belongs in its
+> `SPEC.md`; how its code works today belongs in the code.
 
 ## 1. Data model
 
@@ -9,18 +10,15 @@ Tables, their relationships, and the invariants the code assumes. Start from
 `convex/schema.ts` and document what the types can't express (e.g. "a user
 has at most one active plan row").
 
-## 2. Backend modules
+## 2. Flows across units
 
-One subsection per convex/ module group: what it owns, public vs internal
-functions, scheduling/cron behaviour.
-
-### auth / userSettings / plans
-
-…
+One subsection per flow that no unit owns alone: which units it passes through,
+in what order, and what happens when a step fails. A flow with requirements of
+its own gets a spec in `docs/flows/`.
 
 ## 3. Frontend architecture
 
-- Feature screens: `packages/features` — one subsection per screen group
+- Feature screens: `packages/features`
 - Data access: `packages/domain` hooks and their cache/loading semantics
 - Adapter seam: what each app injects (`providers.tsx`)
 

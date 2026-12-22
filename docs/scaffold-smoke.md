@@ -3,8 +3,9 @@
 Generator unit tests only check that the right files are written. The scaffold
 smoke workflow (`.github/workflows/scaffold-smoke.yml`) checks that the result
 is a working repository, which is what keeps the templates from rotting. It
-builds and packs the CLI, scaffolds real projects from the tarball, then
-installs, lints, type-checks, tests and builds each one. The `fullstack`
+builds and packs the CLI, scaffolds real projects from the tarball, adds a unit
+to each with `backbone unit`, then installs, lints, type-checks, tests and
+builds it. The `fullstack`
 variant also runs its web E2E.
 
 A pull request that touches `src/`, `templates/`, `bin/`, `assets/` or the

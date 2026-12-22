@@ -45,6 +45,8 @@ function docBlocks(options: CliOptions): Record<string, boolean> {
     // More than one language: the translation workflows and the Tolgee sync
     // are written (generateI18n, generateGithubActions).
     i18n: isMultiLanguage(options),
+    // docs/architecture/ is the preset's (generateDocs, below).
+    adrs: options.preset === 'fullstack',
   };
 }
 
@@ -96,10 +98,11 @@ export function selectDocBlocks(content: string, options: CliOptions, file = 'do
 }
 
 /**
- * Docs scaffold for the Nx + Next.js path: HLD/LLD skeletons, the env-vars
- * guide, the translation style guide with its register map and the root
- * CLAUDE.md line that points agents at it, and — for the fullstack preset —
- * the architecture ADR describing the
+ * Docs scaffold for the Nx + Next.js path: skeletons for the app-level
+ * documents (HLD, LLD, glossary, quality targets, data and threats, runbook),
+ * the env-vars guide, the translation style guide with its register map, the
+ * root CLAUDE.md lines that point agents at it and at `backbone unit`, and —
+ * for the fullstack preset — the architecture ADR describing the
  * shared-library layering (the ADR documents the preset's packages, so it is
  * skipped when they don't exist).
  */
@@ -116,7 +119,16 @@ export async function generateDocs(
   const docsDir = join(outDir, 'docs');
   await mkdir(docsDir, { recursive: true });
 
-  const baseFiles = ['README.md', 'HLD.md', 'LLD.md', 'env-vars-management.md'];
+  const baseFiles = [
+    'README.md',
+    'HLD.md',
+    'LLD.md',
+    'glossary.md',
+    'quality-targets.md',
+    'data-and-threats.md',
+    'runbook.md',
+    'env-vars-management.md',
+  ];
   for (const file of baseFiles) {
     const content = await readFile(join(DOCS_TEMPLATE_DIR, file), 'utf8');
     await writeFile(join(docsDir, file), interpolate(selectDocBlocks(content, options, file), projectName), 'utf8');
@@ -136,11 +148,19 @@ export async function generateDocs(
     ),
     'utf8',
   );
-  // The instruction file an agent loads, pointing at the style guide. It is
-  // ours outside the block `opencastle init` adds to it, so the line stays.
+  // The instruction file an agent loads, pointing at what it needs first. It is
+  // ours outside the block `opencastle init` adds to it, so the lines stay.
   await writeFile(
     join(outDir, 'CLAUDE.md'),
     await readFile(join(DOCS_TEMPLATE_DIR, 'agent-instructions.md'), 'utf8'),
+    'utf8',
+  );
+
+  // Which manifesto version the project follows, at the root, where agents and
+  // `backbone check` look for it.
+  await writeFile(
+    join(outDir, 'manifest.yaml'),
+    await readFile(join(DOCS_TEMPLATE_DIR, 'manifest.yaml'), 'utf8'),
     'utf8',
   );
 

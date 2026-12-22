@@ -5,7 +5,7 @@
 
 ## 1. Product overview
 
-What the product does, for whom, and the one-paragraph elevator pitch.
+Who it is for, what it does for them, and what it will not do.
 
 ## 2. System overview
 
