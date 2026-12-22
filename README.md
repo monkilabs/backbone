@@ -149,7 +149,7 @@ password-reset/
 
 `--risk` sets how much it asks for: a `critical` or `standard` unit gets requirements and acceptance tests, and a `low` one gets a purpose and a contract. In a folder that already has code, the command adds the spec, contract, tests and record around it. It never overwrites a file, and it refuses an ID or a requirement prefix that another unit uses. It works in any repository with a root `package.json`.
 
-An Nx + Next.js scaffold is ready for units: `manifest.yaml` says which version of the manifesto for LLM-driven development it follows, and `docs/` holds skeletons for what no single unit can say (design, glossary, quality targets, data and threats, runbook). After `opencastle init`, agents know how to work with a `SPEC.md`.
+An Nx + Next.js scaffold is ready for units: `manifest.yaml` says which version of the manifesto for LLM-driven development it follows, and `docs/` holds skeletons for what no single unit can say (design, glossary, quality targets, data and threats, runbook). After `opencastle init`, agents know how to work with a `SPEC.md`, and the generated CI fails a pull request whose spec and tests disagree.
 
 ## Check an existing repo
 
@@ -263,7 +263,8 @@ headers, a different nonce on each request, and the nonce on every script.
 The preset ships a full pipeline of thin callers of the shared actions and
 reusable workflows in [monkilabs/.github](https://github.com/monkilabs/.github),
 each pinned to a commit: `ci.yml` runs `nx affected` lint → typecheck →
-coverage check (`coverage-ratchet`, floored at `main`'s baseline) → build, then
+coverage check (`coverage-ratchet`, floored at `main`'s baseline) → build,
+checks each unit's `SPEC.md` against its acceptance tests (`spec-check`), then
 calls `e2e.yml`, whose Playwright job runs the e2e projects the PR affects
 (`e2e-gate`), all with a read-only token; after a merge, `coverage-baseline.yml`
 raises the coverage baseline on `main`; `cache-maintenance.yml` deletes a closed

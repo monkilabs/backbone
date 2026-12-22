@@ -367,7 +367,8 @@ async function addCiScripts(outDir: string): Promise<void> {
  * the shared actions and reusable workflows of monkilabs/.github, each pinned
  * to a commit —
  * `ci.yml` (read-only: nx affected lint/typecheck/coverage/build, coverage
- * held to main's baseline by the shared coverage-ratchet, the
+ * held to main's baseline by the shared coverage-ratchet, each unit's spec
+ * held to its acceptance tests by the shared spec-check, the
  * production-dependency audit, then `e2e.yml`), `e2e.yml` (the Playwright job
  * as a reusable workflow, gated by the shared e2e-gate), `coverage-baseline.yml`
  * (the ratchet, committed on main after the merge), `cache-maintenance.yml`

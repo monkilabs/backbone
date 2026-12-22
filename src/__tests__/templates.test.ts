@@ -404,6 +404,13 @@ describe('templates/ci token permissions and the coverage ratchet', () => {
     expect(test).toContain('--withTarget=coverage --base=origin/main --head=HEAD --json=false');
   });
 
+  // Not through `nx affected`: a spec and its tests can stop agreeing in a pull
+  // request that touches only one of them, or a SPEC.md outside every project.
+  it('checks every spec against its tests in PR CI, whatever the PR affects', () => {
+    const test = jobs(read('ci/workflows/ci.yml')).get('test') ?? '';
+    expect(test).toMatch(/ {8}uses: monkilabs\/\.github\/actions\/spec-check@[0-9a-f]{40} # monkilabs\/\.github#\d+\n\n/);
+  });
+
   // A composite is validated only when a job loads it, so a duplicate key or a
   // call site out of step with the action merges green and fails the deploy.
   it('runs the strict workflow-YAML guard in PR CI', () => {
