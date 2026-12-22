@@ -104,6 +104,14 @@ jobs:
       - name: Verify workflow YAML
         run: npm run verify:workflow-yaml
 
+      # A unit's code can be rebuilt only while its SPEC.md and its acceptance
+      # tests agree: this fails on a requirement no test names, a test that names
+      # none, and a question (`OPEN:`) nobody has answered. It reads every unit in
+      # a second, so it does not go through `nx affected`, and passes a repository
+      # that has none.
+      - name: Check specs against their tests
+        uses: monkilabs/.github/actions/spec-check@236a66979d595e39a6fed6fa54e6b41fa4cdb026 # monkilabs/.github#14
+
       # Libraries with no build target are otherwise never type-checked: a
       # type error in one surfaces only if an app build happens to compile the
       # offending file, and never for code no app imports. Each project's

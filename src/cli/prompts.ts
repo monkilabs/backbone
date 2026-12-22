@@ -108,7 +108,7 @@ export async function collectOptions(
         { value: 'vercel', label: 'Vercel', hint: 'Edge-first deployment platform' },
         { value: 'netlify', label: 'Netlify', hint: 'Web platform with serverless functions' },
         { value: 'cloudflare', label: 'Cloudflare', hint: 'Workers, Pages, and edge computing' },
-        { value: 'dokku', label: 'Dokku', hint: 'MonkiLabs self-hosted infra — signed image, deployed by digest' },
+        { value: 'dokku', label: 'Dokku', hint: 'self-hosted — signed image, deployed by digest' },
         { value: 'none', label: 'None', hint: 'No deployment config' },
       ],
     }),

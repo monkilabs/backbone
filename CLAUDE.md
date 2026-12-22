@@ -35,7 +35,7 @@ The project's own instructions win: the Project Context loaded with these, the r
 
 **Project:** @monkilabs/backbone
 
-**Description:** Scaffold a production-ready Nx monorepo for MonkiLabs projects
+**Description:** Scaffold a production-ready monorepo, and units whose code can be rebuilt from their specs
 
 A published npm CLI (`backbone`), not an app. It writes new monorepos from `templates/`; Nx, Next.js, Convex, Supabase, Playwright and the rest are what it *generates*, not what this repo runs on.
 
@@ -44,8 +44,11 @@ A published npm CLI (`backbone`), not an app. It writes new monorepos from `temp
 ```
 bin/cli.mjs → dist/cli/index.js main()
 ├─ check [path] [--fix-commands] → src/cli/check.ts
-│    audits a repo against the monkilabs baseline; exit 1 on a failed required check;
+│    audits a repo against the preset's baseline; exit 1 on a failed required check;
 │    --fix-commands writes <path>/.claude/commands/backbone/fix-<check>.md
+├─ unit <path> [flags] → src/cli/unit.ts
+│    adds a unit (SPEC.md, contract, acceptance/, unit.json, src/) to the repo it
+│    runs in, from templates/unit/; never overwrites a file
 └─ <name> [flags] → args.ts (flags, --preset/--yes) or prompts.ts (@clack/prompts)
      → create.ts: generators in src/cli/generators/ copy/patch templates/ into a
        mkdtemp dir, then rename it to ./<name> (no partial output on failure)
@@ -64,11 +67,11 @@ TypeScript, strict ESM (`NodeNext`); `tsc` builds `src/` into `dist/`. `@clack/p
 | Path | Purpose |
 |------|---------|
 | `bin/cli.mjs` | npm `bin` entry; imports `dist/cli/index.js`, so build first |
-| `src/cli/` | CLI: `index.ts` dispatch, `args.ts` flags + `USAGE`, `prompts.ts`, `create.ts` pipeline, `setupDb.ts` (`--setup-db`), `check.ts`, `types.ts`, `versions.ts` |
+| `src/cli/` | CLI: `index.ts` dispatch, `args.ts` flags + `USAGE`, `prompts.ts`, `create.ts` pipeline, `setupDb.ts` (`--setup-db`), `check.ts`, `unit.ts`, `types.ts`, `versions.ts` |
 | `src/cli/generators/` | One generator per stack choice, plus `github-actions`, `docs`, `env-setup`, `shared-libs` and `readme` |
 | `src/index.ts` | Interactive-only entry (package `exports`); `bin` uses `src/cli/index.ts` |
 | `src/__tests__/` | Vitest suites; `generators/` mirrors `src/cli/generators/` against memfs; `templates.test.ts` reads the real `templates/` |
-| `templates/` | Files copied into generated repos: `nx/`, `apps/`, `packages/`, `backend/`, `preset/`, `ci/`, `docs/` |
+| `templates/` | Files copied into generated repos: `nx/`, `apps/`, `packages/`, `backend/`, `preset/`, `ci/`, `docs/`; `unit/` is for `backbone unit` |
 | `scripts/` | `verify-workflow-shells.mjs` (piped `run:` steps need `shell: bash`) |
 | `docs/` | Maintainer docs: the scaffold smoke test |
 | `panel/` | Panel-review verdicts for the staged-generators work |
@@ -107,7 +110,7 @@ Setup and the done check are in *Agent contract*. Every script is in `package.js
 
 ## Routes
 
-No HTTP routes. CLI commands: `backbone <name> [flags]` scaffolds; `backbone check [path] [--fix-commands]` audits; `--help` prints `USAGE` from `src/cli/args.ts`.
+No HTTP routes. CLI commands: `backbone <name> [flags]` scaffolds; `backbone check [path] [--fix-commands]` audits; `backbone unit <path>` adds a unit; `--help` prints `USAGE` from `src/cli/args.ts`.
 
 ## Key Documentation
 
@@ -121,7 +124,7 @@ No HTTP routes. CLI commands: `backbone <name> [flags]` scaffolds; `backbone che
 
 | Domain | Skill | Key Paths |
 |--------|-------|-----------|
-| CLI flags, prompts, pipeline, `check` | typescript-best-practices | `src/cli/index.ts`, `args.ts`, `prompts.ts`, `create.ts`, `check.ts` |
+| CLI flags, prompts, pipeline, `check`, `unit` | typescript-best-practices | `src/cli/index.ts`, `args.ts`, `prompts.ts`, `create.ts`, `check.ts`, `unit.ts` |
 | Unit tests | vitest-testing, testing-workflow | `src/__tests__/`, `vitest.config.ts` |
 | Nx workspace + shared libs templates | nx-workspace | `templates/nx/`, `templates/packages/`, `src/cli/generators/nx.ts`, `shared-libs.ts` |
 | Next.js web template | nextjs-framework | `templates/apps/web/`, `templates/preset/web/`, `src/cli/generators/nextjs.ts` |

@@ -21,8 +21,8 @@ export interface CheckReport {
 
 export const CHECK_USAGE = `Usage: backbone check [path] [--fix-commands]
 
-Audit an existing repo against the minimal MonkiLabs requirements (derived
-from the fullstack preset). Path defaults to the current directory.
+Audit an existing repo against the baseline the fullstack preset meets. Path
+defaults to the current directory.
 
 Required checks must pass for a repo to meet the baseline; recommended
 checks flag golden-path conveniences worth adopting.
@@ -282,13 +282,26 @@ const CHECKS: CheckDefinition[] = [
     },
   },
   {
-    id: 'mcp-config',
-    label: 'Agent tooling config (.mcp.json)',
+    id: 'manifest',
+    label: 'Manifesto version (manifest.yaml)',
     level: 'recommended',
     async run(dir) {
-      return (await exists(join(dir, '.mcp.json')))
+      const content = await readIfExists(join(dir, 'manifest.yaml'));
+      if (content === undefined) return { passed: false, detail: 'manifest.yaml not found' };
+      return /^manifesto:[ \t]*[^\s#]/m.test(content)
         ? { passed: true }
-        : { passed: false, detail: '.mcp.json not found' };
+        : { passed: false, detail: 'manifest.yaml names no `manifesto` version' };
+    },
+  },
+  {
+    id: 'agent-layer',
+    label: 'Agent layer (.opencastle/ or .mcp.json)',
+    level: 'recommended',
+    async run(dir) {
+      const found = await firstExisting(dir, ['.opencastle', '.mcp.json']);
+      return found
+        ? { passed: true }
+        : { passed: false, detail: 'neither .opencastle/ nor .mcp.json found' };
     },
   },
   {
@@ -312,15 +325,15 @@ const CHECKS: CheckDefinition[] = [
       if (await exists(join(dir, '.github', 'dependabot.yml'))) return { passed: true };
       if (await exists(join(dir, '.github', 'dependabot.yaml'))) return { passed: true };
       // Renovate still counts as a pass — a repo that hasn't migrated yet is
-      // covered, not unprotected. The MonkiLabs org uninstalled the Renovate
-      // app in 2026-09, so a lone renovate.json produces no PRs; say so.
+      // covered, not unprotected. A renovate.json opens no pull request where
+      // the Renovate app is not installed, which nothing in the repo shows.
       const renovate =
         (await exists(join(dir, 'renovate.json'))) ||
         (await exists(join(dir, '.github', 'renovate.json')));
       if (renovate) {
         return {
           passed: true,
-          detail: 'renovate.json found — the Renovate app is uninstalled org-wide, so migrate to .github/dependabot.yml',
+          detail: 'renovate.json found — it does nothing where the Renovate app is not installed; the preset uses .github/dependabot.yml',
         };
       }
       return { passed: false, detail: 'no .github/dependabot.yml found' };
@@ -362,7 +375,7 @@ const FIX_INSTRUCTIONS: Record<string, string> = {
 Inspect the workspace first to find how these are really run (Nx: \`nx run-many -t lint\` / \`nx run-many -t test\` / \`nx build <main-app>\`; Turborepo: \`turbo lint\` etc.; plain workspaces: the underlying tools directly).
 Wire the missing scripts to the repo's actual tooling — never add placeholder scripts that exit 0 without doing anything. If package.json is broken JSON, repair it while preserving all existing content.`,
 
-  'monorepo-config': `The repo has neither nx.json nor turbo.json. MonkiLabs' default is Nx.
+  'monorepo-config': `The repo has neither nx.json nor turbo.json. The default is Nx.
 If the repo already has multiple apps/packages or npm workspaces, add Nx with \`npx nx@latest init\` and commit the generated nx.json, then make sure \`npm run lint/test/build\` still work.
 If it is a single-app repo, this is a structural migration: propose the target layout (apps/<name> + packages/) to the user before moving files, then execute the minimal restructure — do not rewrite application code.`,
 
@@ -407,8 +420,17 @@ Never copy real secret values into the example file.`,
   'docs-dir': `Create a docs/ scaffold: docs/README.md as the index, docs/architecture/ with an overview of the system's main components (derived from the actual code structure), and an ADR template (docs/architecture/adr-0001-<first-real-decision>.md) recording one decision this repo has actually made.
 Keep it truthful and short — structure over volume.`,
 
-  'mcp-config': `Add a .mcp.json at the root declaring the MCP servers this repo's agent workflows need.
-Inspect the repo (deploy target, observability, task tracker references) to decide which servers are genuinely useful; if none are identifiable, create a minimal valid \`{"mcpServers": {}}\` and note in the commit message that servers should be added as workflows appear.`,
+  manifest: `Add a manifest.yaml at the root that says which version of the manifesto for LLM-driven development this repo follows:
+\`\`\`yaml
+manifesto: "0.1"
+language: typescript   # the repo's main language
+exceptions: []
+\`\`\`
+Ask the user before you add an exception: each one names a rule, an owner, a reason and an end date.`,
+
+  'agent-layer': `Add the agent layer with OpenCastle, which writes the skills, the instructions and a .mcp.json with the MCP servers this repo's stack uses.
+Where package.json pins \`opencastle\`, run \`npx --no opencastle init --yes\`. Where it does not, add it as a devDependency at an exact version first, so everyone's syncs write the same files.
+Then \`npx --no opencastle sync --check\` must pass.`,
 
   'git-hooks': `Add a pre-push git hook: .githooks/pre-push (executable) running the repo's fast checks (lint + unit tests — not e2e).
 Activate it with a package.json prepare script: \`"prepare": "git rev-parse --git-dir >/dev/null 2>&1 && git config core.hooksPath .githooks || true"\`.
@@ -417,10 +439,10 @@ Test it: make a trivial commit and push to a scratch branch (or run the hook dir
   'dependency-updates': `Add .github/dependabot.yml covering the ecosystems this repo actually has (npm at the root; github-actions; docker if there's a Dockerfile).
 Match the fullstack preset. Every entry runs on a monthly cron schedule (\`interval: cron\`, on a day of the month of its own so repositories don't all run at once) with \`cooldown: default-days: 5\`. The github-actions entry lists \`directories: [/, /.github/actions/*]\` so composite actions are updated too. Minors and patches are grouped. The load-bearing rule: ignore ALL semver-majors.
 Why majors are ignored: tag.yml derives the release bump from the conventional-commit prefix, and Dependabot has exactly one prefix per ecosystem. Left unhandled, a breaking upgrade merges as \`fix(deps):\` and gets published as a PATCH. Use prefix \`fix(deps)\` (never \`feat(\`, which would make every bump cut a minor).
-If a renovate.json is present, delete it in the same change — the Renovate app is uninstalled org-wide, so it produces nothing and only looks like coverage.`,
+If a renovate.json is present, delete it in the same change: with the Renovate app installed the two would open the same updates twice, and without it the file does nothing and only looks like coverage.`,
 
   'deploy-workflow': `Add a deploy workflow (.github/workflows/deploy.yml) for this repo's actual deployment target.
-Determine the target from the repo (Dokku on the MonkiLabs infra is the golden path; look for Dockerfiles, vercel/netlify config, infra/ notes). If the target is genuinely ambiguous, ask the user before writing anything — a deploy workflow aimed at the wrong platform is worse than none.
+Determine the target from the repo (Dokku is the golden path; look for Dockerfiles, vercel/netlify config, infra/ notes). If the target is genuinely ambiguous, ask the user before writing anything — a deploy workflow aimed at the wrong platform is worse than none.
 Gate it on CI passing and deploy from main only. On the Dokku path the seam is non-negotiable: build and push the image BY DIGEST, sign that digest with keyless cosign (\`id-token: write\`), and deploy the digest — never a tag, which is mutable, so \`deploy :production\` can ship different bytes than the ones CI signed.`,
 
   'coverage-ratchet': `Add a coverage ratchet: a coverage-baseline.json recording current per-metric coverage, a script that runs tests with coverage and fails if any metric drops below the baseline (allowing increases, which update the baseline), and wire it into CI via a test:coverage script.
@@ -525,7 +547,7 @@ export async function runChecks(targetDir: string): Promise<CheckReport> {
 }
 
 export function formatReport(report: CheckReport): string {
-  const lines: string[] = [`Minimal MonkiLabs requirements — ${report.targetDir}`, ''];
+  const lines: string[] = [`Backbone baseline — ${report.targetDir}`, ''];
   for (const level of ['required', 'recommended'] as const) {
     lines.push(level === 'required' ? 'Required:' : 'Recommended:');
     for (const result of report.results.filter((r) => r.level === level)) {
@@ -543,7 +565,7 @@ export function formatReport(report: CheckReport): string {
   );
   lines.push(
     report.requiredFailed === 0
-      ? 'PASS — the repo meets the minimal MonkiLabs requirements.'
+      ? 'PASS — the repo meets the baseline.'
       : `FAIL — ${report.requiredFailed} required check(s) failed.`,
   );
   return lines.join('\n');

@@ -95,8 +95,8 @@
     },
     "instructions/project-context": {
       "from": "project",
-      "sha": "14507f0098d3",
-      "tokens": 2281
+      "sha": "5adb1cf956ae",
+      "tokens": 2358
     },
     "prompts/bootstrap-customizations": {
       "from": "opencastle",
@@ -349,8 +349,8 @@
     }
   },
   "context": {
-    "tokens": 5348,
-    "instructions": 2806,
+    "tokens": 5425,
+    "instructions": 2883,
     "index": 2542
   }
 }

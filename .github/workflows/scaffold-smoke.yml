@@ -158,6 +158,14 @@ jobs:
           cd ..
           diff -r from-checkout/smoke-app smoke-app
 
+      - name: Add a unit
+        # `backbone unit` in a real scaffold, from the packed CLI: every step
+        # below lints, type-checks, tests and builds what it wrote.
+        working-directory: ${{ runner.temp }}/smoke-app
+        run: |
+          if [ -d packages/features ]; then dir=packages/features/src; else dir=apps/web/src; fi
+          ../backbone-cli/node_modules/.bin/backbone unit "$dir/smoke-unit" --risk critical --owner smoke
+
       - name: Install generated dependencies
         if: ${{ !matrix.scaffold-only }}
         working-directory: ${{ runner.temp }}/smoke-app

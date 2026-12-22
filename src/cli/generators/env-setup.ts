@@ -105,38 +105,11 @@ function buildEnvExample(projectName: string, options: CliOptions): string {
   return lines.join('\n');
 }
 
-/** Composes `.mcp.json` from the selected options, with envFile scoping. */
-function buildMcpJson(options: CliOptions): string {
-  const servers: Record<string, unknown> = {};
-
-  if (options.backend === 'convex') {
-    servers['Convex'] = { command: 'npx', args: ['-y', 'convex@latest', 'mcp', 'start'] };
-  }
-  servers['Nx'] = { command: 'npx', args: ['nx', 'mcp'] };
-  if (options.testing === 'playwright') {
-    servers['Playwright'] = { command: 'npx', args: ['-y', '@playwright/mcp@latest'] };
-  }
-  servers['chrome-devtools'] = { command: 'npx', args: ['-y', 'chrome-devtools-mcp@latest'] };
-  servers['next-devtools'] = { command: 'npx', args: ['-y', 'next-devtools-mcp@latest'] };
-  if (options.packages.emailLib) {
-    servers['Resend'] = {
-      command: 'npx',
-      args: ['-y', 'resend-mcp'],
-      envFile: '.env.d/mcp-resend.env',
-    };
-  }
-  if (options.payments === 'stripe') {
-    servers['Stripe'] = { url: 'https://mcp.stripe.com' };
-  }
-
-  return JSON.stringify({ mcpServers: servers }, null, 2) + '\n';
-}
-
 /**
- * Local env + agent tooling for the Nx + Next.js path:
- *
- * - `.env.local.example` composed from the selected options
- * - `.mcp.json` with envFile-scoped MCP servers (see .env.d/README.md)
+ * Local env for the Nx + Next.js path: `.env.local.example`, composed from the
+ * selected options. The MCP servers in `.mcp.json` are `opencastle init`'s: it
+ * reads the same stack from the scaffold and pins each one, and a second list
+ * from here made its `sync --check` fail from the first day.
  *
  * The static pieces (.env.d/, .envrc, sync/verify scripts) ship with the nx
  * workspace template. Self-hosted service definitions are not scaffolded: on
@@ -149,5 +122,4 @@ export async function generateEnvSetup(
   options: CliOptions,
 ): Promise<void> {
   await writeFile(join(outDir, '.env.local.example'), buildEnvExample(projectName, options), 'utf8');
-  await writeFile(join(outDir, '.mcp.json'), buildMcpJson(options), 'utf8');
 }

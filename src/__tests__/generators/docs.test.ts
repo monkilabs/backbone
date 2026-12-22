@@ -18,9 +18,18 @@ const DOCS_DIR = resolve(dirname(__filename), '../../../templates/docs');
 const OUT_DIR = '/test-output';
 
 const realFs = await vi.importActual<typeof import('node:fs')>('node:fs');
-/** The style guide and the agent line, as shipped: their tests read the real text. */
-const STYLE_TEMPLATES = Object.fromEntries(
-  ['translation-style.md', 'agent-instructions.md'].map((file) => [
+/** The files whose tests read the real text, as shipped. */
+const SHIPPED = Object.fromEntries(
+  [
+    'README.md',
+    'glossary.md',
+    'quality-targets.md',
+    'data-and-threats.md',
+    'runbook.md',
+    'manifest.yaml',
+    'translation-style.md',
+    'agent-instructions.md',
+  ].map((file) => [
     join(DOCS_DIR, file),
     realFs.readFileSync(join(DOCS_DIR, file), 'utf8'),
   ]),
@@ -46,13 +55,12 @@ function makeOptions(overrides: Partial<CliOptions> = {}): CliOptions {
 
 function seed() {
   vol.fromJSON({
-    [join(DOCS_DIR, 'README.md')]: '# Docs index',
     [join(DOCS_DIR, 'HLD.md')]: '# {{projectName}} — High-Level Design',
     [join(DOCS_DIR, 'LLD.md')]: '# {{projectName}} — Low-Level Design',
     [join(DOCS_DIR, 'env-vars-management.md')]: '# Environment variables',
     [join(DOCS_DIR, 'architecture/README.md')]: '# Architecture docs',
     [join(DOCS_DIR, 'architecture/adr-0001-shared-nx-libraries.md')]: '# ADR-0001 for {{scope}}/features',
-    ...STYLE_TEMPLATES,
+    ...SHIPPED,
     [join(OUT_DIR, '.keep')]: '',
   });
 }
@@ -90,6 +98,46 @@ describe('generateDocs', () => {
     await generateDocs('my-project', OUT_DIR, makeOptions({ preset: undefined }));
     expect(vol.existsSync(join(OUT_DIR, 'docs/architecture'))).toBe(false);
     expect(vol.existsSync(join(OUT_DIR, 'docs/HLD.md'))).toBe(true);
+  });
+
+  const doc = (file: string) => vol.readFileSync(join(OUT_DIR, 'docs', file), 'utf8') as string;
+
+  it('indexes every document it writes, and nothing it does not', async () => {
+    for (const preset of ['fullstack', undefined] as const) {
+      vol.reset();
+      seed();
+      const { generateDocs } = await import('../../cli/generators/docs.js');
+      await generateDocs('my-project', OUT_DIR, makeOptions({ preset }));
+      const linked = [...doc('README.md').matchAll(/^\| \[[^\]]+\]\(([^)]+)\)/gm)].map((m) => m[1].replace(/\/$/, ''));
+      const written = vol.readdirSync(join(OUT_DIR, 'docs')).map(String).filter((file) => file !== 'README.md');
+      expect(linked.sort(), String(preset)).toEqual(written.sort());
+    }
+  });
+
+  it('says in the runbook how this deployment is undone', async () => {
+    const runbook = async (overrides: Partial<CliOptions>) => {
+      vol.reset();
+      seed();
+      const { generateDocs } = await import('../../cli/generators/docs.js');
+      await generateDocs('my-project', OUT_DIR, makeOptions(overrides));
+      expect(doc('runbook.md')).not.toMatch(/\{\{|<!--/);
+      return doc('runbook.md');
+    };
+    const seam = await runbook({});
+    expect(seam).toContain('rollback-production-web.yml');
+    expect(seam).toContain('Convex functions and the data they changed stay as they are');
+    const hosted = await runbook({ deployment: 'vercel' });
+    expect(hosted).not.toContain('rollback-production-web.yml');
+    expect(hosted).toContain("host's dashboard");
+    expect(await runbook({ deployment: 'none' })).toContain('No workflow deploys the web app yet.');
+  });
+
+  it('writes the manifest at the root, and points agents at `backbone unit`', async () => {
+    seed();
+    const { generateDocs } = await import('../../cli/generators/docs.js');
+    await generateDocs('my-project', OUT_DIR, makeOptions());
+    expect(vol.readFileSync(join(OUT_DIR, 'manifest.yaml'), 'utf8')).toMatch(/^manifesto: "\d+\.\d+"$/m);
+    expect(vol.readFileSync(join(OUT_DIR, 'CLAUDE.md'), 'utf8')).toContain('npx @monkilabs/backbone unit <path>');
   });
 
   describe('translation style', () => {
@@ -239,11 +287,10 @@ describe('selectDocBlocks', () => {
 
   it('applies to every docs template the generator writes', async () => {
     vol.fromJSON({
-      [join(DOCS_DIR, 'README.md')]: '# Docs index',
       [join(DOCS_DIR, 'HLD.md')]: '# HLD',
       [join(DOCS_DIR, 'LLD.md')]: '# LLD',
       [join(DOCS_DIR, 'env-vars-management.md')]: template,
-      ...STYLE_TEMPLATES,
+      ...SHIPPED,
       [join(OUT_DIR, '.keep')]: '',
     });
     const { generateDocs } = await import('../../cli/generators/docs.js');

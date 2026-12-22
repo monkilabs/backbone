@@ -1,0 +1,11 @@
+# Which version of the manifesto for LLM-driven development this project
+# follows, and its own choices. Agents and tools look for this file.
+manifesto: "0.1"
+language: typescript   # a second language needs a decision record
+
+# A rule this project does not follow yet. Each entry needs all four fields.
+#   - rule: 8
+#     owner: jana
+#     reason: The acceptance tests came from the session that wrote the code.
+#     until: 2027-03-31
+exceptions: []

@@ -43,7 +43,8 @@ function compliantRepo(): Record<string, string> {
     [`${DIR}/.gitignore`]: 'node_modules\n.env\n.env.local\n',
     [`${DIR}/.env.d/README.md`]: 'env docs',
     [`${DIR}/docs/index.md`]: 'docs',
-    [`${DIR}/.mcp.json`]: '{}',
+    [`${DIR}/.opencastle/config.json`]: '{}',
+    [`${DIR}/manifest.yaml`]: 'manifesto: "0.1"\n',
     [`${DIR}/.githooks/pre-push`]: '#!/bin/sh',
     [`${DIR}/.github/dependabot.yml`]: 'version: 2',
     [`${DIR}/coverage-baseline.json`]: '{}',
@@ -180,8 +181,24 @@ describe('runChecks', () => {
     expect(resultById(report.results, 'git-hooks').passed).toBe(true);
   });
 
-  // A repo that hasn't migrated yet is covered, not unprotected — but the
-  // Renovate app is uninstalled org-wide, so the detail has to say so.
+  it('takes either .opencastle/ or a .mcp.json of the repo\'s own as the agent layer', async () => {
+    vol.fromJSON(compliantRepo());
+    vol.rmSync(`${DIR}/.opencastle`, { recursive: true });
+    expect(resultById((await runChecks(DIR)).results, 'agent-layer').passed).toBe(false);
+    vol.writeFileSync(`${DIR}/.mcp.json`, '{}');
+    expect(resultById((await runChecks(DIR)).results, 'agent-layer').passed).toBe(true);
+  });
+
+  it('wants a manifest.yaml that names a manifesto version', async () => {
+    vol.fromJSON(compliantRepo());
+    vol.writeFileSync(`${DIR}/manifest.yaml`, '# manifesto: "0.1"\nmanifesto:\nlanguage: typescript\n');
+    const result = resultById((await runChecks(DIR)).results, 'manifest');
+    expect(result.passed).toBe(false);
+    expect(result.detail).toContain('names no `manifesto` version');
+  });
+
+  // A repo that hasn't migrated yet is covered, not unprotected — but where
+  // the Renovate app is not installed, nothing in the repo shows it.
   it('passes dependency-updates on a legacy renovate.json, with a migration note', async () => {
     const files = compliantRepo();
     vol.fromJSON(files);
@@ -195,7 +212,7 @@ describe('runChecks', () => {
   it('treats recommended failures as non-blocking', async () => {
     const files = compliantRepo();
     vol.fromJSON(files);
-    vol.unlinkSync(`${DIR}/.mcp.json`);
+    vol.unlinkSync(`${DIR}/manifest.yaml`);
     vol.unlinkSync(`${DIR}/.github/dependabot.yml`);
     const report = await runChecks(DIR);
     expect(report.requiredFailed).toBe(0);
@@ -209,7 +226,7 @@ describe('formatReport', () => {
     const output = formatReport(await runChecks(DIR));
     expect(output).toContain('Required:');
     expect(output).toContain('Recommended:');
-    expect(output).toContain('PASS — the repo meets the minimal MonkiLabs requirements.');
+    expect(output).toContain('PASS — the repo meets the baseline.');
   });
 
   it('renders FAIL with failure details', async () => {

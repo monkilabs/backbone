@@ -24,6 +24,7 @@ const RESERVED_PROJECT_NAMES = new Set([
   'node_modules', 'dist', 'build', 'test', 'src', 'lib',
   'bin', 'tmp', 'temp', 'cache', 'coverage',
   'check', // subcommand
+  'unit', // subcommand
 ]);
 
 /** Returns true if the name passes the regex and is not a reserved name. */
