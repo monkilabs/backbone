@@ -85,37 +85,13 @@ describe('generateEnvSetup', () => {
     expect(env).toMatch(/^TOLGEE_API_KEY=$/m);
   });
 
-  it('composes .mcp.json from selections with envFile scoping', async () => {
+  // `opencastle init` writes it from the same stack. A second list from here
+  // differed from its defaults, so its `sync --check` failed right after init.
+  it('leaves .mcp.json to the agent layer', async () => {
     seedOutDir();
     const { generateEnvSetup } = await import('../../cli/generators/env-setup.js');
     await generateEnvSetup('my-project', OUT_DIR, makeOptions());
-
-    const mcp = JSON.parse(vol.readFileSync(join(OUT_DIR, '.mcp.json'), 'utf8') as string) as {
-      mcpServers: Record<string, { envFile?: string; url?: string }>;
-    };
-    expect(Object.keys(mcp.mcpServers)).toEqual(
-      expect.arrayContaining(['Convex', 'Nx', 'Playwright', 'chrome-devtools', 'Resend', 'Stripe']),
-    );
-    expect(mcp.mcpServers['Resend']?.envFile).toBe('.env.d/mcp-resend.env');
-    expect(mcp.mcpServers['Stripe']?.url).toBe('https://mcp.stripe.com');
-  });
-
-  it('drops Convex/Resend/Stripe MCPs when deselected', async () => {
-    seedOutDir();
-    const { generateEnvSetup } = await import('../../cli/generators/env-setup.js');
-    await generateEnvSetup('my-project', OUT_DIR, makeOptions({
-      backend: 'supabase',
-      payments: 'none',
-      packages: { uiLib: true, emailLib: false, llmLib: false },
-    }));
-
-    const mcp = JSON.parse(vol.readFileSync(join(OUT_DIR, '.mcp.json'), 'utf8') as string) as {
-      mcpServers: Record<string, unknown>;
-    };
-    expect(mcp.mcpServers['Convex']).toBeUndefined();
-    expect(mcp.mcpServers['Resend']).toBeUndefined();
-    expect(mcp.mcpServers['Stripe']).toBeUndefined();
-    expect(mcp.mcpServers['Nx']).toBeDefined();
+    expect(vol.existsSync(join(OUT_DIR, '.mcp.json'))).toBe(false);
   });
 
   // Self-hosted service definitions are the infrastructure's,

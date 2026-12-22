@@ -344,12 +344,12 @@ export async function create(options: CliOptions): Promise<void> {
       spinner.stop('Sentry config created');
     }
 
-    // Env + agent tooling (composed from all selected options, so it runs
+    // Local env (composed from all selected options, so it runs
     // after every option-specific generator).
     if (options.monorepo === 'nx' && options.framework === 'nextjs') {
-      spinner.start('Generating env + MCP setup…');
+      spinner.start('Generating env setup…');
       await generateEnvSetup(options.projectName, tempDir, options);
-      spinner.stop('Env + MCP setup created');
+      spinner.stop('Env setup created');
     }
 
     // Always-on generators
