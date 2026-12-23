@@ -150,7 +150,7 @@ What only a server can do is left out: the Content-Security-Policy with its nonc
 
 ### Naming the web app
 
-`--app-name universe` puts the web app in `apps/universe`, its browser tests in `apps/universe-e2e`, and uses the name in every target, workflow and document. A repository that will hold more than one site can so start with a name that says which one this is.
+`--app-name universe` puts the web app in `apps/universe`, its browser tests in `apps/universe-e2e`, and uses the name in every target, workflow and document. Use it when the repository will hold more than one site.
 
 ## Add a unit
 
