@@ -2,7 +2,7 @@ import { loadTolgeeContext, redactToken, tolgeeRequest, USER_AGENT } from '../cl
 import { FakeTolgee, jsonResponse, trapExit } from './fake-tolgee';
 
 describe('redactToken', () => {
-  const TOKEN = 'tgpak_gjpteyrwovzww5jwm5rdemtkgbwwky3qoazxcnleofygk';
+  const TOKEN = 'tgpak_test_not_a_real_key';
   const originalToken = process.env.TOLGEE_API_KEY;
 
   beforeEach(() => {
