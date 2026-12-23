@@ -169,9 +169,35 @@ password-reset/
 └── src/           # the code, and its own unit tests — the part you can delete
 ```
 
-`--risk` sets how much it asks for: a `critical` or `standard` unit gets requirements and acceptance tests, and a `low` one gets a purpose and a contract. In a folder that already has code, the command adds the spec, contract, tests and record around it. It never overwrites a file, and it refuses an ID or a requirement prefix that another unit uses. A unit's ID comes from its path, without the folders that only group (`apps`, `packages`, `src`, `units`): `packages/features/src/password-reset` is `features.password-reset`. It works in any repository with a root `package.json`.
+`--risk` sets how much it asks for: a `critical` or `standard` unit gets requirements and acceptance tests, and a `low` one gets a purpose and a contract. Every spec also asks what the unit stores and under which name, because code that is written again would otherwise pick another one and lose the data. In a folder that already has code, the command adds the spec, contract, tests and record around it. It never overwrites a file, and it refuses an ID or a requirement prefix that another unit uses. A unit's ID comes from its path, without the folders that only group (`apps`, `packages`, `src`, `units`): `packages/features/src/password-reset` is `features.password-reset`. It works in any repository with a root `package.json`.
 
 An Nx + Next.js scaffold is ready for units: `manifest.yaml` says which version of the manifesto for LLM-driven development it follows, and `docs/` holds skeletons for what no single unit can say (design, glossary, quality targets, data and threats, runbook). After `opencastle init`, agents know how to work with a `SPEC.md`, and the generated CI fails a pull request whose spec and tests disagree.
+
+## Share a spec between apps
+
+Two apps that need the same behaviour don't have to share code. They can share the spec and its tests, and each proves that its own code passes. That also works when their databases, tables or languages differ, or when one of them changed its copy on purpose.
+
+The package ships one shared spec so far, `rate-limit`: at most so many attempts by one key in a length of time. The Convex backend that Backbone scaffolds follows it.
+
+| | |
+|---|---|
+| The spec | `node_modules/@monkilabs/backbone/src/specs/rate-limit/SPEC.md` |
+| Its tests | `rateLimitCases`, from `@monkilabs/backbone/specs/rate-limit` |
+
+Install Backbone as a dev dependency at an exact version, write a small adapter around your own limiter, and run the cases with the test runner you have:
+
+```ts
+import { rateLimitCases, type RateLimiter } from '@monkilabs/backbone/specs/rate-limit';
+
+/** Your limiter, with an empty store and a clock the tests can set. */
+function newLimiter(): RateLimiter { /* … */ }
+
+describe('the shared rate-limit spec', () => {
+  it.each(rateLimitCases.map((test) => [test.title, test] as const))('%s', (_title, test) => test.run(newLimiter()));
+});
+```
+
+The cases need Node and nothing else. They import no test runner, so they work in Jest, Vitest and `node:test`, and they load with `import` and with `require`. A failure says which attempt went wrong, at what time, and what the spec expects.
 
 ## Check an existing repo
 
