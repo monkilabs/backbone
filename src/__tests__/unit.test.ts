@@ -90,6 +90,8 @@ describe('backbone unit', () => {
       expect(parseUnitArgs([path], root), path).toMatchObject(expected);
     }
     expect(parseUnitArgs(['packages/billing'], root)).toMatchObject({ id: 'billing', prefix: 'BILL' });
+    // A folder that only groups units is no part of what a unit is called.
+    expect(parseUnitArgs(['apps/universe/src/units/solar-system'], root)).toMatchObject({ id: 'universe.solar-system' });
   });
 
   it('prints its usage for --help', async () => {

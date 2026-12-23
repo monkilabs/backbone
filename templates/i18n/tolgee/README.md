@@ -148,12 +148,11 @@ translations with whatever the files hold.
 4. Add a row for it to the register map in `docs/translation-style.md`.
 5. Pull with `--min-coverage=0` once translations exist.
 
-This covers the web app. The mobile app's copy (with the preset,
-`apps/mobile/src/i18n/messages.en.ts`) and the email templates in
-`packages/email` stay English: the email package serves English for any
-locale it does not list (`normalizeLocale()` in its `templates.ts`), and
-Convex falls back to `en` for a user with no saved locale. Translate them
-separately when the language should reach them too.
+This covers the web app. Other text stays English until you translate it
+separately, if the project has any: a mobile app's copy (with the preset,
+`apps/mobile/src/i18n/messages.en.ts`) and the email templates (`packages/email`
+serves English for any locale that `normalizeLocale()` in its `templates.ts`
+does not list, and a user with no saved locale counts as `en`).
 
 ## Adding a new project
 

@@ -10,7 +10,7 @@ import {
 const workspaceRoot = path.resolve(__dirname, '..', '..', '..');
 
 describe('I18N_PROJECTS registry', () => {
-  it('registers the web project', () => {
+  it('registers the web app', () => {
     expect(Object.keys(I18N_PROJECTS)).toEqual(['web']);
   });
 
@@ -63,7 +63,7 @@ describe('getProjectConfig', () => {
 
   it('throws on unknown project with a helpful message listing known names', () => {
     expect(() => getProjectConfig('nope')).toThrow(/Unknown i18n project: "nope"/);
-    expect(() => getProjectConfig('nope')).toThrow(/web/);
+    expect(() => getProjectConfig('nope')).toThrow(Object.keys(I18N_PROJECTS).join(', '));
   });
 });
 

@@ -56,9 +56,12 @@ export class UnitError extends Error {
   }
 }
 
+/** Folders that only group units, and say nothing about one. */
+const GROUPING_DIRS = new Set(['apps', 'packages', 'src', 'units']);
+
 /** `packages/features/src/password-reset` → `features.password-reset`. */
 function idFromPath(path: string): string {
-  const parts = path.split('/').filter((part) => !['apps', 'packages', 'src'].includes(part));
+  const parts = path.split('/').filter((part) => !GROUPING_DIRS.has(part));
   return parts.join('.');
 }
 
