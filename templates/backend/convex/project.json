@@ -13,8 +13,7 @@
     "coverage": {
       "executor": "nx:run-commands",
       "options": {
-        "command": "npx jest --config=convex/jest.config.ts --coverage",
-        "env": { "NODE_OPTIONS": "--max-old-space-size=4096" }
+        "command": "npx jest --config=convex/jest.config.ts --coverage"
       },
       "outputs": ["{workspaceRoot}/coverage/convex"]
     },
