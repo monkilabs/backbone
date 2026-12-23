@@ -187,9 +187,11 @@ jobs:
         if: steps.gate.outputs.verdict == 'run'
         run: npx nx build web --skip-nx-cache
         env:
+          # >>> convex-url
           # Loopback, as in the Test job's build: the throwaway backend's
           # address, never a shared deployment's.
           NEXT_PUBLIC_CONVEX_URL: 'http://127.0.0.1:3210'
+          # <<< convex-url
           NEXT_PUBLIC_SITE_URL: ${{ vars.NEXT_PUBLIC_SITE_URL || 'http://localhost:3000' }}
 
       # The projects the gate chose, by name. Never `nx affected` again: a
@@ -204,7 +206,9 @@ jobs:
           rm -f dist/.playwright/apps/web-e2e/results.json
           npx nx run web-e2e:e2e:ci --skip-nx-cache --output-style=stream -- --max-failures=5
         env:
+          # >>> convex-url
           NEXT_PUBLIC_CONVEX_URL: 'http://127.0.0.1:3210'
+          # <<< convex-url
           NEXT_PUBLIC_SITE_URL: ${{ vars.NEXT_PUBLIC_SITE_URL || 'http://localhost:3000' }}
           FORCE_COLOR: '1'
 

@@ -94,7 +94,7 @@ describe('generateGithubActions', () => {
 
   it('does NOT include Convex deploy step when backend is supabase', async () => {
     const { generateGithubActions } = await import('../../cli/generators/github-actions.js');
-    await generateGithubActions('my-project', OUT_DIR, makeOptions({ backend: 'supabase' }));
+    await generateGithubActions('my-project', OUT_DIR, makeOptions({ backend: 'supabase', deployment: 'vercel' }));
 
     const content = vol.readFileSync(
       join(OUT_DIR, '.github', 'workflows', 'deploy.yml'),
@@ -107,14 +107,25 @@ describe('generateGithubActions', () => {
 
   it('does NOT include a deployment step when deployment is none', async () => {
     const { generateGithubActions } = await import('../../cli/generators/github-actions.js');
-    await generateGithubActions('my-project', OUT_DIR, makeOptions({ backend: 'supabase', deployment: 'none' }));
+    await generateGithubActions('my-project', OUT_DIR, makeOptions({ backend: 'convex', deployment: 'none' }));
 
     const content = vol.readFileSync(
       join(OUT_DIR, '.github', 'workflows', 'deploy.yml'),
       'utf8',
     ) as string;
+    expect(content).toContain('npx convex deploy');
     expect(content).not.toContain('Deploy to Dokku');
     expect(content).not.toContain('DOKKU_DEPLOY_SSH_KEY');
+  });
+
+  it.each([
+    ['supabase', 'none'],
+    ['drizzle', 'cloudflare'],
+    ['none', 'none'],
+  ] as const)('writes no deploy workflow when it would deploy nothing (%s, %s)', async (backend, deployment) => {
+    const { generateGithubActions } = await import('../../cli/generators/github-actions.js');
+    await generateGithubActions('my-project', OUT_DIR, makeOptions({ backend, deployment }));
+    expect(vol.existsSync(join(OUT_DIR, '.github', 'workflows', 'deploy.yml'))).toBe(false);
   });
 
   it('includes if-guard for CONVEX_DEPLOY_KEY when backend is convex', async () => {

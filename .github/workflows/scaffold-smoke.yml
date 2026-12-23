@@ -18,11 +18,11 @@ concurrency:
 jobs:
   # Picks the variants a change needs. src/, templates/, bin/, assets/ and this
   # workflow decide what a scaffold contains and how the CLI writes it: those
-  # run all six. Anything else (a dependency bump, the other workflows) runs one
-  # variant, which still packs the CLI, scaffolds, and installs, lints,
+  # run all seven. Anything else (a dependency bump, the other workflows) runs
+  # one variant, which still packs the CLI, scaffolds, and installs, lints,
   # type-checks, tests and builds the result: about 2 ARM minutes against about
-  # 20 for all six. A change to docs and this repository's own agent files
-  # only runs none: the set ci.yml skips. A manual run runs all six.
+  # 23 for all seven. A change to docs and this repository's own agent files
+  # only runs none: the set ci.yml skips. A manual run runs all seven.
   plan:
     if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     name: Plan
@@ -53,6 +53,9 @@ jobs:
           # in two languages, so the second catalog, the Tolgee scripts and
           # their tests, and the translation workflows are linted, type-checked
           # and tested.
+          # static-site: the web app exported to files, without a backend, under
+          # its own name and in two languages; its browser tests run against
+          # those files.
           # nx-astro: its typecheck target is `astro check`, which nothing else
           # here runs; off the rich-CI path (no workflow-YAML guard, no features
           # package). nx-next-supabase-dokku: the Supabase auth pages and the
@@ -66,6 +69,7 @@ jobs:
           all='[
             {"name": "fullstack", "args": "--preset fullstack", "convex": true, "e2e": true},
             {"name": "fullstack-lean", "args": "--preset fullstack --mobile none --payments none --locales en,cs", "convex": true},
+            {"name": "static-site", "args": "--monorepo nx --framework nextjs --backend none --cms none --testing playwright --deployment github-pages --mobile none --packages ui --payments none --observability none --locales en,cs --app-name star-atlas", "app": "star-atlas", "e2e": true, "no-features": true},
             {"name": "nx-astro", "args": "--monorepo nx --framework astro --backend supabase --cms none --testing playwright --deployment none --mobile none --packages none --payments none --observability none", "simple-ci": true, "no-features": true},
             {"name": "nx-next-supabase-dokku", "args": "--monorepo nx --framework nextjs --backend supabase --cms none --testing playwright --deployment dokku --mobile none --packages ui --payments none --observability none", "no-features": true},
             {"name": "nx-next-prisma", "args": "--monorepo nx --framework nextjs --backend prisma --cms none --testing playwright --deployment none --mobile none --packages ui --payments none --observability none", "no-features": true},
@@ -109,9 +113,9 @@ jobs:
     timeout-minutes: 30
     strategy:
       fail-fast: false
-      # At most three runners at once, so a template change does not take six
+      # At most three runners at once, so a template change does not take seven
       # of the 20 jobs the plan allows at a time. The two longest variants are
-      # first, so all six still finish in about one fullstack run.
+      # first, so all seven still finish in about one fullstack run.
       max-parallel: 3
       matrix:
         include: ${{ fromJSON(needs.plan.outputs.variants) }}
@@ -119,6 +123,8 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
+      # The CLI's own floor (`engines`). The project it makes asks for a newer
+      # one, set up below.
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: 22
@@ -162,14 +168,49 @@ jobs:
         # `backbone unit` in a real scaffold, from the packed CLI: every step
         # below lints, type-checks, tests and builds what it wrote.
         working-directory: ${{ runner.temp }}/smoke-app
+        env:
+          APP: ${{ matrix.app || 'web' }}
         run: |
-          if [ -d packages/features ]; then dir=packages/features/src; else dir=apps/web/src; fi
+          if [ -d packages/features ]; then dir=packages/features/src; else dir="apps/$APP/src"; fi
           ../backbone-cli/node_modules/.bin/backbone unit "$dir/smoke-unit" --risk critical --owner smoke
+
+      - name: Set up the Node.js the scaffold asks for
+        if: ${{ !matrix.scaffold-only }}
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: 24
 
       - name: Install generated dependencies
         if: ${{ !matrix.scaffold-only }}
         working-directory: ${{ runner.temp }}/smoke-app
         run: npm install --no-audit --no-fund
+
+      - name: Add a component test to the UI package
+        # Jest used to skip a .tsx test in a package without a word, and to
+        # refuse a package that ships only ES modules, as next-intl does. The
+        # listing is what proves it runs: a skipped file fails nothing.
+        if: ${{ !matrix.scaffold-only && !matrix.simple-ci }}
+        working-directory: ${{ runner.temp }}/smoke-app/packages/ui
+        run: |
+          mkdir -p src/__tests__
+          cat > src/__tests__/smoke-component.test.tsx <<'TEST'
+          import { render, screen } from '@testing-library/react';
+          // eslint-disable-next-line @nx/enforce-module-boundaries -- the point is to load it
+          import { NextIntlClientProvider, useTranslations } from 'next-intl';
+
+          const Hello = () => <p>{useTranslations()('hello')}</p>;
+
+          test('renders with a package that ships only ES modules', () => {
+            render(
+              <NextIntlClientProvider locale="en" messages={{ hello: 'Hi' }} timeZone="UTC">
+                <Hello />
+              </NextIntlClientProvider>,
+            );
+            expect(screen.getByText('Hi')).toBeTruthy();
+          });
+          TEST
+          npx jest --listTests > "$RUNNER_TEMP/ui-tests"
+          grep -q smoke-component "$RUNNER_TEMP/ui-tests"
 
       - name: Lint generated project
         if: ${{ !matrix.scaffold-only }}
@@ -251,7 +292,7 @@ jobs:
       # backend with sign-in keys, an email catcher and a seeded user, so the
       # session specs sign in and sign up for real (MON-784).
       - name: Start the scaffold's throwaway Convex backend
-        if: ${{ matrix.e2e }}
+        if: ${{ matrix.e2e && matrix.convex }}
         working-directory: ${{ runner.temp }}/smoke-app
         run: bash scripts/e2e-backend.sh
 
@@ -260,5 +301,7 @@ jobs:
         working-directory: ${{ runner.temp }}/smoke-app
         env:
           NEXT_PUBLIC_CONVEX_URL: http://127.0.0.1:3210
-        # The ci configuration starts `next start` from the build above.
-        run: npx nx e2e web-e2e --configuration=ci
+          APP: ${{ matrix.app || 'web' }}
+        # The ci configuration serves the build above: with `next start`, or as
+        # plain files where the scaffold is a static export.
+        run: npx nx e2e "$APP-e2e" --configuration=ci

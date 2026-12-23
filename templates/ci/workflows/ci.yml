@@ -190,11 +190,13 @@ jobs:
       - name: Build affected projects
         run: npx tsx scripts/nx-affected.ts --target=build --base=origin/main --head=HEAD
         env:
+          # >>> convex-url
           # Required at module init, never contacted by a build. Loopback, so it
           # can never reach a real deployment: a repo-level variable would point
           # PR CI at whatever plane it names, and a made-up cloud name could be
           # claimed by someone else.
           NEXT_PUBLIC_CONVEX_URL: 'http://127.0.0.1:3210'
+          # <<< convex-url
           NEXT_PUBLIC_SITE_URL: ${{ vars.NEXT_PUBLIC_SITE_URL || 'http://localhost:3000' }}
 
       # The same two paths, in the same order, as setup-nx's restore:

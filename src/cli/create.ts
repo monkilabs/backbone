@@ -34,8 +34,10 @@ import { generateSharedLibs } from './generators/shared-libs.js';
 import { generateEnvSetup } from './generators/env-setup.js';
 import { generateDocs } from './generators/docs.js';
 import { generateI18n } from './generators/i18n.js';
+import { generateGithubPages } from './generators/github-pages.js';
+import { renameWebApp } from './generators/app-name.js';
 import { appLocales, isMultiLanguage } from './locales.js';
-import { isValidProjectName, type CliOptions } from './types.js';
+import { appNameProblem, DEFAULT_APP_NAME, isValidProjectName, type CliOptions } from './types.js';
 
 const NX_CLEANUP_DIRS = ['apps', 'packages', 'backend', 'convex', 'supabase', 'templates', 'docs'];
 
@@ -140,6 +142,25 @@ export async function create(options: CliOptions): Promise<void> {
     );
   }
 
+  if (options.deployment === 'github-pages') {
+    const needs: string[] = [];
+    if (options.monorepo !== 'nx') needs.push('--monorepo nx');
+    if (options.framework !== 'nextjs') needs.push('--framework nextjs');
+    if (options.backend !== 'none') needs.push('--backend none');
+    if (options.payments !== 'none') needs.push('--payments none');
+    if (options.observability !== 'none') needs.push('--observability none');
+    if (needs.length > 0) {
+      throw new Error(
+        'GitHub Pages hands out plain files and runs no server, so the web app is a static export. ' +
+        `Add ${needs.join(' ')}, or choose another deployment.`,
+      );
+    }
+  }
+
+  const appName = options.appName ?? DEFAULT_APP_NAME;
+  const problem = appNameProblem(appName);
+  if (problem) throw new Error(`Invalid app name "${appName}": ${problem}.`);
+
   if (options.preset === 'fullstack') {
     const violations: string[] = [];
     if (options.monorepo !== 'nx') violations.push(`monorepo must be "nx" (got "${options.monorepo}")`);
@@ -181,6 +202,7 @@ export async function create(options: CliOptions): Promise<void> {
     //    locale: it copies the final en.json)
     // 4. CMS, Testing, Vitest, Deployment — independent of each other
     // 5. Always-on: GitHub Actions, README
+    //    (then renameWebApp, which rewrites what all of the above wrote)
     // 6. Cleanup: removeNxProjectFiles (turborepo mode only)
 
     // Monorepo
@@ -252,7 +274,7 @@ export async function create(options: CliOptions): Promise<void> {
       spinner.start('Generating Drizzle ORM setup…');
       await generateDrizzle(options.projectName, tempDir, options);
       spinner.stop('Drizzle ORM setup created');
-    } else {
+    } else if (options.backend !== 'none') {
       throw new Error(`Unsupported backend option: ${options.backend as string}`);
     }
 
@@ -328,6 +350,10 @@ export async function create(options: CliOptions): Promise<void> {
       spinner.start('Generating Dokku config…');
       await generateDokku(options.projectName, tempDir, options);
       spinner.stop('Dokku config created');
+    } else if (options.deployment === 'github-pages') {
+      spinner.start('Generating static export…');
+      await generateGithubPages(options.projectName, tempDir, options);
+      spinner.stop('Static export created');
     }
 
     // Payments
@@ -366,6 +392,14 @@ export async function create(options: CliOptions): Promise<void> {
     spinner.start('Generating README…');
     await generateReadme(options.projectName, tempDir, options);
     spinner.stop('README created');
+
+    // The generators all write apps/web. Its own name comes last, so that it
+    // reaches every file that names the app.
+    if (appName !== DEFAULT_APP_NAME) {
+      spinner.start('Naming the web app…');
+      await renameWebApp(tempDir, appName);
+      spinner.stop(`Web app is apps/${appName}`);
+    }
 
     // Clean up Nx-specific project.json files in Turborepo mode
     if (options.monorepo === 'turborepo') {
@@ -441,7 +475,7 @@ export async function create(options: CliOptions): Promise<void> {
             `  ${options.monorepo === 'nx' ? 'npx nx run convex:dev' : 'npx convex dev'}   # terminal 1 — backend + codegen`,
           ]
         : []),
-      `  ${options.monorepo === 'nx' ? 'npx nx serve web' : 'npx turbo dev'}`,
+      `  ${options.monorepo === 'nx' ? `npx nx serve ${appName}` : 'npx turbo dev'}`,
       // Every Nx scaffold pins opencastle as a devDependency; `--no` runs that
       // copy and never downloads another.
       ...(options.monorepo === 'nx'

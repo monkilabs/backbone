@@ -1,5 +1,6 @@
 import { parseArgs } from 'node:util';
 import {
+  appNameProblem,
   PRESETS,
   type CliOptions,
   type PackageOptions,
@@ -32,10 +33,10 @@ export interface ParsedCliArgs {
 const ENUM_FLAGS = {
   monorepo: ['nx', 'turborepo'],
   framework: ['nextjs', 'astro'],
-  backend: ['convex', 'supabase', 'prisma', 'drizzle'],
+  backend: ['convex', 'supabase', 'prisma', 'drizzle', 'none'],
   cms: ['sanity', 'contentful', 'strapi', 'none'],
   testing: ['playwright', 'cypress'],
-  deployment: ['vercel', 'netlify', 'cloudflare', 'dokku', 'none'],
+  deployment: ['vercel', 'netlify', 'cloudflare', 'dokku', 'github-pages', 'none'],
   mobile: ['ionic', 'expo', 'none'],
   payments: ['stripe', 'none'],
   observability: ['sentry', 'none'],
@@ -71,10 +72,14 @@ Options:
                                --preset fullstack --mobile none
   --monorepo nx|turborepo
   --framework nextjs|astro
-  --backend convex|supabase|prisma|drizzle
+  --backend convex|supabase|prisma|drizzle|none
+                               none: the site stores nothing
   --cms sanity|contentful|strapi|none
   --testing playwright|cypress
-  --deployment vercel|netlify|cloudflare|dokku|none
+  --deployment vercel|netlify|cloudflare|dokku|github-pages|none
+                               github-pages makes the web app a static export:
+                               plain files, so --backend none, --payments none,
+                               --observability none (Nx + Next.js only)
   --mobile ionic|expo|none
   --packages <list>            Comma-separated: ui,email,llm — or none
                                (ui is required with --framework nextjs)
@@ -87,6 +92,9 @@ Options:
                                catalog per language, locale routing, the
                                Tolgee sync scripts and the translation
                                workflows (Nx + Next.js only).
+  --app-name <name>            The web app's folder in apps/ and its Nx project
+                               name; its browser tests are <name>-e2e.
+                               Default: web
   --setup-db                   After scaffolding, run \`npm install\` and
                                \`npm run db:setup\` in the new project: a local
                                Convex backend with its sign-in keys, no Convex
@@ -142,6 +150,7 @@ export function parseCliArgs(argv: string[]): ParsedCliArgs {
         payments: { type: 'string' },
         observability: { type: 'string' },
         locales: { type: 'string' },
+        'app-name': { type: 'string' },
         'setup-db': { type: 'boolean', default: false },
         admin: { type: 'string' },
         yes: { type: 'boolean', short: 'y', default: false },
@@ -195,6 +204,13 @@ export function parseCliArgs(argv: string[]): ParsedCliArgs {
     } catch (err) {
       throw new UsageError(`Invalid --locales "${localesRaw}": ${err instanceof Error ? err.message : String(err)}`);
     }
+  }
+
+  const appName = values['app-name'] as string | undefined;
+  if (appName !== undefined) {
+    const problem = appNameProblem(appName);
+    if (problem) throw new UsageError(`Invalid --app-name "${appName}": ${problem}.`);
+    provided.appName = appName;
   }
 
   const admin = values['admin'] as string | undefined;

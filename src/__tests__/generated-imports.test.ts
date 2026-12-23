@@ -159,7 +159,7 @@ function stack(monorepo: MonorepoChoice, framework: FrameworkChoice, backend: Ba
   };
 }
 
-const BACKENDS: BackendChoice[] = ['convex', 'supabase', 'prisma', 'drizzle'];
+const BACKENDS: BackendChoice[] = ['convex', 'supabase', 'prisma', 'drizzle', 'none'];
 const COMBINATIONS: Combination[] = [
   ...(['nx', 'turborepo'] as const).flatMap((monorepo) =>
     (['nextjs', 'astro'] as const).flatMap((framework) =>
@@ -169,6 +169,11 @@ const COMBINATIONS: Combination[] = [
         .map((backend) => stack(monorepo, framework, backend)),
     ),
   ),
+  // The export replaces part of the web template, and removes what needs a server.
+  {
+    name: 'static site',
+    options: { ...stack('nx', 'nextjs', 'none').options, projectName: 'static-site', deployment: 'github-pages', locales: ['en', 'cs'] },
+  },
   { name: 'fullstack preset', options: { ...PRESETS.fullstack, projectName: 'preset-app', preset: 'fullstack' } },
   // The Tolgee scripts and their tests import each other by relative path.
   {

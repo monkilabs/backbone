@@ -16,6 +16,9 @@ function buildEnvExample(projectName: string, options: CliOptions): string {
     '',
     '# --- Web app: build-time (NEXT_PUBLIC_*, baked into the client bundle) ---',
     `NEXT_PUBLIC_SITE_URL=http://localhost:3000`,
+    ...(options.deployment === 'github-pages'
+      ? ['# The path the site is served under. deploy.yml sets it; locally there is none.', 'NEXT_PUBLIC_BASE_PATH=']
+      : []),
   ];
 
   if (options.backend === 'convex') {
@@ -32,7 +35,7 @@ function buildEnvExample(projectName: string, options: CliOptions): string {
       '# --- Mobile app: build-time (apps/mobile, Vite, VITE_* baked into bundle) ---',
       '# Vite only exposes vars prefixed with VITE_ to the client bundle, so the',
       '# mobile app mirrors the web NEXT_PUBLIC_* values under VITE_* names.',
-      'VITE_CONVEX_URL=',
+      ...(options.backend === 'convex' ? ['VITE_CONVEX_URL='] : []),
       'VITE_SITE_URL=http://localhost:3000',
     );
   }
@@ -98,7 +101,7 @@ function buildEnvExample(projectName: string, options: CliOptions): string {
   lines.push(
     '',
     `# Project: ${projectName} — see docs and .env.d/README.md for where`,
-    '# production values live (deploy platform, Convex dashboard, GitHub Actions).',
+    `# production values live (deploy platform, ${options.backend === 'convex' ? 'Convex dashboard, ' : ''}GitHub Actions).`,
     '',
   );
 

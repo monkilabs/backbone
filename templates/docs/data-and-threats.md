@@ -19,8 +19,10 @@ them. Update it in the pull request that stores new data or opens a new way in.
 
 | Who and what | What stops them | Proved by |
 |---|---|---|
+<!-- >>> auth -->
 | Someone guesses a sign-in code | … | … |
 | A user reads another user's data | … | … |
+<!-- <<< auth -->
 | A dependency turns malicious | … | … |
 
 *Proved by* names a test or a check, not a person.
