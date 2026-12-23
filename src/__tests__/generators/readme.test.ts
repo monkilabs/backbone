@@ -146,7 +146,8 @@ describe('generateReadme()', () => {
 
     it('links the translation style guide, and names no Tolgee sync with one language', async () => {
       const readme = await simpleReadme();
-      expect(readme).toContain('## Docs\n\n- [Translation style](docs/translation-style.md)');
+      expect(readme).toContain('[translation style](docs/translation-style.md)');
+      expect(readme).toContain('[docs/README.md](docs/README.md)');
       expect(readme).not.toContain('olgee');
       expect(readme).not.toContain('i18n-push.yml');
     });

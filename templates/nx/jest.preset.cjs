@@ -3,6 +3,9 @@
 const nxPreset = require('@nx/jest/preset').default;
 module.exports = {
 	...nxPreset,
+	// Nx's preset leaves out .tsx and .jsx, and Jest then skips component tests
+	// without a word: under passWithNoTests that is a green run of nothing.
+	moduleFileExtensions: ['ts', 'tsx', 'js', 'jsx', 'mts', 'mjs', 'cts', 'cjs', 'json', 'html'],
 	passWithNoTests: true,
 	coverageReporters: ['text', 'lcov', 'json-summary'],
 	// When `nx run-many --target=test` runs multiple projects in parallel, each

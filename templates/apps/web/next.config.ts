@@ -10,6 +10,11 @@ const nextConfig: NextConfig = {
   outputFileTracingRoot: join(import.meta.dirname, '../../'),
   // Names the framework to every scanner; scripts/verify-security-headers.mjs fails on it.
   poweredByHeader: false,
+  // Either of these, left on, makes `next dev` write an AGENTS.md of its own
+  // beside the instructions this repository already has. Dependabot proposes
+  // the upgrades the second one is about.
+  agentRules: false,
+  experimental: { agentUpgrade: false },
   async headers() {
     // src/proxy.ts builds each page's Content-Security-Policy from the backend
     // URLs this build inlines. Evaluated when the app is built, so a URL the

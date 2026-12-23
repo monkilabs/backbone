@@ -67,6 +67,7 @@ export async function collectOptions(
     { value: 'supabase', label: 'Supabase', hint: 'Postgres + Auth + Storage' },
     { value: 'prisma', label: 'Prisma', hint: 'Type-safe database ORM' },
     { value: 'drizzle', label: 'Drizzle ORM', hint: 'Type-safe SQL ORM with migrations' },
+    { value: 'none', label: 'None', hint: 'The site stores nothing' },
   ];
   if (framework !== 'astro') {
     backendOptions.unshift({ value: 'convex', label: 'Convex', hint: 'Real-time serverless backend' });
@@ -109,6 +110,10 @@ export async function collectOptions(
         { value: 'netlify', label: 'Netlify', hint: 'Web platform with serverless functions' },
         { value: 'cloudflare', label: 'Cloudflare', hint: 'Workers, Pages, and edge computing' },
         { value: 'dokku', label: 'Dokku', hint: 'self-hosted — signed image, deployed by digest' },
+        // Plain files: nothing on the server's side can come with them (create.ts).
+        ...(monorepo === 'nx' && framework === 'nextjs' && backend === 'none'
+          ? [{ value: 'github-pages' as const, label: 'GitHub Pages', hint: 'Static export: plain files, no server' }]
+          : []),
         { value: 'none', label: 'None', hint: 'No deployment config' },
       ],
     }),
@@ -156,7 +161,9 @@ export async function collectOptions(
     };
   }
 
-  const payments = await resolveOption<PaymentsChoice>(provided.payments, () =>
+  // A static site has no server to take a webhook or to report from.
+  const staticSite = deployment === 'github-pages';
+  const payments = await resolveOption<PaymentsChoice>(provided.payments ?? (staticSite ? 'none' : undefined), () =>
     clack.select<PaymentsChoice>({
       message: 'Select a payments integration:',
       options: [
@@ -166,7 +173,7 @@ export async function collectOptions(
     }),
   );
 
-  const observability = await resolveOption<ObservabilityChoice>(provided.observability, () =>
+  const observability = await resolveOption<ObservabilityChoice>(provided.observability ?? (staticSite ? 'none' : undefined), () =>
     clack.select<ObservabilityChoice>({
       message: 'Select an observability platform:',
       options: [
@@ -217,6 +224,7 @@ export async function collectOptions(
     payments,
     observability,
     locales: locales ?? DEFAULT_LOCALES,
+    ...(provided.appName !== undefined ? { appName: provided.appName } : {}),
     ...(provided.preset !== undefined ? { preset: provided.preset } : {}),
   };
 }

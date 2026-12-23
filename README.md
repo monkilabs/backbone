@@ -17,6 +17,11 @@ npx @monkilabs/backbone my-app --preset fullstack
 # Preset with overrides
 npx @monkilabs/backbone my-app --preset fullstack --mobile none --payments none
 
+# A static site: plain files on GitHub Pages, no backend
+npx @monkilabs/backbone my-site --monorepo nx --framework nextjs --backend none --cms none \
+  --testing playwright --deployment github-pages --mobile none --packages ui \
+  --payments none --observability none --app-name docs-site
+
 # The golden path with a working local database and you as its admin, no prompt
 npx @monkilabs/backbone my-app --preset fullstack --setup-db --admin you@example.com
 
@@ -79,13 +84,14 @@ Every prompt has a matching flag; any flag skips its prompt. `--preset` (or `--y
 ```
 --preset fullstack
 --monorepo nx|turborepo          --framework nextjs|astro
---backend convex|supabase|prisma|drizzle
+--backend convex|supabase|prisma|drizzle|none
 --cms sanity|contentful|strapi|none
 --testing playwright|cypress
---deployment vercel|netlify|cloudflare|dokku|none
+--deployment vercel|netlify|cloudflare|dokku|github-pages|none
 --mobile ionic|expo|none         --packages ui,email,llm|none
 --payments stripe|none           --observability sentry|none
 --locales en,cs                  # the web app's languages, default first (Nx + Next.js)
+--app-name <name>                # the web app's folder in apps/ and its Nx project (default: web)
 --setup-db [--admin <email>]     # Convex: install, then npm run db:setup
 -y, --yes
 ```
@@ -96,24 +102,26 @@ Every prompt has a matching flag; any flag skips its prompt. `--preset` (or `--y
 |----------|---------|
 | **Monorepo** | Nx, Turborepo |
 | **Framework** | Next.js, Astro |
-| **Backend** | Convex, Supabase, Prisma, Drizzle |
+| **Backend** | Convex, Supabase, Prisma, Drizzle, None |
 | **CMS** | Sanity, Contentful, Strapi, None |
 | **E2E Testing** | Playwright, Cypress |
-| **Deployment** | Vercel, Netlify, Cloudflare, Dokku, None |
+| **Deployment** | Vercel, Netlify, Cloudflare, Dokku, GitHub Pages (a static export), None |
 | **Mobile** | Ionic + Capacitor, Expo, None |
 | **Packages** | UI library (React), Email library (Resend), LLM library |
 | **Payments** | Stripe, None |
 | **Observability** | Sentry, None |
 | **Languages** | `en` (default), or a list such as `en,cs` (Nx + Next.js) |
+| **App name** | `web` (default), or your own with `--app-name` |
 
 Unit testing is included on every path: **Jest** (per-project configs) on Nx + Next.js workspaces, **Vitest** on Turborepo and Astro workspaces.
 
-Auth comes with the backend. Convex and Supabase bring an auth provider, so a Next.js app on either gets sign-in, sign-up and forgot-password pages, and sign-in links on its home page. Prisma and Drizzle are database layers only: a Next.js app on either gets none of those pages, and `apps/web/src/app/AuthNav.tsx` is an empty slot for the links of the auth you add.
+Auth comes with the backend. Convex and Supabase bring an auth provider, so a Next.js app on either gets sign-in, sign-up and forgot-password pages, and sign-in links on its home page. Prisma and Drizzle are database layers only, and `--backend none` stores nothing: a Next.js app on any of these gets none of those pages, and `apps/web/src/app/AuthNav.tsx` is an empty slot for the links of the auth you add.
 
 ### Incompatible combinations
 
 - **Astro** is not compatible with Ionic, Expo, Convex, or the UI library (all require React). The interactive CLI prevents these selections automatically.
 - **Next.js requires the UI library** — the web template's home and auth pages import `@ui` components.
+- **GitHub Pages needs Nx + Next.js, and nothing that runs on a server** — so `--backend none`, `--payments none` and `--observability none`. The CLI says which flag is missing.
 - **More than one language needs Nx + Next.js** — the catalogs, locale routing, Tolgee sync and translation workflows are written only there.
 
 ### Languages
@@ -129,6 +137,20 @@ Every Nx + Next.js app is wired for next-intl, with ICU messages in `apps/web/me
 Until the first pull brings real translations, every added catalog holds English copies, so a default locale other than `en` serves English at `/`. List `en` first until translations land, or expect that.
 
 Every Nx + Next.js scaffold gets `docs/translation-style.md`, a register map to fill in (which form of "you" each audience gets in each language), and a root `CLAUDE.md` line that points agents at it.
+
+### A static site
+
+`--deployment github-pages` makes the web app a static export: `next build` writes plain files to `out/`, and no code of yours runs on a server. Next to the usual CI, the scaffold gets:
+
+- `deploy.yml`, which builds the site under the path GitHub serves it from and publishes it after every merge to `main`. Switch Pages on once, in **Settings → Pages**: choose **GitHub Actions** as the source;
+- a start page at `/` that sends the visitor to their language, with links for a browser without scripts. Every page has its language in its address, because nothing on a server could add it;
+- `scripts/serve-static.mjs`, which serves the files the way Pages does. The browser tests in CI run against it, so they test what goes online.
+
+What only a server can do is left out: the Content-Security-Policy with its nonces, the other response headers, and `verify:security-headers`.
+
+### Naming the web app
+
+`--app-name universe` puts the web app in `apps/universe`, its browser tests in `apps/universe-e2e`, and uses the name in every target, workflow and document. Use it when the repository will hold more than one site.
 
 ## Add a unit
 
@@ -147,7 +169,7 @@ password-reset/
 └── src/           # the code, and its own unit tests — the part you can delete
 ```
 
-`--risk` sets how much it asks for: a `critical` or `standard` unit gets requirements and acceptance tests, and a `low` one gets a purpose and a contract. In a folder that already has code, the command adds the spec, contract, tests and record around it. It never overwrites a file, and it refuses an ID or a requirement prefix that another unit uses. It works in any repository with a root `package.json`.
+`--risk` sets how much it asks for: a `critical` or `standard` unit gets requirements and acceptance tests, and a `low` one gets a purpose and a contract. In a folder that already has code, the command adds the spec, contract, tests and record around it. It never overwrites a file, and it refuses an ID or a requirement prefix that another unit uses. A unit's ID comes from its path, without the folders that only group (`apps`, `packages`, `src`, `units`): `packages/features/src/password-reset` is `features.password-reset`. It works in any repository with a root `package.json`.
 
 An Nx + Next.js scaffold is ready for units: `manifest.yaml` says which version of the manifesto for LLM-driven development it follows, and `docs/` holds skeletons for what no single unit can say (design, glossary, quality targets, data and threats, runbook). After `opencastle init`, agents know how to work with a `SPEC.md`, and the generated CI fails a pull request whose spec and tests disagree.
 
@@ -177,7 +199,8 @@ For every failing check this writes a [Claude Code](https://claude.com/claude-co
 
 ## Requirements
 
-- Node.js ≥ 22.5.0
+- Node.js ≥ 22.5.0 to run the CLI
+- Node.js ≥ 24.9 for an Nx scaffold: its Jest loads packages that ship only ES modules, which older versions of Node can't do for it
 
 ## Project name rules
 
@@ -310,8 +333,9 @@ workflows call pinned to one commit:
 Single-arch (amd64) by design — the app nodes are x86. The action comments spell
 out how to add an arm64 leg if you ever need one.
 
-For à-la-carte stacks, Vercel/Netlify/Cloudflare/Dokku selections generate the
-corresponding config plus a simple `deploy.yml`.
+For à-la-carte stacks, a Vercel, Netlify, Cloudflare or Dokku selection generates
+the corresponding config, and a simple `deploy.yml` where a merge has something
+to deploy. GitHub Pages gets a `deploy.yml` of its own (see *A static site*).
 
 ### Wiring a generated repo to the Dokku infra
 

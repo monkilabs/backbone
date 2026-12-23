@@ -35,10 +35,7 @@
     "coverage": {
       "executor": "nx:run-commands",
       "options": {
-        "command": "npx jest --config=apps/web/jest.config.ts --coverage",
-        "env": {
-          "NODE_OPTIONS": "--max-old-space-size=4096"
-        }
+        "command": "npx jest --config=apps/web/jest.config.ts --coverage"
       },
       "outputs": [
         "{workspaceRoot}/coverage/apps/web"

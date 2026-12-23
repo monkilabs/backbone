@@ -18,7 +18,7 @@ export async function generateNetlify(
   publish = "${publish}"
 
 [build.environment]
-  NODE_VERSION = "22"
+  NODE_VERSION = "24"
 
 [[plugins]]
   package = "@netlify/plugin-nextjs"
@@ -28,7 +28,7 @@ export async function generateNetlify(
   publish = "${publish}"
 
 [build.environment]
-  NODE_VERSION = "22"
+  NODE_VERSION = "24"
 
 # Netlify Functions (if needed)
 [functions]

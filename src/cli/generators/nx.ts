@@ -1,7 +1,7 @@
 import { chmod, mkdir, readdir, readFile, writeFile, stat } from 'node:fs/promises';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import type { CliOptions } from '../types.js';
+import { AUTH_BACKENDS, type CliOptions } from '../types.js';
 import { TEMPLATE_VERSIONS } from '../versions.js';
 
 const TEMPLATE_DIR = join(
@@ -144,6 +144,18 @@ export async function generateNxWorkspace(
 
   if (!options.packages.emailLib) {
     delete deps['resend'];
+  }
+
+  if (options.payments === 'none') {
+    delete deps['@stripe/stripe-js'];
+    // convex/stripe.ts ships with every Convex backend and imports it.
+    if (options.backend !== 'convex') delete deps['stripe'];
+  }
+
+  // Only the sign-in, sign-up and password pages use them.
+  if (!AUTH_BACKENDS.has(options.backend)) {
+    delete deps['react-hook-form'];
+    delete deps['@hookform/resolvers'];
   }
 
   if (!options.packages.llmLib) {

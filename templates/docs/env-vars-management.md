@@ -9,11 +9,13 @@ add a new one.
 
 | Plane | Where the value is set | Examples |
 |---|---|---|
-| Web build-time | The build's environment: `NEXT_PUBLIC_*` is inlined into the app at `next build` | `NEXT_PUBLIC_SITE_URL`, the backend's public URL |
+| Web build-time | The build's environment: `NEXT_PUBLIC_*` is inlined into the app at `next build` | `NEXT_PUBLIC_SITE_URL` |
 <!-- >>> mobile -->
-| Mobile build-time | The build's environment: `VITE_*` is inlined by Vite | `VITE_SITE_URL`, `VITE_CONVEX_URL` |
+| Mobile build-time | The build's environment: `VITE_*` is inlined by Vite | `VITE_SITE_URL` |
 <!-- <<< mobile -->
+<!-- >>> server -->
 | Web server runtime | The running app's environment, read from `process.env` at request time | Server-only API keys |
+<!-- <<< server -->
 <!-- >>> convex -->
 | Convex backend | Each Convex deployment's own variables, never `.env.local` | `AUTH_RESEND_KEY`, `AUTH_EMAIL_FROM`, `SITE_URL` |
 <!-- <<< convex -->
@@ -22,10 +24,13 @@ add a new one.
 ## Build-time values are baked in
 
 Next.js replaces every `process.env.NEXT_PUBLIC_*` in the code with the value
-it had at `next build`, in the browser bundle and in server code alike (the
-Content-Security-Policy `src/proxy.ts` builds included, which names each
-backend URL for that reason). Changing one takes a new build. A copy set on
-the running app is never read, so there is no runtime copy to keep in sync.
+it had at `next build`, in the browser bundle and in server code alike
+<!-- >>> server -->
+(the Content-Security-Policy `src/proxy.ts` builds included, which names each
+backend URL for that reason).
+<!-- <<< server -->
+Changing one takes a new build. A copy set on the running app is never read, so
+there is no runtime copy to keep in sync.
 
 <!-- >>> dokku-seam -->
 The deploy workflows build one image per plane. `deploy.yml` (staging, on a
@@ -55,9 +60,15 @@ declares: a value without one never reaches the build.
 the host: set them in the host's environment variables, once for each
 environment.
 <!-- <<< hosted -->
+<!-- >>> pages -->
+`deploy.yml` builds the site and asks GitHub Pages for its address, so it sets
+`NEXT_PUBLIC_SITE_URL` and `NEXT_PUBLIC_BASE_PATH` itself. Any other value goes
+into the `env` of its build step, from a repository variable. Everything in the
+build can be read by everybody who opens the site: a secret has no place in it.
+<!-- <<< pages -->
 <!-- >>> no-deploy -->
-`deploy.yml` does not deploy the web app. Whatever builds it for an
-environment needs them in that build's environment.
+No workflow deploys the web app. Whatever builds it for an environment needs
+them in that build's environment.
 <!-- <<< no-deploy -->
 <!-- >>> mobile -->
 
@@ -73,6 +84,7 @@ the store bundle. Vite reads `VITE_*` from that environment, and direnv loads
 <!-- <<< simple-ci -->
 <!-- <<< mobile -->
 
+<!-- >>> server -->
 ## Server runtime values
 
 Server code reads these from the running app's environment at request time,
@@ -96,6 +108,7 @@ change reaches only the deploys made after it, so redeploy to apply one.
 <!-- >>> no-deploy -->
 Set them wherever the app runs, once for each environment.
 <!-- <<< no-deploy -->
+<!-- <<< server -->
 <!-- >>> convex -->
 
 ## Convex backend values
@@ -182,11 +195,17 @@ loads `.env.local` via direnv. Never commit either.
 <!-- >>> hosted -->
    set it in the host's environment variables for each environment.
 <!-- <<< hosted -->
+<!-- >>> pages -->
+   add it as a repository variable, and to the `env` of the build step in
+   `deploy.yml`.
+<!-- <<< pages -->
 <!-- >>> no-deploy -->
    set it in the environment of whatever builds the app, for each environment.
 <!-- <<< no-deploy -->
+<!-- >>> server -->
 5. Server runtime: set it where the app runs, for each environment (see
    above). Nothing in CI changes.
+<!-- <<< server -->
 <!-- >>> convex -->
 6. Convex: `npx convex env set` locally, and on each deployed backend as
    above, before the code that reads it is deployed there.

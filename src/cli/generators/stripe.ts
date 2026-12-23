@@ -24,7 +24,7 @@ export async function generateStripe(
           stripe: TEMPLATE_VERSIONS.stripe,
         },
         devDependencies: {
-          '@types/node': '^22.0.0',
+          '@types/node': '^24.0.0',
           typescript: TEMPLATE_VERSIONS.typescript,
         },
       },
