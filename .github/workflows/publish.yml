@@ -10,7 +10,10 @@ concurrency:
 
 jobs:
   publish:
-    runs-on: ubuntu-latest
+    # A named image, so a new one is a change here and not a surprise during a
+    # release. ARM, as in ci.yml: the package is plain JavaScript, and the npm
+    # cache this run saves on main is then the one pull requests restore.
+    runs-on: ubuntu-24.04-arm
     # The last 20 green runs took 80 s at most. Roomier than 3x: a run cut off
     # between pushing the release tag and `npm publish` leaves a tag with no
     # package behind it.

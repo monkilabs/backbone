@@ -69,7 +69,7 @@ jobs:
             {"name": "nx-astro", "args": "--monorepo nx --framework astro --backend supabase --cms none --testing playwright --deployment none --mobile none --packages none --payments none --observability none", "simple-ci": true, "no-features": true},
             {"name": "nx-next-supabase-dokku", "args": "--monorepo nx --framework nextjs --backend supabase --cms none --testing playwright --deployment dokku --mobile none --packages ui --payments none --observability none", "no-features": true},
             {"name": "nx-next-prisma", "args": "--monorepo nx --framework nextjs --backend prisma --cms none --testing playwright --deployment none --mobile none --packages ui --payments none --observability none", "no-features": true},
-            {"name": "turbo-astro-scaffold-only", "args": "--monorepo turborepo --framework astro --backend supabase --cms none --testing playwright --deployment netlify --mobile none --packages none --payments none --observability none", "scaffold-only": true}
+            {"name": "turbo-astro-scaffold-only", "args": "--monorepo turborepo --framework astro --backend supabase --cms none --testing playwright --deployment netlify --mobile none --packages none --payments none --observability none", "scaffold-only": true, "runner": "ubuntu-slim"}
           ]'
           # The one variant for a change that leaves the scaffold alone: the
           # full install, lint, type-check, test and build in about 2 minutes,
@@ -104,8 +104,9 @@ jobs:
     # ARM: $0.005 a minute against $0.006 for x64 (MON-783). Every scaffold's
     # native packages (Nx, SWC, esbuild, Convex's local backend, Playwright's
     # Chromium) ship arm64 builds, so the smoke test also proves the generated
-    # CI, which now runs on ARM too.
-    runs-on: ubuntu-24.04-arm
+    # CI, which now runs on ARM too. The scaffold-only variant installs nothing
+    # it generates and ends in seconds, so it takes ubuntu-slim at $0.002.
+    runs-on: ${{ matrix.runner || 'ubuntu-24.04-arm' }}
     timeout-minutes: 30
     strategy:
       fail-fast: false
