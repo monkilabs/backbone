@@ -7,7 +7,11 @@
     "backbone": "bin/cli.mjs"
   },
   "exports": {
-    ".": "./dist/index.js"
+    ".": "./dist/index.js",
+    "./specs/rate-limit": {
+      "types": "./dist/specs/rate-limit/index.d.cts",
+      "default": "./dist/specs/rate-limit/index.cjs"
+    }
   },
   "scripts": {
     "build": "tsc",
@@ -37,6 +41,7 @@
     "assets/",
     "bin/",
     "dist/",
+    "src/specs/*/SPEC.md",
     "templates/",
     "README.md"
   ],

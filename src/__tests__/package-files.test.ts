@@ -47,6 +47,20 @@ describe('the npm package', () => {
     ).toEqual([]);
   });
 
+  // The compiled tests are in dist/, which a checkout may not have built yet.
+  it('packs the text of every shared spec beside its compiled tests', () => {
+    const { exports } = JSON.parse(readFileSync(join(REPO, 'package.json'), 'utf8')) as { exports: Record<string, unknown> };
+    const specs = readdirSync(join(REPO, 'src/specs'), { withFileTypes: true }).filter((entry) => entry.isDirectory());
+    expect(specs).not.toEqual([]);
+    for (const { name } of specs) {
+      expect(packed.has(`src/specs/${name}/SPEC.md`), `src/specs/${name}/SPEC.md`).toBe(true);
+      expect(exports[`./specs/${name}`], `exports["./specs/${name}"]`).toEqual({
+        types: `./dist/specs/${name}/index.d.cts`,
+        default: `./dist/specs/${name}/index.cjs`,
+      });
+    }
+  });
+
   // npmjs.com shows this README but resolves a relative image against the
   // GitHub repo, which is private, so the README loads its images from the
   // published package through jsDelivr instead. Each must be in the package.

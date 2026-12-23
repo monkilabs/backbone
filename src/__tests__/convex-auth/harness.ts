@@ -24,7 +24,7 @@ import { getFunctionName } from 'convex/server';
 import { ConvexError } from 'convex/values';
 
 type Doc = Record<string, unknown> & { _id: string; _creationTime: number };
-type Tables = Record<string, Record<string, Doc>>;
+export type Tables = Record<string, Record<string, Doc>>;
 type Handler = (ctx: unknown, args: unknown) => Promise<unknown>;
 export type Mail = { to: string; subject: string; code: string };
 
@@ -58,7 +58,8 @@ export function setAuthEnv(): void {
   process.env.AUTH_LOG_LEVEL = 'ERROR';
 }
 
-function database(world: { tables: Tables; seq: number }) {
+/** An in-memory `ctx.db` over `world.tables`. */
+export function database(world: { tables: Tables; seq: number }) {
   const tableOf = (id: string) => id.split('|')[0]!;
   const rowsOf = (table: string) => Object.values(world.tables[table] ?? {});
 
