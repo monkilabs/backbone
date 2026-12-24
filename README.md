@@ -177,14 +177,16 @@ An Nx + Next.js scaffold is ready for units: `manifest.yaml` says which version 
 
 Two apps that need the same behaviour don't have to share code. They can share the spec and its tests, and each proves that its own code passes. That also works when their databases, tables or languages differ, or when one of them changed its copy on purpose.
 
-The package ships one shared spec so far, `rate-limit`: at most so many attempts by one key in a length of time. The Convex backend that Backbone scaffolds follows it.
+The package ships two shared specs:
 
-| | |
-|---|---|
-| The spec | `node_modules/@monkilabs/backbone/src/specs/rate-limit/SPEC.md` |
-| Its tests | `rateLimitCases`, from `@monkilabs/backbone/specs/rate-limit` |
+| Spec | What it settles | Its tests |
+|---|---|---|
+| `rate-limit` | At most so many attempts by one key in a length of time | `rateLimitCases`, from `@monkilabs/backbone/specs/rate-limit` |
+| `active-user` | A person whose account is blocked or deleted loses every function on the server at once, although their session token is still valid | `activeUserCases`, from `@monkilabs/backbone/specs/active-user` |
 
-Install Backbone as a dev dependency at an exact version, write a small adapter around your own limiter, and run the cases with the test runner you have:
+The text of a spec is `node_modules/@monkilabs/backbone/src/specs/<name>/SPEC.md`. The Convex backend that Backbone scaffolds follows `rate-limit`. It has no way to block an account yet, so it doesn't follow `active-user`.
+
+Install Backbone as a dev dependency at an exact version, write a small adapter around your own code, and run the cases with the test runner you have. For `rate-limit`:
 
 ```ts
 import { rateLimitCases, type RateLimiter } from '@monkilabs/backbone/specs/rate-limit';
@@ -197,7 +199,7 @@ describe('the shared rate-limit spec', () => {
 });
 ```
 
-The cases need Node and nothing else. They import no test runner, so they work in Jest, Vitest and `node:test`, and they load with `import` and with `require`. A failure says which attempt went wrong, at what time, and what the spec expects.
+The cases need Node and nothing else. They import no test runner, so they work in Jest, Vitest and `node:test`, and they load with `import` and with `require`. A failure says which call went wrong and what the spec expects.
 
 ## Check an existing repo
 

@@ -20,7 +20,7 @@ const TEMPLATE_FILES = {
   [join(TEMPLATE_DIR, 'package.json')]: JSON.stringify({
     name: '{{scope}}/mobile',
     version: '0.0.1',
-    dependencies: { '@ionic/react': '^8.0.0' },
+    dependencies: { '@ionic/react': '^9.0.0' },
   }),
   [join(TEMPLATE_DIR, 'project.json')]: JSON.stringify({ name: '{{projectName}}-mobile' }),
   [join(TEMPLATE_DIR, 'index.html')]: '<!DOCTYPE html><html><body>{{projectName}}</body></html>',

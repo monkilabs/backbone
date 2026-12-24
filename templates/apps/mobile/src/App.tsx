@@ -8,7 +8,7 @@ export default function App() {
     <IonApp>
       <IonReactRouter>
         <IonRouterOutlet>
-          <Route exact path="/" component={Home} />
+          <Route path="/" element={<Home />} />
         </IonRouterOutlet>
       </IonReactRouter>
     </IonApp>

@@ -1,6 +1,6 @@
 {
   "name": "@monkilabs/backbone",
-  "version": "1.8.0",
+  "version": "1.9.0",
   "description": "Scaffold a production-ready monorepo, and units whose code can be rebuilt from their specs",
   "type": "module",
   "bin": {
@@ -8,6 +8,10 @@
   },
   "exports": {
     ".": "./dist/index.js",
+    "./specs/active-user": {
+      "types": "./dist/specs/active-user/index.d.cts",
+      "default": "./dist/specs/active-user/index.cjs"
+    },
     "./specs/rate-limit": {
       "types": "./dist/specs/rate-limit/index.d.cts",
       "default": "./dist/specs/rate-limit/index.cjs"
@@ -31,6 +35,7 @@
     "@supabase/supabase-js": "^2.120.0",
     "@types/node": "^22.20.7",
     "convex": "^1.51.2",
+    "convex-test": "^0.0.76",
     "memfs": "^4.80.1",
     "typescript": "^5.0.0",
     "vitest": "^4.1.12"
