@@ -10,6 +10,7 @@ vi.mock('@clack/prompts', () => ({
 }));
 
 const { create } = await import('../cli/create.js');
+const { runChecks } = await import('../cli/check.js');
 
 /**
  * A scaffold is written by a dozen generators that never read each other, so
@@ -38,6 +39,7 @@ const VARIANTS: Record<string, CliOptions> = {
   'bare': BARE,
   'bare on Vercel': { ...BARE, projectName: 'bare-vercel', deployment: 'vercel' },
   'bare on Dokku': { ...BARE, projectName: 'bare-dokku', deployment: 'dokku' },
+  'bare with an Expo app': { ...BARE, projectName: 'bare-expo', mobile: 'expo' },
   'bare with a phone app': { ...BARE, projectName: 'bare-ionic', mobile: 'ionic' },
   'Drizzle': { ...BARE, projectName: 'drizzle-app', backend: 'drizzle' },
   'Prisma on Netlify': { ...BARE, projectName: 'prisma-app', backend: 'prisma', deployment: 'netlify' },
@@ -167,6 +169,13 @@ describe.each(Object.entries(VARIANTS))('a scaffold: %s', (_name, options) => {
     if (name === 'web') return;
     expect(existsSync(join(root(), 'apps/web'))).toBe(false);
     expect(lines(files(), (line) => /\bapps\/web\b|\bweb-e2e\b|--project=web\b|\bnx (?:run )?(?:\w+ )?web\b/.test(line))).toEqual([]);
+  });
+
+  it('is behind on no version, and has a dependabot.yml that updates all of it, by the rules of `backbone check`', async () => {
+    const { results } = await runChecks(root());
+    const checks = results.filter(({ id }) => /^(version|dependabot)-/.test(id));
+    expect(checks.filter(({ passed }) => !passed)).toEqual([]);
+    expect(checks.find(({ id }) => id === 'version-next')).not.toHaveProperty('notApplicable');
   });
 
   it("writes no value a secret scan takes for a real one", () => {

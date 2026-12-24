@@ -2,6 +2,8 @@ import { createHash } from 'node:crypto';
 import { copyFile, mkdir, readdir, readFile, stat, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { packageDirectories } from '../check/dependabot.js';
+import { readRepo } from '../check/repo.js';
 import type { CliOptions } from '../types.js';
 import { TEMPLATE_NODE_MAJOR } from '../versions.js';
 
@@ -31,6 +33,18 @@ const PINNED = {
  */
 export function dependabotDay(projectName: string): number {
   return (createHash('sha256').update(projectName).digest().readUInt32BE(0) % 28) + 1;
+}
+
+/**
+ * The npm entry of dependabot.yml with every folder that declares dependencies
+ * of its own, such as an Expo app. `/` updates the root's package.json alone:
+ * the Nx scaffold has no npm workspaces.
+ */
+export function withPackageDirectories(dependabot: string, directories: readonly string[]): string {
+  const nested = directories.filter((directory) => directory !== '/');
+  if (nested.length === 0) return dependabot;
+  const list = ['/', ...nested].map((directory) => `      - ${directory}\n`).join('');
+  return dependabot.replace(/(- package-ecosystem: npm\n) {4}directory: \/\n/, `$1    directories:\n${list}`);
 }
 
 /**
@@ -483,13 +497,16 @@ export async function generateGithubActions(
   // The docker entry watches apps/web/Dockerfile, which only the Dokku
   // generator writes. Without that file Dependabot's docker job finds nothing
   // to update and fails on every scheduled run.
+  const packageFolders = await packageDirectories(await readRepo(outDir));
   await copyTemplate(
     join(CI_TEMPLATE_DIR, 'dependabot.yml'),
     join(outDir, '.github', 'dependabot.yml'),
     (content) =>
-      (options.deployment === 'dokku'
-        ? unwrapMarkedBlock(content, 'dockerfile')
-        : stripMarkedBlock(content, 'dockerfile')
+      withPackageDirectories(
+        options.deployment === 'dokku'
+          ? unwrapMarkedBlock(content, 'dockerfile')
+          : stripMarkedBlock(content, 'dockerfile'),
+        packageFolders,
       ).replaceAll('{{dependabotDay}}', String(dependabotDay(projectName))),
   );
 
