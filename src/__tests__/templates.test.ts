@@ -366,7 +366,9 @@ describe('templates/ci token permissions and the coverage ratchet', () => {
   it('keeps PR CI read-only, with no commit and no forwarded status', () => {
     const ci = read('ci/workflows/ci.yml');
     for (const [id, block] of jobs(ci)) {
-      expect(permissionsAt(block, 4), `ci.yml job '${id}'`).toEqual(['contents: read']);
+      // unit-record looks up which commits the pull request holds.
+      const allowed = id === 'test' ? ['contents: read', 'pull-requests: read'] : ['contents: read'];
+      expect(permissionsAt(block, 4), `ci.yml job '${id}'`).toEqual(allowed);
     }
     expect(ci).not.toMatch(/^\s*statuses:/m);
     expect(ci).not.toContain('createCommitStatus');
@@ -419,6 +421,22 @@ describe('templates/ci token permissions and the coverage ratchet', () => {
   it('checks every spec against its tests in PR CI, whatever the PR affects', () => {
     const test = jobs(read('ci/workflows/ci.yml')).get('test') ?? '';
     expect(test).toMatch(/ {8}uses: monkilabs\/\.github\/actions\/spec-check@[0-9a-f]{40} # monkilabs\/\.github#\d+\n\n/);
+  });
+
+  // The record says who built a unit. A pull request cannot vouch for itself, so
+  // CI only looks, and the record is written after the merge.
+  it('looks at the unit records in PR CI and writes them on main, after the ratchet', () => {
+    const test = jobs(read('ci/workflows/ci.yml')).get('test') ?? '';
+    expect(test).toMatch(/uses: monkilabs\/\.github\/actions\/unit-record@[0-9a-f]{40} # monkilabs\/\.github#\d+\n\s+with:\n\s+mode: report\n/);
+    expect(test).toMatch(/permissions:\n\s+contents: read\n(\s+#.*\n)*\s+pull-requests: read\n/);
+
+    const records = jobs(read('ci/workflows/coverage-baseline.yml')).get('records') ?? '';
+    expect(records).toContain('needs: ratchet');
+    // Both write to main: neither may start while the other can still push.
+    expect(records).toContain("if: ${{ !cancelled() && github.ref == 'refs/heads/main' }}");
+    // The called job asks for both, and a caller that grants less does not start.
+    expect(records).toMatch(/permissions:\n\s+contents: write\n\s+pull-requests: read\n/);
+    expect(records).toMatch(/uses: monkilabs\/\.github\/\.github\/workflows\/unit-record\.yml@[0-9a-f]{40} # monkilabs\/\.github#\d+\n/);
   });
 
   // A composite is validated only when a job loads it, so a duplicate key or a

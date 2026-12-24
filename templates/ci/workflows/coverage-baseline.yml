@@ -1,6 +1,7 @@
 name: Coverage Baseline
 
-# Ratchets coverage-baseline.json on main, after the merge.
+# Ratchets coverage-baseline.json on main, after the merge, and then fills in
+# the records of the units the merge changed.
 #
 # This used to happen inside PR CI: the Test job pushed the updated baseline to
 # the PR branch and then wrote itself a green "Test" commit status onto that new
@@ -71,8 +72,8 @@ jobs:
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 20
 
-    # The only job in the generated CI that writes to the repository, and it
-    # writes one file to main.
+    # Writes one file to main. Only this job and `records` below may write to
+    # the repository on a merge.
     permissions:
       contents: write
 
@@ -134,3 +135,18 @@ jobs:
             .nx/cache
             .nx/workspace-data
           key: ${{ steps.setup.outputs.nx-cache-primary-key }}
+
+  # Fills in the unit.json of every unit the merge changed: which spec, model
+  # and tool its code came from, and who wrote its acceptance tests. Here, after
+  # the ratchet, and not in a workflow of its own: both push to main, and the
+  # ratchet drops its numbers when main moves under it. A failed ratchet does
+  # not stop it. What a cancelled run leaves out, the next one catches up on.
+  # Without a unit it ends in seconds.
+  records:
+    name: Unit records
+    needs: ratchet
+    if: ${{ !cancelled() && github.ref == 'refs/heads/main' }}
+    permissions:
+      contents: write
+      pull-requests: read
+    uses: monkilabs/.github/.github/workflows/unit-record.yml@df6b60b833af5954e631a6ef333874f454630f0e # monkilabs/.github#17

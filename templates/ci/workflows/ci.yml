@@ -52,6 +52,8 @@ jobs:
     timeout-minutes: 15
     permissions:
       contents: read
+      # Whose commits a pull request holds, for the unit records below.
+      pull-requests: read
 
     steps:
       # Credentials kept: setup-ci fetches the base branch with them.
@@ -111,6 +113,15 @@ jobs:
       # that has none.
       - name: Check specs against their tests
         uses: monkilabs/.github/actions/spec-check@236a66979d595e39a6fed6fa54e6b41fa4cdb026 # monkilabs/.github#14
+
+      # Warns when a unit's record is blank, and when one AI session wrote both a
+      # unit's code and its acceptance tests, which then prove little. The
+      # sessions come from the trailers .githooks/prepare-commit-msg writes.
+      # `report` only warns; change it to `check` once the warnings look right.
+      - name: Report on the unit records
+        uses: monkilabs/.github/actions/unit-record@df6b60b833af5954e631a6ef333874f454630f0e # monkilabs/.github#17
+        with:
+          mode: report
 
       # Libraries with no build target are otherwise never type-checked: a
       # type error in one surfaces only if an app build happens to compile the
