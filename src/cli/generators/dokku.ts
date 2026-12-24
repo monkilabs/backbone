@@ -2,6 +2,7 @@ import { mkdir, readFile, stat, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { CliOptions } from '../types.js';
+import { TEMPLATE_NODE_MAJOR } from '../versions.js';
 import { forDeployBackend, hasRichCi } from './github-actions.js';
 
 const CI_TEMPLATE_DIR = join(
@@ -78,13 +79,13 @@ export async function generateDokku(
 
   const dockerfile =
     options.framework === 'nextjs'
-      ? `FROM node:24-alpine AS builder
+      ? `FROM node:${TEMPLATE_NODE_MAJOR}-alpine AS builder
 WORKDIR /app
 COPY . .
 RUN npm ci
 RUN ${buildCommand}
 
-FROM node:24-alpine AS runner
+FROM node:${TEMPLATE_NODE_MAJOR}-alpine AS runner
 WORKDIR /app
 ENV NODE_ENV=production
 # Next.js standalone output preserves the monorepo directory structure.
@@ -95,13 +96,13 @@ COPY --from=builder /app/apps/web/public ./apps/web/public
 EXPOSE 3000
 CMD ["node", "apps/web/server.js"]
 `
-      : `FROM node:24-alpine AS builder
+      : `FROM node:${TEMPLATE_NODE_MAJOR}-alpine AS builder
 WORKDIR /app
 COPY . .
 RUN npm ci
 RUN ${buildCommand}
 
-FROM node:24-alpine AS runner
+FROM node:${TEMPLATE_NODE_MAJOR}-alpine AS runner
 WORKDIR /app
 RUN npm install -g serve@14
 COPY --from=builder /app/apps/web/dist ./dist

@@ -29,8 +29,9 @@ version: 2
 
 updates:
   # ── npm ──────────────────────────────────────────────────────────────────
-  # One root package.json and one package-lock.json: Nx monorepo, no npm
-  # workspaces, so `/` is the whole of it.
+  # One package-lock.json at the root: Nx monorepo, no npm workspaces. `/`
+  # updates the root's package.json alone, so a folder whose package.json has
+  # dependencies of its own is listed beside it, under `directories`.
   - package-ecosystem: npm
     directory: /
     schedule:

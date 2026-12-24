@@ -18,9 +18,11 @@ A published npm CLI (`backbone`), not an app. It writes new monorepos from `temp
 
 ```
 bin/cli.mjs → dist/cli/index.js main()
-├─ check [path] [--fix-commands] → src/cli/check.ts
-│    audits a repo against the preset's baseline; exit 1 on a failed required check;
-│    --fix-commands writes <path>/.claude/commands/backbone/fix-<check>.md
+├─ check [path] [--app] [--profile <list>] [--json] [--fix-commands] → src/cli/check.ts
+│    audits a repo against the preset's baseline, from its files alone; exit 1 on a
+│    failed required check, with --app on any failed check that <path>/backbone.json
+│    gives no reason for; --fix-commands writes
+│    <path>/.claude/commands/backbone/fix-<check>.md
 ├─ unit <path> [flags] → src/cli/unit.ts
 │    adds a unit (SPEC.md, contract, acceptance/, unit.json, src/) to the repo it
 │    runs in, from templates/unit/; never overwrites a file
@@ -31,11 +33,11 @@ bin/cli.mjs → dist/cli/index.js main()
 
 Generator order in `create.ts` is a contract — later generators read what earlier ones wrote: monorepo (creates root `package.json`) → framework, mobile, packages → backend (mutates root `package.json`) → shared libs (fullstack preset only) → CMS → e2e → Vitest (Turborepo/Astro) → deployment → Stripe → Sentry → env setup → GitHub Actions (always) → docs → README (always) → the web app's own name (`--app-name`: every generator writes `apps/web`, and `app-name.ts` renames it) → Turborepo cleanup. The CLI makes no network calls; it only reads `templates/` and writes files. The one exception is `--setup-db`, on request and after the scaffold is written: `src/cli/setupDb.ts` runs `npm install` and the new project's `npm run db:setup` (`templates/backend/convex-scripts/db-setup.mjs`).
 
-Versions used in more than one place live in `src/cli/versions.ts` (`TEMPLATE_VERSIONS`); `versions.test.ts` keeps `templates/nx/package.json` in agreement.
+Versions used in more than one place live in `src/cli/versions.ts` (`TEMPLATE_VERSIONS`); `versions.test.ts` keeps `templates/nx/package.json` in agreement, and `backbone check` compares an existing repo with them.
 
 ## Tech Stack
 
-TypeScript, strict ESM (`NodeNext`); `tsc` builds `src/` into `dist/`. `@clack/prompts` is the one runtime dependency. Vitest runs the tests, with `memfs` in place of `node:fs` in the generator suites. Convex, Supabase and their auth packages are devDependencies only so the tests can run template code against them. The versions a scaffold gets are in `src/cli/versions.ts` and the template `package.json` files; this repo's own, in `package.json` (`engines` for Node). Dependabot proposes minor and patch updates monthly and ignores majors; `.github/dependabot.yml` says why.
+TypeScript, strict ESM (`NodeNext`); `tsc` builds `src/` into `dist/`. The runtime dependencies are `@clack/prompts` and `yaml` (`check` reads `dependabot.yml` with it). Vitest runs the tests, with `memfs` in place of `node:fs` in the generator suites. Convex, Supabase and their auth packages are devDependencies only so the tests can run template code against them. The versions a scaffold gets are in `src/cli/versions.ts` and the template `package.json` files; this repo's own, in `package.json` (`engines` for Node). Dependabot proposes minor and patch updates monthly and ignores majors; `.github/dependabot.yml` says why.
 
 ## Project Structure
 
@@ -44,7 +46,7 @@ TypeScript, strict ESM (`NodeNext`); `tsc` builds `src/` into `dist/`. `@clack/p
 | Path | Purpose |
 |------|---------|
 | `bin/cli.mjs` | npm `bin` entry; imports `dist/cli/index.js`, so build first |
-| `src/cli/` | CLI: `index.ts` dispatch, `args.ts` flags + `USAGE`, `prompts.ts`, `create.ts` pipeline, `setupDb.ts` (`--setup-db`), `check.ts`, `unit.ts`, `types.ts`, `versions.ts` |
+| `src/cli/` | CLI: `index.ts` dispatch, `args.ts` flags + `USAGE`, `prompts.ts`, `create.ts` pipeline, `setupDb.ts` (`--setup-db`), `check.ts` (its parts in `check/`), `unit.ts`, `types.ts`, `versions.ts` |
 | `src/cli/generators/` | One generator per stack choice, plus `github-actions`, `docs`, `env-setup`, `shared-libs` and `readme` |
 | `src/index.ts` | Interactive-only entry (package `exports`); `bin` uses `src/cli/index.ts` |
 | `src/specs/` | Specs that several apps share, each with its contract and acceptance tests, exported as `@monkilabs/backbone/specs/<name>`. `.cts`, so the build loads with `require` too. Whoever writes the tests reads only the `SPEC.md` and `contract.cts` |
@@ -95,7 +97,7 @@ Setup and the done check are in *Agent contract*. Every script is in `package.js
 
 <!-- Application routes and their descriptions -->
 
-No HTTP routes. CLI commands: `backbone <name> [flags]` scaffolds; `backbone check [path] [--fix-commands]` audits; `backbone unit <path>` adds a unit; `--help` prints `USAGE` from `src/cli/args.ts`.
+No HTTP routes. CLI commands: `backbone <name> [flags]` scaffolds; `backbone check [path] [--app] [--profile <list>] [--json] [--fix-commands]` audits; `backbone unit <path>` adds a unit; `--help` prints `USAGE` from `src/cli/args.ts`.
 
 ## Key Documentation
 

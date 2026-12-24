@@ -1,6 +1,7 @@
 import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { CliOptions } from '../types.js';
+import { TEMPLATE_NODE_MAJOR } from '../versions.js';
 
 export async function generateNetlify(
   _projectName: string,
@@ -18,7 +19,7 @@ export async function generateNetlify(
   publish = "${publish}"
 
 [build.environment]
-  NODE_VERSION = "24"
+  NODE_VERSION = "${TEMPLATE_NODE_MAJOR}"
 
 [[plugins]]
   package = "@netlify/plugin-nextjs"
@@ -28,7 +29,7 @@ export async function generateNetlify(
   publish = "${publish}"
 
 [build.environment]
-  NODE_VERSION = "24"
+  NODE_VERSION = "${TEMPLATE_NODE_MAJOR}"
 
 # Netlify Functions (if needed)
 [functions]
