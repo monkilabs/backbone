@@ -1,8 +1,8 @@
 import type { ReactNode } from 'react';
 import {
   Link as RouterLink,
-  useHistory,
   useLocation,
+  useNavigate,
   useParams as useRouteParams,
 } from 'react-router-dom';
 import {
@@ -38,11 +38,11 @@ const platformAdapter: PlatformAdapter = {
   Image: MobileImage,
   usePathname: () => useLocation().pathname,
   useRouter: () => {
-    const history = useHistory();
+    const navigate = useNavigate();
     return {
-      push: (href) => history.push(href),
-      replace: (href) => history.replace(href),
-      back: () => history.goBack(),
+      push: (href) => navigate(href),
+      replace: (href) => navigate(href, { replace: true }),
+      back: () => navigate(-1),
     };
   },
   useSearchParams: () => {
