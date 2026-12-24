@@ -53,6 +53,7 @@ TypeScript, strict ESM (`NodeNext`); `tsc` builds `src/` into `dist/`. The runti
 | `src/__tests__/` | Vitest suites; `specs/` runs each shared spec against the template that follows it and against deliberately wrong code; `generators/` mirrors `src/cli/generators/` against memfs; `templates.test.ts` reads the real `templates/` |
 | `templates/` | Files copied into generated repos: `nx/`, `apps/`, `packages/`, `backend/`, `preset/`, `ci/`, `docs/`, `static-export/` (laid over `apps/web` for GitHub Pages); `unit/` is for `backbone unit` |
 | `scripts/` | `verify-workflow-shells.mjs` (piped `run:` steps need `shell: bash`) |
+| `packages/repo-tools/` | A second npm package, `@monkilabs/repo-tools`: the commands an Nx repository runs in CI and its git hooks. Its own `package.json`, lockfile, tests and version; nothing in backbone imports it, and `@monkilabs/backbone` does not ship it |
 | `docs/` | Maintainer docs: the scaffold smoke test |
 | `panel/` | Panel-review verdicts for the staged-generators work |
 | `dist/` | `tsc` output (gitignored); `files` in `package.json` says what ships with it |
@@ -64,21 +65,23 @@ TypeScript, strict ESM (`NodeNext`); `tsc` builds `src/` into `dist/`. The runti
 | App | Production URL | Dev Port |
 |-----|---------------|----------|
 | `backbone` CLI | npm registry, `@monkilabs/backbone` (public); every merge to `main` publishes it (*Agent contract*) | None; `npm run dev` is `tsc --watch` |
+| `packages/repo-tools` | npm registry, `@monkilabs/repo-tools` (public); a merge to `main` publishes a version npm does not have yet | None |
 
 ## Agent contract
 
 What every change needs, from a fresh clone to done. It is derived from `package.json` and `.github/workflows/` (there are no git hooks): when one of them changes, change this section with it.
 
 - **Setup:** `npm ci`, on Node 22, the version every workflow runs this repo's code on and the major of the `engines` floor in `package.json`. An Nx scaffold asks for a newer one (`templates/nx/package.json`): use Node 24 to install and test one. There is no `prepare` script and nothing else to install.
-- **Done check:** `npm run verify:workflow-shells && npx tsc --noEmit && npm test`. A change is done when this passes. It is the `check` job of `ci.yml`, step for step, and `publish.yml` runs the typecheck and the tests again before it publishes. It needs no environment values and no build.
+- **Done check:** `npm run verify:workflow-shells && npx tsc --noEmit && npm test`. A change is done when this passes. It is the `check` job of `ci.yml`, step for step, and `publish.yml` runs the typecheck and the tests again before it publishes. It needs no environment values and no build. A change under `packages/repo-tools/` has its own instead, the `check` job of `repo-tools.yml`: `cd packages/repo-tools && npm ci && npm run typecheck && npm test`, on Node 22 and 24.
 - **What CI runs beyond it:**
   - `scaffold-smoke.yml` builds and packs the CLI, scaffolds from the tarball, then installs, lints, type-checks, tests and builds the result; the `fullstack` and `static-site` variants also run their web E2E. A change under `src/`, `templates/`, `bin/` or `assets/` runs all seven variants, any other change one (`docs/scaffold-smoke.md`). To run one by hand: `.opencastle/stack/testing-config.md`, *Primary Test App*.
   - `secret-scan.yml` scans every pull request and every push to `main`, and the full history weekly.
   - `ci.yml` and the smoke test skip drafts, and pull requests that change only docs and agent files.
+  - `repo-tools.yml` runs for changes under `packages/repo-tools/`, and refuses one to `src/` or `bin/` there without a new version. After a merge it publishes that version. It pushes no tag and no commit: `publish.yml` counts from the newest tag, and its header says what a second release commit would break.
   - A merge to `main` publishes: `publish.yml` runs on every push to `main` but its own release commit, with no path filter. The commit subjects since the last tag set the bump: `feat` a minor, `!` right after an unscoped type (`feat!:`) a major, anything else a patch, so a `docs:` merge publishes a patch. It tests and builds, pushes a release commit and tag, publishes to npm and creates a GitHub release.
 - **Secrets:** this repo's code reads no secret and no env file, so there is no local file to fill in. The real value is one GitHub Actions repository secret, `ALERT_WEBHOOK_URL`, where the weekly secret scan reports a failure. Never read, print or set it. `publish.yml` publishes to npm with trusted publishing, the run's own OIDC token, so no npm token is stored. The package is public and every merge publishes it, so a real value in a file it ships (`files` in `package.json`) is public within minutes.
 - **Hands off:**
-  - `main`, the version and releases. Every change goes through a branch and a pull request, and its commit type sets the next version. Never run `npm version`, `npm publish`, `git tag` or `gh release`, or edit `version` in `package.json`: `publish.yml` does all of it after a merge.
+  - `main`, the version and releases. Every change goes through a branch and a pull request, and its commit type sets the next version. Never run `npm version`, `npm publish`, `git tag` or `gh release`, or edit `version` in `package.json`: `publish.yml` does all of it after a merge. The one version to raise by hand is `packages/repo-tools/package.json`'s, with `npm version <bump> --no-git-tag-version` in that directory.
   - `templates/`, which every scaffold gets and the next merge ships. Change it only when the task is a template change.
   - OpenCastle's output: the paths in `managedPaths.framework` of `.opencastle/manifest.json`, and the managed block of each file in `managedPaths.merged` (`CLAUDE.md`). Edit the source in `.opencastle/` and run `npx opencastle@<version> sync --yes`, with `<version>` from that manifest. Without `--yes` it asks first, and aborts where nothing can answer.
   - `panel/`, `.opencastle/prds/` and `.opencastle/convoys/`: past reviews and plans, kept as they were.
@@ -103,6 +106,7 @@ No HTTP routes. CLI commands: `backbone <name> [flags]` scaffolds; `backbone che
 | Document | Description |
 |----------|-------------|
 | `README.md` | CLI flags, stack choices, generated layout, generated CI/CD and Dokku wiring |
+| `packages/repo-tools/README.md` | The commands of `@monkilabs/repo-tools`, how a repository moves to them, and how the package is released |
 | `docs/scaffold-smoke.md` | What the scaffold smoke workflow checks, and which pull requests run which variants |
 | `templates/docs/` | HLD/LLD/ADR skeletons copied into generated repos (not docs for this repo) |
 
@@ -120,6 +124,7 @@ No HTTP routes. CLI commands: `backbone <name> [flags]` scaffolds; `backbone che
 | Supabase backend template | supabase-database | `templates/backend/supabase/`, `src/cli/generators/supabase.ts` |
 | E2E templates | playwright-testing | `templates/apps/web-e2e/`, `templates/apps/mobile-e2e/`, `src/cli/generators/playwright.ts` |
 | Email template | resend-email | `templates/packages/email/`, `templates/backend/convex/ResendOTP*.ts`, `email.ts` |
+| `@monkilabs/repo-tools` | typescript-best-practices, testing-workflow | `packages/repo-tools/`, `.github/workflows/repo-tools.yml` |
 | This repo's CI + release | github-platform | `.github/workflows/`, `.github/dependabot.yml`, `scripts/verify-workflow-shells.mjs` |
 | Generated CI/CD + deploy seam | deployment-infrastructure | `templates/ci/`, `src/cli/generators/github-actions.ts`, `dokku.ts` |
 
