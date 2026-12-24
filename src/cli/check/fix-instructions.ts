@@ -1,3 +1,15 @@
+import { TOOLS, type Tool } from './tool-versions.js';
+
+function upgradeInstructions({ name, major, package: npmPackage }: Tool): string {
+  const place = npmPackage
+    ? `Raise \`${npmPackage}\` in every package.json the reported detail names, together with the packages that are released with it, and refresh the lockfile.`
+    : `Change every place the reported detail names in one go: \`engines\`, .nvmrc or .node-version, \`node-version\` in the workflows and the image in the Dockerfiles. Two of them on different majors means the tests run on one Node.js and production on another. Raise @types/node to the same major.`;
+  return `This repo keeps ${name} below major ${major}, the one the templates are on.
+Read the official upgrade guide of every major in between and go up one major at a time, running the repo's lint, tests and build after each. Use the tool's own migration command where it has one.
+${place}
+Leave the version where it is if something the repo depends on doesn't support ${name} ${major} yet, and tell the user what holds it back. That is a reason to write into backbone.json, for \`backbone check --app\`.`;
+}
+
 /**
  * Remediation instructions per check id, written into Claude Code slash
  * commands by --fix-commands. Addressed to Claude, running inside the
@@ -74,10 +86,24 @@ Match the fullstack preset. Every entry runs on a monthly cron schedule (\`inter
 Why majors are ignored: tag.yml derives the release bump from the conventional-commit prefix, and Dependabot has exactly one prefix per ecosystem. Left unhandled, a breaking upgrade merges as \`fix(deps):\` and gets published as a PATCH. Use prefix \`fix(deps)\` (never \`feat(\`, which would make every bump cut a minor).
 If a renovate.json is present, delete it in the same change: with the Renovate app installed the two would open the same updates twice, and without it the file does nothing and only looks like coverage.`,
 
+  'dependabot-coverage': `Some folders get no updates, because no entry of .github/dependabot.yml names them. The reported detail lists them by ecosystem.
+Give each one an entry: a second folder with the same rules goes into the \`directories\` list of the entry that is there already, so its schedule, groups and ignore rules are written once. A folder that needs rules of its own gets its own entry.
+npm: \`/\` updates the root and its workspaces. A package.json outside the workspaces, with a lockfile of its own, needs naming. github-actions: \`/\` reaches the workflows only; list composite actions as \`/.github/actions/*\`.`,
+
+  'dependabot-groups': `Without groups Dependabot opens one pull request for each package. Give every entry the reported detail names a \`groups\` block that takes minors and patches together:
+\`\`\`yaml
+groups:
+  minor-and-patch:
+    update-types: [minor, patch]
+\`\`\`
+Packages that only work at matching versions (a framework and its plugins) can have a group of their own above it. A group with \`applies-to: security-updates\` does nothing for version updates, so it doesn't count here.`,
+
   'deploy-workflow': `Add a deploy workflow (.github/workflows/deploy.yml) for this repo's actual deployment target.
 Determine the target from the repo (Dokku is the golden path; look for Dockerfiles, vercel/netlify config, infra/ notes). If the target is genuinely ambiguous, ask the user before writing anything — a deploy workflow aimed at the wrong platform is worse than none.
 Gate it on CI passing and deploy from main only. On the Dokku path the seam is non-negotiable: build and push the image BY DIGEST, sign that digest with keyless cosign (\`id-token: write\`), and deploy the digest — never a tag, which is mutable, so \`deploy :production\` can ship different bytes than the ones CI signed.`,
 
   'coverage-ratchet': `Add a coverage ratchet: a coverage-baseline.json recording current per-metric coverage, a script that runs tests with coverage and fails if any metric drops below the baseline (allowing increases, which update the baseline), and wire it into CI via a test:coverage script.
 Seed the baseline from a real coverage run — never hand-write numbers.`,
+
+  ...Object.fromEntries(TOOLS.map((tool) => [`version-${tool.id}`, upgradeInstructions(tool)])),
 };

@@ -16,6 +16,16 @@ import { formatReport } from '../cli/check/report.js';
 
 const DIR = '/repo';
 
+const DEPENDABOT = `version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /
+    groups: { minor-and-patch: { update-types: [minor, patch] } }
+  - package-ecosystem: github-actions
+    directory: /
+    groups: { actions: { patterns: ['*'] } }
+`;
+
 /** A repo that passes every required and recommended check. */
 function compliantRepo(): Record<string, string> {
   return {
@@ -40,7 +50,7 @@ function compliantRepo(): Record<string, string> {
     [`${DIR}/.opencastle/config.json`]: '{}',
     [`${DIR}/manifest.yaml`]: 'manifesto: "0.1"\n',
     [`${DIR}/.githooks/pre-push`]: '#!/bin/sh',
-    [`${DIR}/.github/dependabot.yml`]: 'version: 2',
+    [`${DIR}/.github/dependabot.yml`]: DEPENDABOT,
     [`${DIR}/coverage-baseline.json`]: '{}',
   };
 }

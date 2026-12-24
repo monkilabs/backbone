@@ -1,26 +1,47 @@
 import { readdir } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
+import { parseArgs } from 'node:util';
+import { CONFIG_FILE, ConfigError, parseProfiles, readConfig } from './check/config.js';
+import { checkCoverage, checkGroups, type DependabotVerdict } from './check/dependabot.js';
+import { findDrift, formatDrift, reportAsJson } from './check/drift.js';
 import { writeFixCommands } from './check/fix-commands.js';
-import { exists, readIfExists } from './check/repo.js';
+import { detectProfiles, type Profile } from './check/profiles.js';
+import { exists, readIfExists, readRepo, type Repo } from './check/repo.js';
 import { formatReport, type CheckLevel, type CheckReport, type CheckResult } from './check/report.js';
+import { findSharedSpecs } from './check/shared-specs.js';
+import { TOOLS, compareVersion, describePins, type Tool } from './check/tool-versions.js';
 
-export const CHECK_USAGE = `Usage: backbone check [path] [--fix-commands]
+export const CHECK_USAGE = `Usage: backbone check [path] [options]
 
 Audit an existing repo against the baseline the fullstack preset meets. Path
-defaults to the current directory.
+defaults to the current directory. It reads files and nothing else: no network,
+no installed packages.
 
 Required checks must pass for a repo to meet the baseline; recommended
 checks flag golden-path conveniences worth adopting.
 
 Options:
+  --app            For the CI of an app that has settled in: every check counts,
+                   the recommended ones too, except those with a written reason
+                   in <path>/backbone.json:
+                     { "exceptions": [{ "check": "env-docs", "reason": "…" }] }
+                   An exception without a reason, for a check that passes or for
+                   one that doesn't exist fails the run as well.
+  --profile <list> The parts the repo has: web, mobile, convex, supabase, joined
+                   by commas. A check for other parts doesn't apply. Default:
+                   "profiles" in backbone.json, or else what the repo shows.
+  --json           Print the report as JSON.
   --fix-commands   For every failing check, write a Claude Code slash command
                    into <path>/.claude/commands/backbone/fix-<check>.md.
                    Open Claude Code in that repo and run /fix-<check> to have
                    Claude apply the fix. Commands for checks that now pass are
                    cleaned up on the next --fix-commands run.
+  -h, --help       Show this help
 
-Exit codes: 0 = all required checks pass, 1 = at least one required check
-fails (or the path is not a project root).
+Exit codes:
+  0  all required checks pass. With --app: every check that applies passes or
+     has a written exception, and backbone.json holds nothing out of date.
+  1  anything else, a wrong option or an unreadable backbone.json included.
 `;
 
 async function subdirectories(path: string): Promise<string[]> {
@@ -64,8 +85,30 @@ interface CheckDefinition {
   id: string;
   label: string;
   level: CheckLevel;
-  run(dir: string): Promise<{ passed: boolean; detail?: string }>;
+  /** Only for repos with one of these parts. */
+  profiles?: readonly Profile[];
+  run(dir: string, repo: Repo): Promise<Verdict>;
 }
+
+type Verdict = Pick<CheckResult, 'passed' | 'notApplicable' | 'detail'>;
+
+const notApplicable = (why: string): Verdict => ({ passed: true, notApplicable: true, detail: `${why} — not applicable` });
+
+function versionCheck(tool: Tool): CheckDefinition {
+  return {
+    id: `version-${tool.id}`,
+    label: `${tool.name} ${tool.major} or newer`,
+    level: 'recommended',
+    profiles: tool.profiles,
+    async run(_dir, repo) {
+      const verdict = await compareVersion(repo, tool);
+      if (verdict.state === 'unused') return notApplicable(tool.package ? `no ${tool.package} in a package.json` : 'no version pinned');
+      return verdict.state === 'current' ? { passed: true } : { passed: false, detail: describePins(verdict.pins) };
+    },
+  };
+}
+
+const dependabotVerdict = (verdict: DependabotVerdict): Verdict => verdict ?? notApplicable('nothing for dependabot.yml to say here');
 
 const CHECKS: CheckDefinition[] = [
   {
@@ -137,7 +180,7 @@ const CHECKS: CheckDefinition[] = [
     level: 'required',
     async run(dir) {
       if (!(await exists(join(dir, 'nx.json')))) {
-        return { passed: true, detail: 'not an Nx workspace — rule not applicable' };
+        return notApplicable('not an Nx workspace');
       }
       for (const name of ESLINT_CONFIG_FILES) {
         const content = await readIfExists(join(dir, name));
@@ -182,6 +225,7 @@ const CHECKS: CheckDefinition[] = [
     id: 'e2e-tests',
     label: 'E2E test project (apps/*-e2e, Playwright, or Cypress)',
     level: 'required',
+    profiles: ['web', 'mobile'],
     async run(dir) {
       const apps = await subdirectories(join(dir, 'apps'));
       if (apps.some((name) => name.endsWith('-e2e'))) return { passed: true };
@@ -308,6 +352,18 @@ const CHECKS: CheckDefinition[] = [
     },
   },
   {
+    id: 'dependabot-coverage',
+    label: 'Dependabot reaches every package and composite action',
+    level: 'recommended',
+    run: async (_dir, repo) => dependabotVerdict(await checkCoverage(repo)),
+  },
+  {
+    id: 'dependabot-groups',
+    label: 'Dependabot groups its version updates',
+    level: 'recommended',
+    run: async (_dir, repo) => dependabotVerdict(await checkGroups(repo)),
+  },
+  {
     id: 'deploy-workflow',
     label: 'Deploy workflow (.github/workflows/deploy*.yml)',
     level: 'recommended',
@@ -331,6 +387,7 @@ const CHECKS: CheckDefinition[] = [
         : { passed: false, detail: 'coverage-baseline.json not found' };
     },
   },
+  ...TOOLS.map(versionCheck),
 ];
 
 /** Exposed for tests. */
@@ -338,52 +395,103 @@ export function checkIds(): string[] {
   return CHECKS.map((c) => c.id);
 }
 
-export async function runChecks(targetDir: string): Promise<CheckReport> {
+export interface CheckOptions {
+  /** What the repo is, when it isn't left to its files. */
+  profiles?: { names: Profile[]; from: string };
+}
+
+/** With no profile known, no check is left out: a repo this can't place still gets the whole audit. */
+const appliesTo = (check: CheckDefinition, profiles: readonly Profile[]): boolean =>
+  !check.profiles || profiles.length === 0 || check.profiles.some((profile) => profiles.includes(profile));
+
+export async function runChecks(targetDir: string, options: CheckOptions = {}): Promise<CheckReport> {
+  const repo = await readRepo(targetDir);
+  const { names: profiles, from: profilesFrom } = options.profiles ?? { names: detectProfiles(repo), from: 'found in the repo' };
   const results: CheckResult[] = [];
   for (const check of CHECKS) {
-    const { passed, detail } = await check.run(targetDir);
-    results.push({ id: check.id, label: check.label, level: check.level, passed, detail });
+    const { id, label, level } = check;
+    const verdict = appliesTo(check, profiles)
+      ? await check.run(targetDir, repo)
+      : notApplicable(`for ${check.profiles!.join(' and ')}, and this repo is ${profiles.join(', ')}`);
+    results.push({ id, label, level, ...verdict });
   }
   return {
     targetDir,
+    profiles,
+    profilesFrom,
     results,
+    sharedSpecs: await findSharedSpecs(repo),
     requiredFailed: results.filter((r) => r.level === 'required' && !r.passed).length,
     recommendedFailed: results.filter((r) => r.level === 'recommended' && !r.passed).length,
   };
 }
 
+function parseCheckArgs(argv: string[]) {
+  const { values, positionals } = parseArgs({
+    args: argv,
+    allowPositionals: true,
+    options: {
+      app: { type: 'boolean', default: false },
+      profile: { type: 'string' },
+      json: { type: 'boolean', default: false },
+      'fix-commands': { type: 'boolean', default: false },
+      help: { type: 'boolean', short: 'h', default: false },
+    },
+  });
+  if (positionals.length > 1) throw new Error(`unexpected extra arguments: ${positionals.slice(1).join(' ')}`);
+  return { ...values, path: positionals[0] ?? '.' };
+}
+
 /** Runs `backbone check [path]`; returns the process exit code. */
 export async function checkCommand(argv: string[]): Promise<number> {
-  if (argv.includes('-h') || argv.includes('--help')) {
+  let args: ReturnType<typeof parseCheckArgs>;
+  try {
+    args = parseCheckArgs(argv);
+  } catch (error) {
+    console.error(`Error: ${error instanceof Error ? error.message : String(error)}\n`);
+    console.error(CHECK_USAGE);
+    return 1;
+  }
+  if (args.help) {
     console.log(CHECK_USAGE);
     return 0;
   }
-  const fixCommands = argv.includes('--fix-commands');
-  const extra = argv.filter((arg) => arg.startsWith('-') && arg !== '--fix-commands');
-  if (extra.length > 0) {
-    console.error(`Error: unknown option ${extra[0]}\n`);
-    console.error(CHECK_USAGE);
-    return 1;
-  }
-  const positionals = argv.filter((arg) => !arg.startsWith('-'));
-  if (positionals.length > 1) {
-    console.error(`Error: unexpected extra arguments: ${positionals.slice(1).join(' ')}\n`);
-    console.error(CHECK_USAGE);
-    return 1;
-  }
 
-  const targetDir = resolve(positionals[0] ?? '.');
+  const targetDir = resolve(args.path);
   if (!(await exists(targetDir))) {
     console.error(`Error: directory not found: ${targetDir}`);
     return 1;
   }
 
-  const report = await runChecks(targetDir);
-  console.log(formatReport(report));
+  let config: Awaited<ReturnType<typeof readConfig>>;
+  let profiles: CheckOptions['profiles'];
+  try {
+    config = await readConfig(targetDir);
+    if (args.profile !== undefined) profiles = { names: parseProfiles(args.profile.split(',').map((name) => name.trim()), '--profile'), from: '--profile' };
+    else if (config.profiles) profiles = { names: config.profiles, from: CONFIG_FILE };
+  } catch (error) {
+    if (!(error instanceof ConfigError)) throw error;
+    console.error(`Error: ${error.message}`);
+    return 1;
+  }
 
-  const totalFailed = report.requiredFailed + report.recommendedFailed;
+  const report = await runChecks(targetDir, { profiles });
+  const drift = args.app ? findDrift(report, config) : undefined;
+  const passed = drift ? drift.passed : report.requiredFailed === 0;
+
+  // A written exception is an answer: nothing is left to fix there.
+  const settled = new Set(drift?.excepted.map(({ result }) => result.id));
+  const toFix = { ...report, results: report.results.map((result) => (settled.has(result.id) ? { ...result, passed: true } : result)) };
+  const fixCommands = args['fix-commands'] ? await writeFixCommands(targetDir, toFix) : undefined;
+
+  if (args.json) {
+    console.log(JSON.stringify(reportAsJson(report, passed, drift, fixCommands), null, 2));
+    return passed ? 0 : 1;
+  }
+
+  console.log(drift ? formatDrift(report, drift) : formatReport(report));
   if (fixCommands) {
-    const { written, removed } = await writeFixCommands(targetDir, report);
+    const { written, removed } = fixCommands;
     for (const file of written) console.log(`  wrote ${file}`);
     for (const file of removed) console.log(`  removed ${file} (check passes now)`);
     if (written.length > 0) {
@@ -391,11 +499,10 @@ export async function checkCommand(argv: string[]): Promise<number> {
         `\n${written.length} Claude fix command(s) ready. Open Claude Code in the repo and run the matching /fix-<check> command to have Claude apply each fix.`,
       );
     }
-  } else if (totalFailed > 0) {
+  } else if (toFix.results.some((result) => !result.passed)) {
     console.log(
       '\nTip: re-run with --fix-commands to generate a Claude Code /fix-<check> command for each failing check.',
     );
   }
-
-  return report.requiredFailed === 0 ? 0 : 1;
+  return passed ? 0 : 1;
 }

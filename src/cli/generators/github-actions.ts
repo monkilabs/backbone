@@ -3,6 +3,7 @@ import { copyFile, mkdir, readdir, readFile, stat, writeFile } from 'node:fs/pro
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { CliOptions } from '../types.js';
+import { TEMPLATE_NODE_MAJOR } from '../versions.js';
 
 const CI_TEMPLATE_DIR = join(
   dirname(fileURLToPath(import.meta.url)),
@@ -20,9 +21,6 @@ const PINNED = {
   checkout: 'actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7',
   setupNode: 'actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7',
 } as const;
-
-/** Node major used across the generated workflows — matches templates/ci/**. */
-const NODE_VERSION = 24;
 
 /**
  * The day of the month (1 to 28) a project's monthly Dependabot run falls on,
@@ -175,7 +173,7 @@ export function buildSimpleWorkflow(projectName: string, options: CliOptions): s
     '      - name: Setup Node.js',
     `        uses: ${PINNED.setupNode}`,
     '        with:',
-    `          node-version: ${NODE_VERSION}`,
+    `          node-version: ${TEMPLATE_NODE_MAJOR}`,
     "          cache: 'npm'",
     '',
     '      - name: Install dependencies',

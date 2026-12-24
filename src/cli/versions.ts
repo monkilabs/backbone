@@ -1,6 +1,10 @@
+/** The Node major a scaffold's workflows and Dockerfile pin. */
+export const TEMPLATE_NODE_MAJOR = 24;
+
 /**
  * Single source of truth for dependency versions that appear in more than one
- * place (generator code and/or the workspace templates). The Phase-0 smoke
+ * place (generator code and/or the workspace templates). `backbone check`
+ * compares an existing repo with these. The Phase-0 smoke
  * gate caught a real instance of the failure mode this prevents: the stripe
  * generator pinned `^17` while the workspace template carried `^22`, and the
  * generator silently won — breaking every preset build.
@@ -41,6 +45,13 @@ export const TEMPLATE_VERSIONS = {
   // (2.110 reports a 5xx as AuthRetryableFetchError). backbone's devDependency
   // matches, so its tests run the version generated apps install.
   supabaseJs: '^2.120.0',
+  next: '^16.0.0',
+  react: '^19.0.0',
+  tailwindcss: '^4.0.0',
+  ionicReact: '^8.0.0',
+  capacitorCore: '^8.0.0',
+  eslint: '^10.0.0',
+  jest: '^30.0.0',
   astro: '^5.0.0',
   astrojsNode: '^9.0.0',
   astrojsCheck: '^0.9.0',
