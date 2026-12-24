@@ -54,7 +54,7 @@ const PACKAGE_ALIASES: Record<string, keyof PackageOptions> = {
 };
 
 export const USAGE = `Usage: backbone <project-name> [options]
-       backbone check [path]
+       backbone check [path] [options]
        backbone unit <path>
 
 Scaffold a production-ready monorepo. Without flags, every choice is prompted

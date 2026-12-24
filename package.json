@@ -26,7 +26,8 @@
     "verify:workflow-shells": "node scripts/verify-workflow-shells.mjs"
   },
   "dependencies": {
-    "@clack/prompts": "^0.11.0"
+    "@clack/prompts": "^0.11.0",
+    "yaml": "^2.9.1"
   },
   "devDependencies": {
     "@auth/core": "^0.41.2",
