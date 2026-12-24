@@ -67,13 +67,13 @@ describe('the list', () => {
 describe('checkSignUpEmail', () => {
   it('refuses a listed domain without asking DNS', async () => {
     const { fetch } = dns({});
-    await expect(checkSignUpEmail('tb1@fldubai.com', { fetch })).resolves.toBe('throwaway');
+    await expect(checkSignUpEmail('bot@fldubai.com', { fetch })).resolves.toBe('throwaway');
     expect(fetch).not.toHaveBeenCalled();
   });
 
   it('refuses a new domain whose mail goes to a throwaway service, as mail.tm rotates them', async () => {
     const { fetch, asked } = dns({ 'brandnew-xyz.com MX': { Answer: [{ type: MX, data: '10 in.mail.tm.' }] } });
-    await expect(checkSignUpEmail('tb1@brandnew-xyz.com', { fetch })).resolves.toBe('throwaway');
+    await expect(checkSignUpEmail('bot@brandnew-xyz.com', { fetch })).resolves.toBe('throwaway');
     expect(asked).toEqual(['brandnew-xyz.com MX']);
   });
 

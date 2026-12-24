@@ -2,7 +2,7 @@
 
 Refuses throwaway email addresses at sign-up. Two checks, in this order:
 
-1. **The list.** The domain, or a parent of it, is one of 10,125 known throwaway
+1. **The list.** The domain, or a parent of it, is one of 12,733 known throwaway
    domains. No network.
 2. **The mail servers.** Services such as mail.tm keep registering new domains,
    which no list keeps up with, but they all receive mail on the service's own
@@ -61,8 +61,8 @@ the domain, never the address, and the address is never logged.
 
 | Import | Exports | Minified | Gzipped |
 |--------|---------|----------|---------|
-| `@monkilabs/throwaway-email` | everything | 151 kB | 60 kB |
-| `@monkilabs/throwaway-email/list` | `isThrowawayDomain`, `emailDomain`, `THROWAWAY_EMAIL_DOMAINS` | 148 kB | 58 kB |
+| `@monkilabs/throwaway-email` | everything | 192 kB | 73 kB |
+| `@monkilabs/throwaway-email/list` | `isThrowawayDomain`, `emailDomain`, `THROWAWAY_EMAIL_DOMAINS` | 189 kB | 72 kB |
 | `@monkilabs/throwaway-email/dns` | `checkMailServers`, `emailDomain`, `isReservedForTesting`, `THROWAWAY_MAIL_HOSTS` | 2.5 kB | 1.3 kB |
 
 The list is nearly all of the size, so keep it out of browser code. Loading it
