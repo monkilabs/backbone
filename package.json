@@ -8,6 +8,10 @@
   },
   "exports": {
     ".": "./dist/index.js",
+    "./specs/active-user": {
+      "types": "./dist/specs/active-user/index.d.cts",
+      "default": "./dist/specs/active-user/index.cjs"
+    },
     "./specs/rate-limit": {
       "types": "./dist/specs/rate-limit/index.d.cts",
       "default": "./dist/specs/rate-limit/index.cjs"
