@@ -211,9 +211,41 @@ npx @monkilabs/backbone check ../my-repo
 It prints a pass/fail report in two tiers and exits `0` only when all **required** checks pass (so it can gate CI):
 
 - **Required** — root `package.json` with `lint`/`test`/`build` scripts; a monorepo config (`nx.json` or `turbo.json`); `apps/` and `packages/` with content; workspace `tsconfig`; ESLint module-boundary enforcement (Nx workspaces); a CI workflow; a unit-test runner; an e2e project; a non-empty `README.md`; `.gitignore` covering `.env` files.
-- **Recommended** — env var docs (`.env.d/` or `.env.local.example`), `docs/` scaffold, a `manifest.yaml`, an agent layer (`.opencastle/` or `.mcp.json`), a pre-push hook, dependency updates (`.github/dependabot.yml`), a deploy workflow, and a coverage ratchet (`coverage-baseline.json`). These flag golden-path conveniences worth adopting but never fail the run.
+- **Recommended** — env var docs (`.env.d/` or `.env.local.example`), `docs/` scaffold, a `manifest.yaml`, an agent layer (`.opencastle/` or `.mcp.json`), a pre-push hook, dependency updates (`.github/dependabot.yml`) that come in groups and reach every package and composite action, a deploy workflow, a coverage ratchet (`coverage-baseline.json`), and no tool on an older major than the scaffold's: Node.js, TypeScript, Nx, Next.js, React, Convex and the others it pins. A newer major is fine. These flag golden-path conveniences worth adopting but never fail the run.
 
-Each failed check names exactly what's missing, so the report doubles as a remediation list.
+Each failed check names exactly what's missing, so the report doubles as a remediation list. The check only reads files: it needs no network and no installed packages, and the same commit always gives the same report.
+
+A check for a part the repo doesn't have is not applicable, and never a failure. The parts, or profiles, are `web`, `mobile`, `convex` and `supabase`. They are read from the repo's packages and config files; `--profile web,convex` or `backbone.json` sets them by hand.
+
+The report also lists the [shared specs](#share-a-spec-between-apps) and the test files that import each one. Whether they pass, the app's own tests say.
+
+### Hold an app to the baseline in its CI
+
+```bash
+npx --no backbone check --app
+```
+
+With `--app` every check counts, the recommended ones too, so an app that has settled in notices when it drifts. Where the app differs on purpose, write down why in a committed `backbone.json`:
+
+```json
+{
+  "profiles": ["web", "convex"],
+  "exceptions": [
+    { "check": "version-next", "reason": "The CMS plugin doesn't support Next.js 16 yet." }
+  ]
+}
+```
+
+The report names the check ids. An exception without a reason doesn't count. One for a check that passes now, doesn't apply or doesn't exist fails the run until it is deleted, so the list stays true. Without `--app` the exceptions are ignored.
+
+Install Backbone as a dev dependency at an exact version for this. A new version can bring a new check, and that should arrive in a pull request of its own.
+
+| Exit code | Meaning |
+|---|---|
+| `0` | Every required check passes. With `--app`: every check that applies passes or has a written exception, and `backbone.json` needs no correction |
+| `1` | Anything else, a wrong option or an unreadable `backbone.json` included |
+
+`--json` prints the report for a script, with or without `--app`: `passed`, `profiles`, `sharedSpecs`, and for each check its `id`, `level`, `status` (`pass`, `fail`, `excepted` or `not-applicable`) and `detail`.
 
 ### Let Claude fix the failures
 
