@@ -8,7 +8,7 @@ split by domain, so each value has one place and you can see what a tool needs.
 | File | Loaded by | Contents |
 |---|---|---|
 | `app-frontend.env` | Aggregated into `.env.local` (Next.js / Vite auto-load) | Browser-exposed `NEXT_PUBLIC_*` and `VITE_*` vars |
-| `app-runtime.env` | Aggregated into `.env.local` | Server-side runtime keys (LLM providers, Convex deployment, …) |
+| `app-runtime.env` | Aggregated into `.env.local` | Server-side runtime keys (an LLM provider's key, a backend's URL, …) |
 | `tolgee.env` | Aggregated into `.env.local`, which direnv loads into your shell | `TOLGEE_*` for the translation sync scripts (`scripts/tolgee/`, apps with more than one language) |
 | `mcp-<name>.env` | Aggregated into `.env.local`, which direnv loads into your shell | The key of one MCP server, under the name `.mcp.json` gives it, such as `${RESEND_API_KEY}` |
 

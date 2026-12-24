@@ -55,6 +55,13 @@ describe('parseCliArgs()', () => {
       expect(parsed.nonInteractive).toBe(false);
     });
 
+    it('takes no backend, and GitHub Pages as the host', () => {
+      expect(parseCliArgs(['my-site', '--backend', 'none', '--deployment', 'github-pages']).provided).toEqual({
+        backend: 'none',
+        deployment: 'github-pages',
+      });
+    });
+
     it('throws UsageError for an invalid enum value', () => {
       expect(() => parseCliArgs(['my-app', '--backend', 'mongodb'])).toThrow(UsageError);
       expect(() => parseCliArgs(['my-app', '--backend', 'mongodb'])).toThrow(/--backend/);
@@ -87,6 +94,18 @@ describe('parseCliArgs()', () => {
 
     it('throws UsageError for unknown package names', () => {
       expect(() => parseCliArgs(['my-app', '--packages', 'ui,payments'])).toThrow(UsageError);
+    });
+  });
+
+  describe('--app-name', () => {
+    it('is unset unless given, so the web app is apps/web', () => {
+      expect(parseCliArgs(['my-app']).provided.appName).toBeUndefined();
+      expect(parseCliArgs(['my-app', '--app-name', 'star-atlas']).provided.appName).toBe('star-atlas');
+    });
+
+    it('refuses a name that is no folder name, or another project\'s', () => {
+      expect(() => parseCliArgs(['my-app', '--app-name', 'Star Atlas'])).toThrow(UsageError);
+      expect(() => parseCliArgs(['my-app', '--app-name', 'mobile'])).toThrow(/another project/);
     });
   });
 

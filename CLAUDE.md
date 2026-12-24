@@ -54,7 +54,7 @@ bin/cli.mjs → dist/cli/index.js main()
        mkdtemp dir, then rename it to ./<name> (no partial output on failure)
 ```
 
-Generator order in `create.ts` is a contract — later generators read what earlier ones wrote: monorepo (creates root `package.json`) → framework, mobile, packages → backend (mutates root `package.json`) → shared libs (fullstack preset only) → CMS → e2e → Vitest (Turborepo/Astro) → deployment → Stripe → Sentry → env setup → GitHub Actions (always) → docs → README (always) → Turborepo cleanup. The CLI makes no network calls; it only reads `templates/` and writes files. The one exception is `--setup-db`, on request and after the scaffold is written: `src/cli/setupDb.ts` runs `npm install` and the new project's `npm run db:setup` (`templates/backend/convex-scripts/db-setup.mjs`).
+Generator order in `create.ts` is a contract — later generators read what earlier ones wrote: monorepo (creates root `package.json`) → framework, mobile, packages → backend (mutates root `package.json`) → shared libs (fullstack preset only) → CMS → e2e → Vitest (Turborepo/Astro) → deployment → Stripe → Sentry → env setup → GitHub Actions (always) → docs → README (always) → the web app's own name (`--app-name`: every generator writes `apps/web`, and `app-name.ts` renames it) → Turborepo cleanup. The CLI makes no network calls; it only reads `templates/` and writes files. The one exception is `--setup-db`, on request and after the scaffold is written: `src/cli/setupDb.ts` runs `npm install` and the new project's `npm run db:setup` (`templates/backend/convex-scripts/db-setup.mjs`).
 
 Versions used in more than one place live in `src/cli/versions.ts` (`TEMPLATE_VERSIONS`); `versions.test.ts` keeps `templates/nx/package.json` in agreement.
 
@@ -70,8 +70,9 @@ TypeScript, strict ESM (`NodeNext`); `tsc` builds `src/` into `dist/`. `@clack/p
 | `src/cli/` | CLI: `index.ts` dispatch, `args.ts` flags + `USAGE`, `prompts.ts`, `create.ts` pipeline, `setupDb.ts` (`--setup-db`), `check.ts`, `unit.ts`, `types.ts`, `versions.ts` |
 | `src/cli/generators/` | One generator per stack choice, plus `github-actions`, `docs`, `env-setup`, `shared-libs` and `readme` |
 | `src/index.ts` | Interactive-only entry (package `exports`); `bin` uses `src/cli/index.ts` |
-| `src/__tests__/` | Vitest suites; `generators/` mirrors `src/cli/generators/` against memfs; `templates.test.ts` reads the real `templates/` |
-| `templates/` | Files copied into generated repos: `nx/`, `apps/`, `packages/`, `backend/`, `preset/`, `ci/`, `docs/`; `unit/` is for `backbone unit` |
+| `src/specs/` | Specs that several apps share, each with its contract and acceptance tests, exported as `@monkilabs/backbone/specs/<name>`. `.cts`, so the build loads with `require` too. Whoever writes the tests reads only the `SPEC.md` and `contract.cts` |
+| `src/__tests__/` | Vitest suites; `specs/` runs each shared spec against the template that follows it and against deliberately wrong code; `generators/` mirrors `src/cli/generators/` against memfs; `templates.test.ts` reads the real `templates/` |
+| `templates/` | Files copied into generated repos: `nx/`, `apps/`, `packages/`, `backend/`, `preset/`, `ci/`, `docs/`, `static-export/` (laid over `apps/web` for GitHub Pages); `unit/` is for `backbone unit` |
 | `scripts/` | `verify-workflow-shells.mjs` (piped `run:` steps need `shell: bash`) |
 | `docs/` | Maintainer docs: the scaffold smoke test |
 | `panel/` | Panel-review verdicts for the staged-generators work |
@@ -87,10 +88,10 @@ TypeScript, strict ESM (`NodeNext`); `tsc` builds `src/` into `dist/`. `@clack/p
 
 What every change needs, from a fresh clone to done. It is derived from `package.json` and `.github/workflows/` (there are no git hooks): when one of them changes, change this section with it.
 
-- **Setup:** `npm ci`, on Node 22, the version every workflow runs and the major of the `engines` floor in `package.json`. There is no `prepare` script and nothing else to install.
+- **Setup:** `npm ci`, on Node 22, the version every workflow runs this repo's code on and the major of the `engines` floor in `package.json`. An Nx scaffold asks for a newer one (`templates/nx/package.json`): use Node 24 to install and test one. There is no `prepare` script and nothing else to install.
 - **Done check:** `npm run verify:workflow-shells && npx tsc --noEmit && npm test`. A change is done when this passes. It is the `check` job of `ci.yml`, step for step, and `publish.yml` runs the typecheck and the tests again before it publishes. It needs no environment values and no build.
 - **What CI runs beyond it:**
-  - `scaffold-smoke.yml` builds and packs the CLI, scaffolds from the tarball, then installs, lints, type-checks, tests and builds the result; the `fullstack` variant also runs its web E2E. A change under `src/`, `templates/`, `bin/` or `assets/` runs all six variants, any other change one (`docs/scaffold-smoke.md`). To run one by hand: `.opencastle/stack/testing-config.md`, *Primary Test App*.
+  - `scaffold-smoke.yml` builds and packs the CLI, scaffolds from the tarball, then installs, lints, type-checks, tests and builds the result; the `fullstack` and `static-site` variants also run their web E2E. A change under `src/`, `templates/`, `bin/` or `assets/` runs all seven variants, any other change one (`docs/scaffold-smoke.md`). To run one by hand: `.opencastle/stack/testing-config.md`, *Primary Test App*.
   - `secret-scan.yml` scans every pull request and every push to `main`, and the full history weekly.
   - `ci.yml` and the smoke test skip drafts, and pull requests that change only docs and agent files.
   - A merge to `main` publishes: `publish.yml` runs on every push to `main` but its own release commit, with no path filter. The commit subjects since the last tag set the bump: `feat` a minor, `!` right after an unscoped type (`feat!:`) a major, anything else a patch, so a `docs:` merge publishes a patch. It tests and builds, pushes a release commit and tag, publishes to npm and creates a GitHub release.

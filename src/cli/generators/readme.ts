@@ -1,7 +1,8 @@
 import { mkdir, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import type { CliOptions } from '../types.js';
+import type { BackendChoice, CliOptions } from '../types.js';
 import { isMultiLanguage } from '../locales.js';
+import { hasRichCi, hasDeployWorkflow } from './github-actions.js';
 
 /** How the generated Convex backend decides who may call what (convex/access.ts, roles.ts). */
 const rolesSection = (nx: boolean): string[] => [
@@ -36,6 +37,73 @@ const secretScanPrerequisite = (nx: boolean): string[] =>
       ]
     : [];
 
+/** The Nx + Next.js scaffold tests with ES modules in Jest, which takes a newer Node (templates/nx/nx.json). */
+const nodePrerequisite = (options: Pick<CliOptions, 'monorepo'>): string =>
+  options.monorepo === 'nx' ? '- Node.js 24.9 or later' : '- Node.js 22+';
+
+const databaseUrlStep = [
+  '1. Copy `.env.example` to `.env.local` and fill in your database URL:',
+  '',
+  '   ```bash',
+  '   cp .env.example .env.local',
+  '   ```',
+  '',
+  '   | Variable | Value |',
+  '   |----------|-------|',
+  '   | `DATABASE_URL` | `postgresql://user:password@localhost:5432/dbname` |',
+  '',
+];
+
+/** The setup of a backend that is a database layer only. */
+const DATABASE_SETUP: Partial<Record<BackendChoice, string[]>> = {
+  prisma: [
+    '## Prisma Backend Setup',
+    '',
+    ...databaseUrlStep,
+    '2. **Generate the Prisma client**:',
+    '',
+    '   ```bash',
+    '   npx prisma generate',
+    '   ```',
+    '',
+    '3. **Run migrations**:',
+    '',
+    '   ```bash',
+    '   npx prisma migrate dev',
+    '   ```',
+    '',
+    '4. **Open Prisma Studio** (optional):',
+    '',
+    '   ```bash',
+    '   npx prisma studio',
+    '   ```',
+    '',
+  ],
+  drizzle: [
+    '## Drizzle Backend Setup',
+    '',
+    ...databaseUrlStep,
+    '2. **Write a migration** after every change to `backend/drizzle/schema.ts`, the first one included:',
+    '',
+    '   ```bash',
+    '   npm run generate --prefix backend/drizzle',
+    '   ```',
+    '',
+    '3. **Run the migrations**, with `DATABASE_URL` in your shell:',
+    '',
+    '   ```bash',
+    '   npm run migrate --prefix backend/drizzle',
+    '   ```',
+    '',
+    '4. **Open Drizzle Studio** (optional):',
+    '',
+    '   ```bash',
+    '   npm run studio --prefix backend/drizzle',
+    '   ```',
+    '',
+  ],
+};
+
 function buildReadme(projectName: string, options: CliOptions): string {
   const { backend, framework, monorepo, mobile, packages, cms, deployment } = options;
   const multiLanguage = isMultiLanguage(options);
@@ -52,7 +120,7 @@ function buildReadme(projectName: string, options: CliOptions): string {
     '',
     '## Prerequisites',
     '',
-    '- Node.js 22+',
+    nodePrerequisite(options),
     '- npm',
     ...secretScanPrerequisite(monorepo === 'nx'),
     '',
@@ -138,18 +206,22 @@ function buildReadme(projectName: string, options: CliOptions): string {
       `   | \`${framework === 'astro' ? 'PUBLIC_SUPABASE_URL' : 'NEXT_PUBLIC_SUPABASE_URL'}\` | Supabase Dashboard → Settings → API |`,
       `   | \`${framework === 'astro' ? 'PUBLIC_SUPABASE_ANON_KEY' : 'NEXT_PUBLIC_SUPABASE_ANON_KEY'}\` | Supabase Dashboard → Settings → API |`,
       '',
-      '3. Set up Resend for email (optional):',
-      '',
-      '   ```bash',
-      '   # Add to .env.local',
-      '   RESEND_API_KEY=re_xxxxxxxxxxxx',
-      '   ```',
-      '',
-      '   Get your key from [resend.com/api-keys](https://resend.com/api-keys).',
-      '',
+      ...(options.packages.emailLib
+        ? [
+            '3. Set up Resend for email (optional):',
+            '',
+            '   ```bash',
+            '   # Add to .env.local',
+            '   RESEND_API_KEY=re_xxxxxxxxxxxx',
+            '   ```',
+            '',
+            '   Get your key from [resend.com/api-keys](https://resend.com/api-keys).',
+            '',
+          ]
+        : []),
       ...(framework === 'nextjs'
         ? [
-            '4. Send the codes the pages ask for: the sign-up page asks for the code from the confirmation',
+            `${options.packages.emailLib ? 4 : 3}. Send the codes the pages ask for: the sign-up page asks for the code from the confirmation`,
             '   email and the forgot-password page for the one from the reset email, and Supabase\'s default',
             '   emails carry only a link. In the dashboard, Authentication → Email Templates, add',
             '   `{{ .Token }}` to the body of both "Confirm signup" and "Reset Password".',
@@ -164,45 +236,7 @@ function buildReadme(projectName: string, options: CliOptions): string {
       '',
     );
   } else {
-    // prisma
-    lines.push(
-      '## Prisma Backend Setup',
-      '',
-      '1. Copy `.env.example` to `.env.local` and fill in your database URL:',
-      '',
-      '   ```bash',
-      '   cp .env.example .env.local',
-      '   ```',
-      '',
-      '   | Variable | Value |',
-      '   |----------|-------|',
-      '   | `DATABASE_URL` | `postgresql://user:password@localhost:5432/dbname` |',
-      '',
-      '2. **Generate the Prisma client**:',
-      '',
-      '   ```bash',
-      '   npx prisma generate',
-      '   ```',
-      '',
-      '3. **Run migrations**:',
-      '',
-      '   ```bash',
-      '   npx prisma migrate dev',
-      '   ```',
-      '',
-      '4. **Open Prisma Studio** (optional):',
-      '',
-      '   ```bash',
-      '   npx prisma studio',
-      '   ```',
-      '',
-      '## Development',
-      '',
-      '```bash',
-      devCmd,
-      '```',
-      '',
-    );
+    lines.push(...(DATABASE_SETUP[backend] ?? []), '## Development', '', '```bash', devCmd, '```', '');
   }
 
   if (cms !== 'none') {
@@ -250,52 +284,63 @@ function buildReadme(projectName: string, options: CliOptions): string {
     }
   }
 
-  lines.push(
-    '## CI/CD',
-    '',
-    'The project includes a GitHub Actions deploy workflow (`.github/workflows/deploy.yml`).',
-    '',
-    '**Required GitHub Secrets:**',
-    '',
-    '| Secret | Purpose |',
-    '|--------|---------|',
-  );
+  const secrets: string[] = [];
 
   if (backend === 'convex') {
-    lines.push(
-      '| `CONVEX_DEPLOY_KEY` | Convex production deploy key (Dashboard → Settings → Deploy Keys) |',
-    );
+    secrets.push('| `CONVEX_DEPLOY_KEY` | Convex production deploy key (Dashboard → Settings → Deploy Keys) |');
   }
 
   if (backend === 'prisma') {
-    lines.push(
-      '| `DATABASE_URL` | PostgreSQL connection string for Prisma migrations |',
-    );
+    secrets.push('| `DATABASE_URL` | PostgreSQL connection string for Prisma migrations |');
   }
 
   if (deployment === 'vercel') {
-    lines.push(
-      '| `VERCEL_TOKEN` | Vercel deployment token |',
-    );
+    secrets.push('| `VERCEL_TOKEN` | Vercel deployment token |');
   }
 
   if (deployment === 'netlify') {
-    lines.push(
+    secrets.push(
       '| `NETLIFY_AUTH_TOKEN` | Netlify deploy auth token |',
       '| `NETLIFY_SITE_ID` | Netlify site identifier |',
     );
   }
 
   if (multiLanguage) {
-    lines.push('| `TOLGEE_API_KEY` | Tolgee project API key `i18n-push.yml` pushes `en.json` with |');
+    secrets.push('| `TOLGEE_API_KEY` | Tolgee project API key `i18n-push.yml` pushes `en.json` with |');
   }
 
   if (deployment === 'dokku') {
-    lines.push(
+    secrets.push(
       '| `DOKKU_DEPLOY_SSH_KEY` | Deploy-only private key accepted for the `dokku` user |',
       '| `GHCR_READ_TOKEN` | PAT with `read:packages` — reads the cosign signature |',
       '| `DOKKU_ACCESS_CLIENT_SECRET` | Cloudflare Access service-token secret (tunnelled SSH) |',
     );
+  }
+
+  const ciNotes = [
+    ...(hasRichCi(options)
+      ? ['`ci.yml` lints, type-checks, tests and builds what a pull request changes, once it is ready for review.', '']
+      : []),
+    ...(deployment === 'github-pages'
+      ? [
+          '`deploy.yml` puts the web app on GitHub Pages after every merge to `main`. Switch Pages on once, in',
+          '**Settings → Pages**: choose **GitHub Actions** as the source. To see what goes online:',
+          '',
+          '```bash',
+          'npx nx build web && node scripts/serve-static.mjs apps/web/out 4200',
+          '```',
+          '',
+        ]
+      : hasDeployWorkflow(options)
+        ? ['The project includes a GitHub Actions deploy workflow (`.github/workflows/deploy.yml`).', '']
+        : ['No workflow deploys the web app yet.', '']),
+  ];
+  lines.push('## CI/CD', '', ...ciNotes);
+  if (secrets.length > 0) {
+    lines.push('**Required GitHub Secrets:**', '', '| Secret | Purpose |', '|--------|---------|', ...secrets);
+  }
+
+  if (deployment === 'dokku') {
     lines.push(
       '',
       'Repository **variables** (not secrets): `DOKKU_APP`, `DOKKU_HOST`,',
@@ -335,7 +380,10 @@ function buildReadme(projectName: string, options: CliOptions): string {
   );
 
   if (mobile !== 'none') {
-    lines.push('  mobile/       Ionic mobile app');
+    lines.push(`  mobile/       ${mobile === 'expo' ? 'Expo' : 'Ionic'} mobile app`);
+  }
+  if (monorepo === 'nx' && framework === 'nextjs' && options.testing === 'playwright') {
+    lines.push('  web-e2e/      Browser tests of the web app (Playwright)');
   }
 
   const anyPackage = packages.uiLib || packages.emailLib || packages.llmLib;
@@ -356,13 +404,13 @@ function buildReadme(projectName: string, options: CliOptions): string {
     lines.push('convex/         Convex backend functions');
   } else if (backend === 'supabase') {
     lines.push('supabase/       Supabase migrations and config');
-  } else {
+  } else if (backend !== 'none') {
     lines.push('backend/');
-    lines.push('  prisma/       Prisma schema and migrations');
+    lines.push(backend === 'prisma' ? '  prisma/       Prisma schema and migrations' : '  drizzle/      Drizzle schema and migrations');
   }
 
   if (cms !== 'none') {
-    if (backend !== 'prisma') {
+    if (backend !== 'prisma' && backend !== 'drizzle') {
       lines.push('backend/');
     }
     const cmsLabel = cms.charAt(0).toUpperCase() + cms.slice(1);
@@ -379,7 +427,8 @@ function buildReadme(projectName: string, options: CliOptions): string {
     lines.push(
       '## Docs',
       '',
-      '- [Translation style](docs/translation-style.md): who each screen addresses, and how, per language',
+      '[docs/README.md](docs/README.md) lists what the project is as a whole: its design, targets, runbook and',
+      'the [translation style](docs/translation-style.md), which says who each screen addresses, and how.',
       '',
     );
   }
@@ -411,12 +460,9 @@ function buildEnvExample(options: CliOptions): string {
       '# Supabase',
       `${supabaseEnvPrefix}SUPABASE_URL=`,
       `${supabaseEnvPrefix}SUPABASE_ANON_KEY=`,
-      '',
-      '# Resend',
-      'RESEND_API_KEY=',
+      ...(options.packages.emailLib ? ['', '# Resend', 'RESEND_API_KEY='] : []),
     );
-  } else {
-    // prisma
+  } else if (backend !== 'none') {
     lines.push(
       '# Database',
       'DATABASE_URL=postgresql://user:password@localhost:5432/dbname',
@@ -543,7 +589,7 @@ function buildRichReadme(projectName: string, options: CliOptions, hasTranslatio
   lines.push(
     '## Prerequisites',
     '',
-    '- Node.js 22+',
+    nodePrerequisite({ monorepo: 'nx' }),
     '- npm',
     ...secretScanPrerequisite(true),
     '',

@@ -16,6 +16,11 @@ export default defineConfig({
   // Every file compiles with this repo's tsconfig. A template package's own
   // tsconfig extends the generated app's tsconfig.base.json, which only exists
   // in a scaffold, so letting the transform find the nearest one fails there.
-  oxc: { tsconfig: fileURLToPath(new URL('./tsconfig.json', import.meta.url)) } as Record<string, unknown>,
+  // src/specs is .cts, so that its build loads with `require` too; without the
+  // include, Vite leaves the types in those files.
+  oxc: {
+    include: /\.[cm]?tsx?$/,
+    tsconfig: fileURLToPath(new URL('./tsconfig.json', import.meta.url)),
+  } as Record<string, unknown>,
   test: { globals: true, environment: 'node', include: ['src/**/*.test.ts'] }
 });

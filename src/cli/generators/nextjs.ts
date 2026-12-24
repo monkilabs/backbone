@@ -12,14 +12,13 @@ const TEMPLATE_DIR = join(
 );
 
 /**
- * The home page's AuthNav for a backend with no auth provider. It ships into
+ * The home page's AuthNav for an app with no auth provider. It ships into
  * the generated app, so it speaks to that app's developer.
  */
 const NO_AUTH_NAV = `/**
- * The home page's sign-in and sign-out links. This app's backend is a
- * database layer with no auth provider, so there is no session to read and no
- * sign-in page to link to: it renders nothing. Once you add auth, render its
- * links here.
+ * The home page's sign-in and sign-out links. This app has no auth provider,
+ * so there is no session to read and no sign-in page to link to: it renders
+ * nothing. Once you add auth, render its links here.
  */
 export function AuthNav() {
   return null;

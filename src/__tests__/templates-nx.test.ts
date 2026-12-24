@@ -14,13 +14,13 @@ const read = (rel: string) => readFileSync(join(TEMPLATES, rel), 'utf8');
 type Input = string | { externalDependencies: string[] };
 interface NxJson {
   namedInputs: Record<string, Input[]>;
-  targetDefaults: Record<string, { cache?: boolean; inputs?: Input[] }>;
+  targetDefaults: Record<string, { cache?: boolean; inputs?: Input[]; options?: { env?: Record<string, string> } }>;
 }
 interface ProjectJson {
   name: string;
   targets: Record<
     string,
-    { executor: string; options?: { command?: string }; configurations?: Record<string, { command?: string }> }
+    { executor: string; options?: { command?: string; env?: Record<string, string> }; configurations?: Record<string, { command?: string }> }
   >;
 }
 
@@ -44,6 +44,32 @@ function projectLayout(templateProjectJson: string): { root: string; sources: st
   if (dir === 'i18n/tolgee') return { root: 'scripts/tolgee', sources: [dir] };
   return { root: dir, sources: [dir] };
 }
+
+describe('what Jest runs in a scaffold', () => {
+  const nx = JSON.parse(read('nx/nx.json')) as NxJson;
+
+  // Left out, Jest skips the file without a word, and passWithNoTests makes
+  // that a green run of nothing.
+  it('finds a component test in every package', () => {
+    expect(read('nx/jest.preset.cjs')).toMatch(/moduleFileExtensions: \[[^\]]*'tsx'[^\]]*'jsx'/);
+  });
+
+  it('loads packages that ship only ES modules, in test and coverage runs alike', () => {
+    for (const target of ['test', 'coverage']) {
+      expect(nx.targetDefaults[target]?.options?.env?.NODE_OPTIONS, target).toContain('--experimental-vm-modules');
+    }
+    // A project's own `env` replaces the default whole.
+    for (const file of projectJsons()) {
+      const { targets } = JSON.parse(read(file)) as ProjectJson;
+      for (const target of ['test', 'coverage']) expect(targets[target]?.options?.env, `${file} ${target}`).toBeUndefined();
+    }
+  });
+
+  it('asks for a Node.js whose Jest can do that', () => {
+    const { engines } = JSON.parse(read('nx/package.json')) as { engines: { node: string } };
+    expect(engines.node).toBe('>=24.9');
+  });
+});
 
 describe('templates/nx/nx.json inputs', () => {
   const nx = JSON.parse(read('nx/nx.json')) as NxJson;

@@ -1,9 +1,9 @@
 import { mkdir, readFile, stat, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import type { CliOptions } from '../types.js';
+import { AUTH_BACKENDS, type CliOptions } from '../types.js';
 import { appLocales, isMultiLanguage } from '../locales.js';
-import { hasRichCi } from './github-actions.js';
+import { hasDeployWorkflow, hasRichCi } from './github-actions.js';
 
 const DOCS_TEMPLATE_DIR = join(
   dirname(fileURLToPath(import.meta.url)),
@@ -37,16 +37,30 @@ function docBlocks(options: CliOptions): Record<string, boolean> {
     'dokku-push': dokku && !richCi,
     hosted,
     // Cloudflare and none: deploy.yml deploys no web app.
-    'no-deploy': !dokku && !hosted,
+    pages: options.deployment === 'github-pages',
+    'no-deploy': !dokku && !hosted && options.deployment !== 'github-pages',
+    'deploy-workflow': hasDeployWorkflow(options),
     'rich-ci': richCi,
     'simple-ci': !richCi,
+    server: options.deployment !== 'github-pages',
+    backend: options.backend !== 'none',
+    'no-backend': options.backend === 'none',
     convex: options.backend === 'convex',
+    supabase: options.backend === 'supabase',
+    prisma: options.backend === 'prisma',
+    drizzle: options.backend === 'drizzle',
+    auth: AUTH_BACKENDS.has(options.backend),
+    'no-auth': !AUTH_BACKENDS.has(options.backend),
+    email: options.packages.emailLib,
+    payments: options.payments === 'stripe',
+    expo: options.mobile === 'expo',
     mobile: options.mobile === 'ionic',
     // More than one language: the translation workflows and the Tolgee sync
     // are written (generateI18n, generateGithubActions).
     i18n: isMultiLanguage(options),
     // docs/architecture/ is the preset's (generateDocs, below).
     adrs: options.preset === 'fullstack',
+    'no-adrs': options.preset !== 'fullstack',
   };
 }
 

@@ -51,6 +51,19 @@ export function hasRichCi(options: CliOptions): boolean {
 }
 
 /**
+ * True when a merge to main has something to publish: the app on a host with a
+ * deploy step, or a backend that is updated with each merge. Cloudflare and
+ * `none` have no step of their own. Exported for the README and the docs.
+ */
+export function hasDeployWorkflow(options: CliOptions): boolean {
+  return (
+    ['vercel', 'netlify', 'dokku', 'github-pages'].includes(options.deployment) ||
+    options.backend === 'convex' ||
+    options.backend === 'prisma'
+  );
+}
+
+/**
  * Removes a `# >>> <marker>` … `# <<< <marker>` block (inclusive) from
  * template content — used to strip steps that don't apply to the selected
  * options (e.g. the Convex codegen check on non-Convex backends).
@@ -252,6 +265,14 @@ export function buildSimpleWorkflow(projectName: string, options: CliOptions): s
   return lines.join('\n');
 }
 
+/** The deploy workflow of every stack without the staging and production seam, or none when it would deploy nothing. */
+async function writeSimpleDeploy(projectName: string, workflowsDir: string, options: CliOptions): Promise<void> {
+  if (!hasDeployWorkflow(options)) return;
+  const dest = join(workflowsDir, 'deploy.yml');
+  if (options.deployment === 'github-pages') await copyFile(join(CI_TEMPLATE_DIR, 'workflows', 'pages.yml'), dest);
+  else await writeFile(dest, buildSimpleWorkflow(projectName, options), 'utf8');
+}
+
 /**
  * Keeps a marked block when `keep` is true (markers dropped) and removes it
  * otherwise. Either way no marker ships: some sit inside YAML block scalars,
@@ -385,7 +406,8 @@ async function addCiScripts(outDir: string): Promise<void> {
  * to put an earlier production image back.
  * `mobile-build.yml` is added when Ionic is selected.
  *
- * Every other combination keeps the original single `deploy.yml`.
+ * Every other combination keeps the original single `deploy.yml`, if it has
+ * something to deploy. GitHub Pages gets a workflow of its own under that name.
  *
  * Either way, an app with more than one language also gets `translations.yml`
  * (once apps/web/messages holds a second catalog) and `i18n-push.yml` (once
@@ -400,7 +422,7 @@ export async function generateGithubActions(
   await mkdir(workflowsDir, { recursive: true });
 
   if (!hasRichCi(options)) {
-    await writeFile(join(workflowsDir, 'deploy.yml'), buildSimpleWorkflow(projectName, options), 'utf8');
+    await writeSimpleDeploy(projectName, workflowsDir, options);
     // The translation workflows follow the app's languages, not its test
     // runner, so Nx + Next.js on Cypress gets them too.
     await addTranslationWorkflows(outDir, workflowsDir);
@@ -414,11 +436,17 @@ export async function generateGithubActions(
 
   const isConvex = options.backend === 'convex';
 
-  await copyTemplate(join(CI_TEMPLATE_DIR, 'workflows', 'ci.yml'), join(workflowsDir, 'ci.yml'));
+  await copyTemplate(join(CI_TEMPLATE_DIR, 'workflows', 'ci.yml'), join(workflowsDir, 'ci.yml'), (content) =>
+    forOption(content, 'convex-url', isConvex),
+  );
   // ci.yml calls it. The throwaway backend its signed-in specs run against is
   // Convex's (scripts/e2e-backend.sh), and mobile-e2e exists only with Ionic.
   await copyTemplate(join(CI_TEMPLATE_DIR, 'workflows', 'e2e.yml'), join(workflowsDir, 'e2e.yml'), (content) =>
-    forOption(forOption(content, 'convex-e2e', isConvex), 'mobile-e2e', options.mobile === 'ionic'),
+    forOption(
+      forOption(forOption(content, 'convex-e2e', isConvex), 'convex-url', isConvex),
+      'mobile-e2e',
+      options.mobile === 'ionic',
+    ),
   );
   // ci.yml is read-only, so the coverage ratchet it no longer commits has to
   // land somewhere: this runs it on main after every merge. One without the
@@ -509,8 +537,7 @@ export async function generateGithubActions(
       forBackend,
     );
   } else {
-    // Vercel/Netlify/Cloudflare/none keep the simple deploy workflow alongside
-    // the rich CI pipeline.
-    await writeFile(join(workflowsDir, 'deploy.yml'), buildSimpleWorkflow(projectName, options), 'utf8');
+    // The other hosts have their own small workflow alongside the rich CI pipeline.
+    await writeSimpleDeploy(projectName, workflowsDir, options);
   }
 }

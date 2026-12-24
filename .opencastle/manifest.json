@@ -5,7 +5,7 @@
     "claude-code"
   ],
   "installedAt": "2026-03-19T06:10:54.888Z",
-  "updatedAt": "2026-12-17T15:18:11.052Z",
+  "updatedAt": "2026-12-23T21:00:03.917Z",
   "commandNamespace": "oc",
   "managedPaths": {
     "framework": [
@@ -45,7 +45,6 @@
   "repoInfo": {
     "packageManager": "npm",
     "language": "typescript",
-    "mcpConfig": true,
     "databases": [
       "convex",
       "supabase"
@@ -67,7 +66,6 @@
     ],
     "configFiles": [
       ".github/dependabot.yml",
-      ".vscode/mcp.json",
       "package-lock.json",
       "package.json",
       "tsconfig.json",

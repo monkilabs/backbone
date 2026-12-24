@@ -26,6 +26,16 @@ function ciYamlFiles(dir = 'ci'): string[] {
   });
 }
 
+describe('the web app and the instructions for agents', () => {
+  // `next dev` writes an AGENTS.md of its own unless both are off, and the
+  // repository already has instructions, kept by OpenCastle.
+  it.each(['apps/web', 'static-export/web'])('%s/next.config.ts leaves them to the repository', (app) => {
+    const config = read(`${app}/next.config.ts`);
+    expect(config).toContain('agentRules: false');
+    expect(config).toContain('agentUpgrade: false');
+  });
+});
+
 const ciWorkflows = () =>
   readdirSync(join(TEMPLATES, 'ci/workflows'))
     .filter((f) => f.endsWith('.yml'))
