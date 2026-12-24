@@ -8,6 +8,11 @@ const withNextIntl = createNextIntlPlugin('./src/i18n/request.ts');
 const nextConfig: NextConfig = {
   output: 'standalone',
   outputFileTracingRoot: join(import.meta.dirname, '../../'),
+  // src/lib/legal.ts reads these when a page is requested. The standalone
+  // build, which is all the Docker image gets, holds a file only when Next.js
+  // can work out its path from the code. Without this line, a change to how
+  // that path is put together could turn both pages into a 500.
+  outputFileTracingIncludes: { '/\\[locale\\]/legal/*': ['./content/legal/**/*.md'] },
   // Names the framework to every scanner; scripts/verify-security-headers.mjs fails on it.
   poweredByHeader: false,
   // Either of these, left on, makes `next dev` write an AGENTS.md of its own

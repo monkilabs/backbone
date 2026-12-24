@@ -1,4 +1,5 @@
 /** @jest-environment node */
+import { execFileSync } from 'node:child_process';
 import { NextRequest, NextResponse } from 'next/server';
 import proxy, { config } from '../proxy';
 
@@ -124,44 +125,54 @@ describe('the proxy, routing by path', () => {
 });
 
 describe('the proxy matcher', () => {
-  type Matchers = { regexp: string }[];
-  // Next.js's own compiler for config.matcher, which its type declarations
-  // leave out: what the built app runs to decide which requests the proxy sees.
-  // These are Next.js internals. If an upgrade moves them, find the new paths
-  // in node_modules/next/dist (grep for getMiddlewareMatchers) rather than
-  // dropping the test: it is what proves the matcher skips no HTML page.
-  const { getMiddlewareMatchers } = jest.requireActual<{
-    getMiddlewareMatchers: (matcher: string[], nextConfig: object) => Matchers;
-  }>('next/dist/build/analysis/get-page-static-info');
-  const { getMiddlewareRouteMatcher } = jest.requireActual<{
-    getMiddlewareRouteMatcher: (matchers: Matchers) => (pathname: string) => boolean;
-  }>('next/dist/shared/lib/router/utils/middleware-route-matcher');
-  const runsProxy = getMiddlewareRouteMatcher(getMiddlewareMatchers(config.matcher, {}));
+  /**
+   * The paths the built app runs the proxy on, by Next.js's own compiler for
+   * config.matcher, which its type declarations leave out. These are Next.js
+   * internals. If an upgrade moves them, find the new paths in
+   * node_modules/next/dist (grep for getMiddlewareMatchers) rather than
+   * dropping the test: it is what proves the matcher skips no HTML page.
+   *
+   * In a process of its own: loading the compiler replaces setImmediate for
+   * the whole process, and React's act() takes it from there in every test
+   * Jest runs in the same worker afterwards.
+   */
+  function runsProxyOn(paths: string[]): string[] {
+    const script = `
+      const { getMiddlewareMatchers } = require(${JSON.stringify(require.resolve('next/dist/build/analysis/get-page-static-info'))});
+      const { getMiddlewareRouteMatcher } = require(${JSON.stringify(require.resolve('next/dist/shared/lib/router/utils/middleware-route-matcher'))});
+      const { matcher, paths } = JSON.parse(process.argv[1]);
+      const runsProxy = getMiddlewareRouteMatcher(getMiddlewareMatchers(matcher, {}));
+      process.stdout.write(JSON.stringify(paths.filter((path) => runsProxy(path))));
+    `;
+    const input = JSON.stringify({ matcher: config.matcher, paths });
+    return JSON.parse(execFileSync(process.execPath, ['-e', script, input], { encoding: 'utf8' })) as string[];
+  }
 
   // Each of these that doesn't exist answers with the app's HTML not-found page.
-  it.each([
-    '/',
-    '/sign-in',
-    '/api/nope',
-    '/api-docs',
-    '/foo.bar',
-    '/.env',
-    '/deals.html',
-    '/x/y.json',
-    '/_next/static',
-    '/_next/staticx',
-    '/_next/image/x',
-    '/icon.svg',
-    '/favicon.ico',
-    '/robots.txt',
-  ])('runs the proxy on %s', (path) => {
-    expect(runsProxy(path)).toBe(true);
+  it('runs the proxy on every path that can answer with an HTML page', () => {
+    const paths = [
+      '/',
+      '/sign-in',
+      '/api/nope',
+      '/api-docs',
+      '/foo.bar',
+      '/.env',
+      '/deals.html',
+      '/x/y.json',
+      '/_next/static',
+      '/_next/staticx',
+      '/_next/image/x',
+      '/icon.svg',
+      '/favicon.ico',
+      '/robots.txt',
+    ];
+    expect(runsProxyOn(paths)).toEqual(paths);
   });
 
   // A static asset is no document, and a missing one answers a plain-text
   // 404; the image optimizer answers images.
-  it.each(['/_next/static/chunks/x.js', '/_next/static/media/font.woff2', '/_next/image'])('skips %s', (path) => {
-    expect(runsProxy(path)).toBe(false);
+  it('skips static assets and the image optimizer', () => {
+    expect(runsProxyOn(['/_next/static/chunks/x.js', '/_next/static/media/font.woff2', '/_next/image'])).toEqual([]);
   });
 });
 

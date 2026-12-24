@@ -84,7 +84,8 @@ async function copyInterpolated(
  * monorepo generator.
  *
  * Styling uses Tailwind's base reset only — no color values, design tokens,
- * or layout CSS are added.
+ * or layout CSS are added. The legal pages are the exception: their long text
+ * gets the heading sizes, list marks and spacing back that the reset takes.
  *
  * The home page renders `<AuthNav />` from `src/app/AuthNav.tsx`, and the
  * `(auth)` pages call `src/lib/auth-actions.ts`. A backend with auth

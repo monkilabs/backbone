@@ -1,7 +1,9 @@
 # Data and threats
 
 Which personal data {{projectName}} holds, who might attack it, and what stops
-them. Update it in the pull request that stores new data or opens a new way in.
+them. Update it in the pull request that stores new data or opens a new way in,
+and the privacy policy (`apps/web/content/legal/`) with it: that is where people
+read the same facts.
 
 ## Personal data
 

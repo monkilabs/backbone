@@ -269,6 +269,25 @@ jobs:
           NEXT_PUBLIC_SUPABASE_ANON_KEY: placeholder
         run: npm run build
 
+      - name: Request the legal pages from the standalone server
+        # Their texts are files the server reads on each request, and the Docker
+        # image holds only the files Next.js traced. A missing one answers 500
+        # there, while the build and `next start` see the whole checkout and pass.
+        # The static site has no server: its build fails without the files.
+        if: ${{ !matrix.scaffold-only && !matrix.simple-ci && matrix.name != 'static-site' }}
+        working-directory: ${{ runner.temp }}/smoke-app
+        run: |
+          cp -R apps/web/.next/standalone "$RUNNER_TEMP/image"
+          cd "$RUNNER_TEMP/image"
+          HOSTNAME=0.0.0.0 PORT=4300 node apps/web/server.js &
+          server=$!
+          for page in privacy terms; do
+            curl -sSf --retry 10 --retry-delay 1 --retry-connrefused -o "$page.html" "http://localhost:4300/legal/$page"
+            grep -q '\[company name\]' "$page.html"
+            grep -q '<meta name="robots" content="noindex"' "$page.html"
+          done
+          kill "$server"
+
       - name: Boundary enforcement check (negative lint)
         # The phase-1 acceptance criterion, codified: a banned platform import
         # inside a scope:shared package MUST fail lint. Guards the

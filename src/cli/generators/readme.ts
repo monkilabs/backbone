@@ -41,6 +41,28 @@ const secretScanPrerequisite = (nx: boolean): string[] =>
 const nodePrerequisite = (options: Pick<CliOptions, 'monorepo'>): string =>
   options.monorepo === 'nx' ? '- Node.js 24.9 or later' : '- Node.js 22+';
 
+/** What the owner has to do before the two legal pages of the Next.js app may go online. */
+const LEGAL_SECTION = [
+  '## Legal pages',
+  '',
+  '`/legal/privacy` and `/legal/terms` are linked from the footer of every public page. They are',
+  'a structure to fill in, not legal advice. Before you go live:',
+  '',
+  '1. Put the company\'s facts in `apps/web/src/lib/company.ts`. The texts take them from there as',
+  '   `{{company.name}}`, `{{company.id}}`, `{{company.address}}` and `{{company.registerNumber}}`.',
+  '   If the company has no such number, delete it from the texts.',
+  '2. In `apps/web/content/legal/en/`, replace every text in square brackets with what is true for',
+  '   this product, and delete the sections it doesn\'t need.',
+  '3. Have a lawyer review both texts.',
+  '',
+  'A blank fact shows as a marker such as `[company name]`. While a page has anything left in',
+  'square brackets, it asks search engines not to list it (`openMarkers` in',
+  '`apps/web/src/lib/legal.ts`). For a bracket that belongs to the text, write `\\[`. A',
+  'translation goes in `apps/web/content/legal/<language>/`. Until it is there, that language',
+  'shows the English text.',
+  '',
+];
+
 const databaseUrlStep = [
   '1. Copy `.env.example` to `.env.local` and fill in your database URL:',
   '',
@@ -283,6 +305,8 @@ function buildReadme(projectName: string, options: CliOptions): string {
       );
     }
   }
+
+  if (framework === 'nextjs') lines.push(...LEGAL_SECTION);
 
   const secrets: string[] = [];
 
@@ -640,6 +664,7 @@ function buildRichReadme(projectName: string, options: CliOptions, hasTranslatio
     '```',
     '',
     ...rolesSection(true),
+    ...LEGAL_SECTION,
     '## Helpful Commands',
     '',
     '- Run tests: `npx nx test features` (or any project)',
