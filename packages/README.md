@@ -69,7 +69,8 @@ It lists the packages npm has never seen, asks once, then tests and publishes
 each. When one fails, fix it and run it again: it goes on with the rest.
 
 Then let the workflow publish the next versions. The script prints this command
-for each package it published; npm asks for the second factor once:
+for each package it published. npm asks for the second factor, and offers to skip
+it for the next 5 minutes:
 
 ```bash
 npx --yes npm@11.21.3 trust github @monkilabs/<name> --repository monkilabs/backbone --file packages.yml --allow-publish --yes

@@ -2,8 +2,8 @@
 
 Refuses throwaway email addresses at sign-up. Two checks, in this order:
 
-1. **The list.** The domain, or a parent of it, is one of 12,733 known throwaway
-   domains. No network.
+1. **The list.** The domain, or a parent of it, is one of more than 12,000
+   known throwaway domains. No network.
 2. **The mail servers.** Services such as mail.tm keep registering new domains,
    which no list keeps up with, but they all receive mail on the service's own
    servers. One DNS question finds them. It also finds a domain that takes no
