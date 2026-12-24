@@ -15,33 +15,62 @@
 #
 # Not in pre-commit, which cannot change the message, nor in commit-msg, which
 # `--no-verify` skips.
-set -euo pipefail
+#
+# NEVER IN THE WAY: whatever goes wrong here, the commit goes on without the
+# trailers. So no `set -e`, and exit 0 at the end.
+set -uo pipefail
 
 message="$1"
+source="${2:-}"
 session="${AI_SESSION:-${CLAUDE_CODE_SESSION_ID:-}}"
 [ -n "$session" ] || exit 0
 
+# Nothing is written yet: the editor opens on an empty message or a template,
+# and git aborts the commit when they stay as they are. A trailer would count
+# as something written.
+case "$source" in '' | template) exit 0 ;; esac
+scissors=' ------------------------ >8 ------------------------$'
+[ -n "$(sed "/$scissors/,\$d" "$message" | git stripspace --strip-comments)" ] || exit 0
+
+# `--fixup=amend:` and `reword:` write the new message under the line `amend! …`,
+# where a subject of the form `type: text` reads as a trailer, and ours would
+# join it. A rebase drops the trailers of the other fixups anyway.
+[[ "$(head -n 1 "$message")" != 'amend! '* ]] || exit 0
+
 # A rebase or cherry-pick carries over what somebody else may have written.
 # (A revert is this session's own change.)
-git_dir="$(git rev-parse --git-dir)"
+git_dir="$(git rev-parse --git-dir)" || exit 0
 for state in rebase-merge rebase-apply CHERRY_PICK_HEAD; do
   [ ! -e "$git_dir/$state" ] || exit 0
 done
 
-# An empty message means "abort the commit". A trailer would complete it.
-grep -qvE '^[[:space:]]*(#.*)?$' "$message" || exit 0
+add_trailers() {
+  local id tool
+  local -a git_options=() trailers
+  # With the session in the name, so that a reused AI_SESSION is still one per
+  # session.
+  id="$(printf '%s %s' "${CLAUDE_CODE_SESSION_ID:-}" "$session" | git hash-object --stdin | cut -c1-12)" || return 1
+  [ -n "$id" ] || return 1
+  trailers=(--trailer "AI-Session: $id")
 
-# In the name, so that a reused AI_SESSION is still one per session.
-id="$(printf '%s %s' "${CLAUDE_CODE_SESSION_ID:-}" "$session" | git hash-object --stdin | cut -c1-12)"
-trailers=(--trailer "AI-Session: $id")
+  # AI_AGENT is `<tool>_<version with dashes>_agent` in Claude Code. Another
+  # tool's value is kept as it is.
+  if [ -n "${AI_AGENT:-}" ]; then
+    tool="$(printf '%s' "$AI_AGENT" | LC_ALL=C tr -d '\r\n' | LC_ALL=C sed -E 's/^([a-z-]+)_([0-9]+)-([0-9]+)-([0-9]+)(_.*)?$/\1@\2.\3.\4/')"
+    [ -z "$tool" ] || trailers+=(--trailer "AI-Tool: $tool")
+  fi
 
-# AI_AGENT is `<tool>_<version with dashes>_agent` in Claude Code. Another
-# tool's value is kept as it is.
-if [ -n "${AI_AGENT:-}" ]; then
-  tool="$(printf '%s' "$AI_AGENT" | tr -d '\r\n' | sed -E 's/^([a-z-]+)_([0-9]+)-([0-9]+)-([0-9]+)(_.*)?$/\1@\2.\3.\4/')"
-  trailers+=(--trailer "AI-Tool: $tool")
-fi
+  # git sets GIT_EDITOR to `:` for this hook when no editor will open. Then a
+  # line that starts with `#` is part of the message, and the trailers belong
+  # below it, so no line may read as a comment.
+  if [ "${GIT_EDITOR:-}" = ':' ]; then git_options=(-c $'core.commentChar=\001'); fi
 
-# addIfDifferent: amending a commit of another session adds a second line, for
-# both wrote it, and amending one's own changes nothing.
-git interpret-trailers --in-place --if-exists addIfDifferent "${trailers[@]}" "$message"
+  # addIfDifferent: amending a commit of another session adds a second line, for
+  # both wrote it, and amending one's own changes nothing. --no-divider: a line
+  # of `---` in the message is text here, not the start of a patch.
+  git ${git_options[@]+"${git_options[@]}"} interpret-trailers --in-place --no-divider \
+    --if-exists addIfDifferent "${trailers[@]}" "$message"
+}
+
+add_trailers || echo 'prepare-commit-msg: could not name the AI session in the commit message; committing without it.' >&2
+exit 0

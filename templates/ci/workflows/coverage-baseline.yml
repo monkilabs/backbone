@@ -139,8 +139,10 @@ jobs:
   # Fills in the unit.json of every unit the merge changed: which spec, model
   # and tool its code came from, and who wrote its acceptance tests. Here, after
   # the ratchet, and not in a workflow of its own: both push to main, and the
-  # ratchet drops its numbers when main moves under it. A failed ratchet does
-  # not stop it. What a cancelled run leaves out, the next one catches up on.
+  # ratchet drops its numbers when main moves under it. (That can still happen
+  # when the next merge lands while this job pushes; the baseline then rises
+  # with the merge after it.) A failed ratchet does not stop this job. What a
+  # cancelled run leaves out, the next one catches up on.
   # Without a unit it ends in seconds.
   records:
     name: Unit records

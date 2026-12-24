@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { copyFileSync, chmodSync, mkdirSync, statSync, writeFileSync } from 'node:fs';
+import { copyFileSync, chmodSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
@@ -153,14 +153,83 @@ describe('templates/nx/.githooks/prepare-commit-msg', () => {
     expect(trailers('AI-Session')).toEqual([]);
   });
 
-  it('leaves an empty message empty, so the commit is still aborted', () => {
+  it.each([
+    ['an empty message', [], []],
+    ['an empty message with the diff below it', ['commit.verbose', 'true'], []],
+    ['an empty message with another comment character', ['core.commentChar', ';'], []],
+    ['a template left as it is', ['commit.template', '.template'], []],
+    ['an empty -m with the diff below it', ['commit.verbose', 'true'], ['-e', '-m', '']],
+  ])('does not complete a commit that git aborts: %s', (_name, config, args) => {
+    writeFileSync(join(repo, '.template'), 'What and why\n');
+    if (config.length > 0) git({}, 'config', ...config);
     writeFileSync(join(repo, 'a.txt'), 'a');
     git({}, 'add', 'a.txt');
 
-    const r = run(CLAUDE, ['commit']);
+    expect(run(CLAUDE, ['commit', ...args]).status).not.toBe(0);
+    expect(run({}, ['rev-parse', '--verify', '-q', 'HEAD']).status).not.toBe(0);
+  });
 
-    expect(r.status).not.toBe(0);
-    expect(r.stderr).toContain('empty commit message');
+  it.each([
+    ['a line of dashes', 'feat: x\n\na\n\n---\n\nb'],
+    ['a last line that looks like a comment', 'feat: x\n\nThis closes\n#123 and #124'],
+    ['non-ASCII text', 'feat: žluťoučký kůň\n\nPříliš — ano'],
+  ])('puts the trailers last, where git and unit-record read them, after %s', (_name, message) => {
+    commit(CLAUDE, message);
+
+    const body = git({}, 'log', '-1', '--format=%B').trim();
+    expect(body.startsWith(`${message}\n\nAI-Session: `)).toBe(true);
+    expect(body).toMatch(/\nAI-Session: [0-9a-f]{12}\nAI-Tool: claude-code@2\.1\.355$/);
+  });
+
+  it('writes above the diff that `commit -v` shows', () => {
+    writeFileSync(join(repo, 'a.txt'), 'a');
+    git({}, 'add', 'a.txt');
+    git(CLAUDE, 'commit', '-q', '-v', '-e', '-m', 'feat: one');
+
+    expect(trailers('AI-Session')).toHaveLength(1);
+    expect(git({}, 'log', '-1', '--format=%B')).not.toContain('diff --git');
+  });
+
+  it.each(['amend', 'reword'])('leaves the subject of a --fixup=%s: whole', (kind) => {
+    commit({}, 'feat: base');
+    commit({}, 'feat: person', 'b.txt');
+    writeFileSync(join(repo, 'b.txt'), 'changed');
+    if (kind === 'amend') git({}, 'add', 'b.txt');
+    git(CLAUDE, 'commit', '-q', `--fixup=${kind}:HEAD`);
+    git({ ...CLAUDE, GIT_SEQUENCE_EDITOR: 'true' }, 'rebase', '-q', '-i', '--autosquash', '--autostash', 'HEAD~2');
+
+    expect(git({}, 'log', '-1', '--format=%B').trim()).toBe('feat: person');
+  });
+
+  it('commits without the trailers when it fails, and says so', () => {
+    const bin = join(scratch, 'bin');
+    mkdirSync(bin);
+    const real = execFileSync('sh', ['-c', 'command -v git'], { encoding: 'utf8' }).trim();
+    writeFileSync(join(bin, 'git'), `#!/bin/sh\nfor a in "$@"; do [ "$a" != interpret-trailers ] || exit 9; done\nexec "${real}" "$@"\n`);
+    chmodSync(join(bin, 'git'), 0o755);
+    // git puts its own folder first in a hook's PATH, so the hook calls the fake by name.
+    const hook = join(repo, '.githooks/prepare-commit-msg');
+    writeFileSync(hook, readFileSync(hook, 'utf8').replace('set -uo pipefail', `set -uo pipefail\ngit() { "${join(bin, 'git')}" "$@"; }`));
+    writeFileSync(join(repo, 'a.txt'), 'a');
+    git({}, 'add', 'a.txt');
+
+    const r = run(CLAUDE, ['commit', '-m', 'feat: one']);
+
+    expect(r.status, r.stderr).toBe(0);
+    expect(r.stderr).toContain('committing without it');
+    expect(git({}, 'log', '-1', '--format=%B').trim()).toBe('feat: one');
+  });
+
+  it('keeps going when the tool names itself in bytes that are not UTF-8', () => {
+    writeFileSync(join(repo, 'a.txt'), 'a');
+    git({}, 'add', 'a.txt');
+    const r = spawnSync('bash', ['-c', `AI_AGENT=$'caf\\xe9' exec git commit -q -m 'feat: one'`], {
+      cwd: repo, encoding: 'utf8',
+      env: { PATH: process.env['PATH'] ?? '', HOME: scratch, LC_ALL: 'en_US.UTF-8', CLAUDE_CODE_SESSION_ID: 'x', GIT_AUTHOR_NAME: 'A', GIT_AUTHOR_EMAIL: 'a@example.com', GIT_COMMITTER_NAME: 'A', GIT_COMMITTER_EMAIL: 'a@example.com' },
+    });
+
+    expect(r.status, r.stderr).toBe(0);
+    expect(trailers('AI-Session')).toHaveLength(1);
   });
 
   // git skips a hook that is not executable without failing the commit.

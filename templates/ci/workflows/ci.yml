@@ -117,8 +117,11 @@ jobs:
       # Warns when a unit's record is blank, and when one AI session wrote both a
       # unit's code and its acceptance tests, which then prove little. The
       # sessions come from the trailers .githooks/prepare-commit-msg writes.
-      # `report` only warns; change it to `check` once the warnings look right.
+      # `report` only warns, and a failure to ask GitHub must not fail the tests
+      # below. Once the warnings look right, change it to `check` and drop
+      # continue-on-error.
       - name: Report on the unit records
+        continue-on-error: true
         uses: monkilabs/.github/actions/unit-record@df6b60b833af5954e631a6ef333874f454630f0e # monkilabs/.github#17
         with:
           mode: report
