@@ -60,7 +60,8 @@ export function setAuthEnv(): void {
 
 /** An in-memory `ctx.db` over `world.tables`. */
 export function database(world: { tables: Tables; seq: number }) {
-  const tableOf = (id: string) => id.split('|')[0]!;
+  // Not `|`: the auth library ends a user's ID there when it reads a session (`<user>|<session>`).
+  const tableOf = (id: string) => id.split(':')[0]!;
   const rowsOf = (table: string) => Object.values(world.tables[table] ?? {});
 
   type Expr = { field: string } | { op: string; args: unknown[] };
@@ -154,7 +155,7 @@ export function database(world: { tables: Tables; seq: number }) {
       return row ? structuredClone(row) : null;
     },
     async insert(table: string, doc: Record<string, unknown>) {
-      const _id = `${table}|${++world.seq}`;
+      const _id = `${table}:${++world.seq}`;
       const fields = Object.fromEntries(Object.entries(doc).filter(([, value]) => value !== undefined));
       (world.tables[table] ??= {})[_id] = structuredClone({ ...fields, _id, _creationTime: world.seq });
       return _id;
@@ -175,7 +176,7 @@ export function database(world: { tables: Tables; seq: number }) {
       delete world.tables[tableOf(id)]![id];
     },
     normalizeId(table: string, id: string) {
-      return id.startsWith(`${table}|`) && world.tables[table]?.[id] ? id : null;
+      return id.startsWith(`${table}:`) && world.tables[table]?.[id] ? id : null;
     },
   };
 }
