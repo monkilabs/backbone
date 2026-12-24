@@ -135,9 +135,9 @@ export async function generateNxWorkspace(
     delete deps['@ionic/react-router'];
     delete deps['@capacitor/core'];
     delete deps['@capacitor/android'];
+    delete deps['react-router'];
     delete deps['react-router-dom'];
     delete devDeps['@capacitor/cli'];
-    delete devDeps['@types/react-router-dom'];
     // Only @capacitor/cli asks for tar 7; without it the override pins nothing.
     delete pkg.overrides?.['tar@7'];
   }

@@ -43,11 +43,12 @@ const TEMPLATE_FILES = {
     dependencies: {
       'next': '^16.0.0',
       'react': '^19.0.0',
-      '@ionic/react': '^8.0.0',
-      '@ionic/react-router': '^8.0.0',
+      '@ionic/react': '^9.0.0',
+      '@ionic/react-router': '^9.0.0',
       '@capacitor/core': '^8.0.0',
       '@capacitor/android': '^8.0.0',
-      'react-router-dom': '^5.3.4',
+      'react-router': '^7.15.0',
+      'react-router-dom': '^7.15.0',
       'resend': '^6.0.0',
     },
     devDependencies: {
@@ -145,6 +146,11 @@ describe('generateNxWorkspace', () => {
     const withoutMobile = JSON.parse(vol.readFileSync(join(OUT_DIR, 'package.json'), 'utf8') as string);
     expect(withoutMobile.dependencies).not.toHaveProperty(['@capacitor/android']);
     expect(withoutMobile.dependencies).not.toHaveProperty(['@capacitor/core']);
+    // The router comes with @ionic/react-router, which names both as peers.
+    for (const name of ['@ionic/react', '@ionic/react-router', 'react-router', 'react-router-dom']) {
+      expect(withMobile.dependencies).toHaveProperty([name]);
+      expect(withoutMobile.dependencies).not.toHaveProperty([name]);
+    }
     expect(withoutMobile.devDependencies).not.toHaveProperty(['@capacitor/cli']);
     expect(withoutMobile.overrides).not.toHaveProperty(['tar@7']);
     expect(withoutMobile.overrides).toHaveProperty(['minimatch@11']);
