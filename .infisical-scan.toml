@@ -11,11 +11,10 @@
 # backbone is published to npm, so a secret committed here becomes public with
 # the next release. This file is not in package.json `files` and never ships.
 #
-# Everything allowlisted below was read and classified on 2026-11-24. The full
-# history had one finding, from the generic-api-key rule: a made-up value in a
-# test. Keep each entry as narrow as the finding: a path pattern for test
-# fixtures, a line pattern for a value that is fake or public, a single commit
-# for a real leak that has been dealt with. Never allowlist by rule.
+# Everything allowlisted below was read and classified on 2026-12-24. Allow a
+# line, never a folder: `__tests__/` used to be allowed whole, so a real-looking
+# key in a test went unreported. A made-up credential in a test should look
+# made up ("test_not_a_real_key"), and then it needs no entry here.
 title = "monkilabs/backbone"
 
 [extend]
@@ -23,8 +22,19 @@ useDefault = true
 
 [allowlist]
 description = "Known non-secrets"
-paths = [
-  # Test fixtures: src/__tests__/ci-step-scripts.test.ts feeds a made-up
-  # admin key (base64 of a word, not a key) to the deploy step it tests.
-  '''(^|/)__tests__/''',
+# A real Tolgee key, in a test of the --locales template (npm 1.5.0 to 1.6.0).
+# It was deleted in Tolgee on 2026-12-24, unused since it leaked. History keeps
+# its value, so the two commits that added it are allowed: the feature branch's
+# and the one it became on main.
+commits = [
+  "5b96356efd19cb5dc373cf49a99ca73030d1f174",
+  "49598bf30c0c46927b355d5ea807ee34c5068812",
+]
+regexTarget = "line"
+regexes = [
+  # An early src/__tests__/ci-step-scripts.test.ts, in history only: a made-up
+  # admin key, base64 of the words "secret-value".
+  '''SECRET = 'c2VjcmV0LXZhbHVl''',
+  # src/__tests__/db-setup.test.ts: the pattern a generated key must match.
+  '''toMatch\(/\^-----BEGIN PRIVATE KEY----- \.\+''',
 ]
