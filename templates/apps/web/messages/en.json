@@ -45,6 +45,11 @@
       "heroCTA": "Get started"
     }
   },
+  "legal": {
+    "label": "Legal",
+    "privacy": "Privacy policy",
+    "terms": "Terms of service"
+  },
   "settings": {
     "title": "Settings",
     "language": "Language",

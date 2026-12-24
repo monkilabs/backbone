@@ -3,6 +3,7 @@ import { notFound } from 'next/navigation';
 import { hasLocale } from 'next-intl';
 import { setRequestLocale } from 'next-intl/server';
 import { routing } from '../../i18n/routing';
+import { LegalLinks } from './legal/LegalLinks';
 
 /**
  * Public pages live under this segment. The proxy sends every path outside
@@ -25,5 +26,10 @@ export default async function LocaleLayout({
     notFound();
   }
   setRequestLocale(locale);
-  return children;
+  return (
+    <>
+      {children}
+      <LegalLinks />
+    </>
+  );
 }

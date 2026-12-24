@@ -5,6 +5,7 @@ import { notFound } from 'next/navigation';
 import { hasLocale } from 'next-intl';
 import { setRequestLocale } from 'next-intl/server';
 import { routing } from '../../i18n/routing';
+import { LegalLinks } from './legal/LegalLinks';
 
 export const metadata: Metadata = { title: '{{projectName}}', description: '{{projectName}} web app' };
 
@@ -43,7 +44,10 @@ export default async function LocaleLayout({ children, params }: { children: Rea
         {/* The development server evals, so the policy is for the built site only. */}
         {process.env.NODE_ENV === 'production' && <meta httpEquiv="Content-Security-Policy" content={POLICY} />}
       </head>
-      <body>{children}</body>
+      <body>
+        {children}
+        <LegalLinks />
+      </body>
     </html>
   );
 }

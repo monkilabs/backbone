@@ -138,6 +138,16 @@ Until the first pull brings real translations, every added catalog holds English
 
 Every Nx + Next.js scaffold gets `docs/translation-style.md`, a register map to fill in (which form of "you" each audience gets in each language), and a root `CLAUDE.md` line that points agents at it.
 
+### Legal pages
+
+Every Next.js app starts with a privacy policy at `/legal/privacy` and terms of service at `/legal/terms`, linked from the footer of its public pages. Both are a structure to fill in, not legal advice: each section says in square brackets what you have to state, and nothing in them claims anything about your product. Have a lawyer review the finished texts.
+
+- `apps/web/src/lib/company.ts` holds the company's facts once: name, company number, address and register number. The texts take them from there as `{{company.name}}`, `{{company.id}}`, `{{company.address}}` and `{{company.registerNumber}}`. A blank one shows as a marker such as `[company name]`, and an unknown one fails a test.
+- `apps/web/content/legal/en/` holds the texts, in Markdown. A translation goes in a folder named after its language. Until it is there, that language shows the English text.
+- While a text has anything left in square brackets, its page tells search engines not to list it. `openMarkers()` in `apps/web/src/lib/legal.ts` returns what is left.
+
+Payments, languages and the mobile app change nothing here: any app that visitors can open needs both pages, and a section that doesn't apply says when to delete it. An Astro app gets neither page.
+
 ### A static site
 
 `--deployment github-pages` makes the web app a static export: `next build` writes plain files to `out/`, and no code of yours runs on a server. Next to the usual CI, the scaffold gets:

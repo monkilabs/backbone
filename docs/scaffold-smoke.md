@@ -6,7 +6,9 @@ is a working repository, which is what keeps the templates from rotting. It
 builds and packs the CLI, scaffolds real projects from the tarball, adds a unit
 to each with `backbone unit`, then installs, lints, type-checks, tests and
 builds it. The `fullstack` and `static-site` variants also run their web E2E,
-the second one against the exported files.
+the second one against the exported files. The Next.js variants that run on a
+server also start their standalone build in an empty folder, as the Docker image
+does, and request the legal pages, whose texts it reads from files.
 
 A pull request that touches `src/`, `templates/`, `bin/`, `assets/` or the
 workflow runs all seven variants; any other change runs one

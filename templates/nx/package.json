@@ -18,6 +18,7 @@
   "dependencies": {
     "next": "^16.0.0",
     "next-intl": "^4.0.0",
+    "marked": "^18.0.0",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
     "@ionic/react": "^9.0.0",

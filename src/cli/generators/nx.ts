@@ -165,6 +165,8 @@ export async function generateNxWorkspace(
 
   if (options.framework === 'astro') {
     delete deps['next'];
+    // Renders the legal texts of the Next.js app.
+    delete deps['marked'];
     delete devDeps['@nx/next'];
     deps['astro'] = deps['astro'] ?? TEMPLATE_VERSIONS.astro;
     deps['@astrojs/node'] = deps['@astrojs/node'] ?? TEMPLATE_VERSIONS.astrojsNode;
