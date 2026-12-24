@@ -20,11 +20,12 @@ version: 2
 
 updates:
   - package-ecosystem: npm
-    # packages/repo-tools is a package of its own, with its own lockfile and its
-    # own version (repo-tools.yml). An update there publishes nothing by itself.
+    # Each directory under packages/ is a package of its own, with its own
+    # lockfile and version (packages.yml). An update there publishes nothing by
+    # itself.
     directories:
       - /
-      - /packages/repo-tools
+      - /packages/*
     schedule:
       interval: cron
       cronjob: '0 6 7 * *'

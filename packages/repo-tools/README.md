@@ -171,22 +171,9 @@ For a repository that carries the scripts as files. Do it in one pull request.
 
 ## Releasing
 
-The version is the one in `package.json`. Raise it in the pull request that
-changes the tools (`npm version patch --no-git-tag-version`); CI refuses a change
-to `src/` or `bin/` without a new version. The merge to `main` publishes it
-(`.github/workflows/repo-tools.yml`). It is versioned apart from
-`@monkilabs/backbone`, which lives in the same repository.
-
-The first version is published by hand, because npm can only trust a workflow
-for a package that exists:
-
-```bash
-cd packages/repo-tools && npm ci && npm test && npm publish
-```
-
-Then, on npmjs.com, in the package's *Settings → Trusted publishing*: GitHub
-Actions, organisation `monkilabs`, repository `backbone`, workflow
-`repo-tools.yml`.
+Raise the version in the pull request that changes the tools
+(`npm version patch --no-git-tag-version`); the merge to `main` publishes it.
+[packages/README.md](../README.md) has the rest, the first version included.
 
 ## Development
 

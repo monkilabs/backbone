@@ -1,0 +1,186 @@
+# Checks and publishes every npm package under packages/. A new package needs no
+# change here: packages/README.md says what it must have, and scripts/packages.mjs
+# decides what a run does.
+#
+# WHY NOT IN publish.yml
+#   That workflow takes backbone's version from the commits since the last tag
+#   and pushes a release commit and that tag to main. Another package released
+#   the same way would break it twice. A tag of its own would be the newest tag,
+#   the one publish.yml counts backbone's commits from, so earlier commits would
+#   drop out of the next release. And a release commit pushed from here while
+#   publish.yml runs would reject its push; it would then stop and leave the
+#   release to "the run queued for the newer commit", and there is none, because
+#   a push with GITHUB_TOKEN starts no workflow.
+#
+# SO this one writes nothing to the repository. A package's version is the one in
+# its package.json, raised in the pull request that changes what it ships; the
+# check below refuses a pull request that forgets it. A run on main publishes
+# each version npm does not have yet, whichever merge brought it, so a version a
+# failed run left behind goes out with the next one. publish.yml still runs on
+# such a merge, as on every other, and releases backbone by its own rules.
+#
+# npm trusts this file by its name: renaming it stops every package's releases
+# until each one's trusted publisher on npm is changed too.
+name: Packages
+
+on:
+  # A draft PR skips the jobs below; marking it ready runs them.
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+    paths:
+      - 'packages/**'
+      - 'scripts/packages.mjs'
+      - '.github/workflows/packages.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'packages/**'
+      - 'scripts/packages.mjs'
+      - '.github/workflows/packages.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# A newer push to a pull request cancels the run before it. On main runs wait
+# for each other: a cancelled one could stop between two steps of a release.
+concurrency:
+  group: packages-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  # What the change is measured against. A pull request checks out its merge
+  # commit; its first parent is the base branch's tip, so HEAD^1..HEAD is exactly
+  # the PR's change. A push can bring several commits, so it is measured from
+  # where main was.
+  BASE: ${{ github.event_name == 'push' && github.event.before || 'HEAD^1' }}
+
+jobs:
+  # A pull request checks the packages it touches. main also checks, and then
+  # publishes, those whose version npm lacks. A run by hand checks all of them.
+  plan:
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
+    name: Plan
+    # ubuntu-slim: a git diff and one question to npm per package.
+    runs-on: ubuntu-slim
+    timeout-minutes: 5
+    outputs:
+      check: ${{ steps.plan.outputs.check }}
+      publish: ${{ steps.plan.outputs.publish }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: ${{ github.event_name == 'pull_request' && 2 || 0 }}
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: 22
+
+      - name: Choose the packages
+        id: plan
+        run: |
+          node scripts/packages.mjs plan "$BASE"
+
+  check:
+    needs: plan
+    if: needs.plan.outputs.check != '[]'
+    name: Check ${{ matrix.package }} (Node ${{ matrix.node }})
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        package: ${{ fromJSON(needs.plan.outputs.check) }}
+        # The floor in `engines`, and what current apps run.
+        node: [22, 24]
+    defaults:
+      run:
+        working-directory: packages/${{ matrix.package }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: ${{ github.event_name == 'pull_request' && 2 || 0 }}
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: ${{ matrix.node }}
+          cache: npm
+          cache-dependency-path: packages/${{ matrix.package }}/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      # Without a new version a merged fix would reach no app, and nothing would
+      # say so. On main too: two pull requests that raise a version to the same
+      # number both pass here and merge without a conflict, and the second one's
+      # change would stay unpublished.
+      - name: Require a new version for a change to what it ships
+        if: matrix.node == 22
+        env:
+          PACKAGE: ${{ matrix.package }}
+        run: |
+          node ../../scripts/packages.mjs require-version "$PACKAGE" "$BASE"
+
+      - name: Type-check
+        run: npm run typecheck
+
+      # Each package's tests build and pack it, install the tarball somewhere
+      # else and use it from there.
+      - name: Run tests
+        run: npm test
+
+  publish:
+    needs: [plan, check]
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && needs.plan.outputs.publish != '[]'
+    name: Publish ${{ matrix.package }}
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      # npm's trusted publishing: the run's own OIDC token is the publish
+      # credential, so no npm token is stored.
+      id-token: write
+    strategy:
+      fail-fast: false
+      matrix:
+        package: ${{ fromJSON(needs.plan.outputs.publish) }}
+    defaults:
+      run:
+        working-directory: packages/${{ matrix.package }}
+    steps:
+      # The commit the checks ran on, not the branch's tip: the version is in
+      # the commit, so an older run cannot take a newer one's.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: 22
+          registry-url: https://registry.npmjs.org
+          cache: npm
+          cache-dependency-path: packages/${{ matrix.package }}/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build
+        run: npm run build
+
+      # npm 11.5.1 is the first to trade the run's OIDC token for a publish;
+      # Node 22 bundles npm 10. The same pin as publish.yml.
+      - name: Use an npm that publishes with trusted publishing
+        run: npm install --global npm@11.21.3
+
+      - name: Publish
+        env:
+          PACKAGE: ${{ matrix.package }}
+        run: |
+          if ! npm publish --ignore-scripts --access public; then
+            # npm checks a trusted publisher only at publish time, and refuses
+            # a mismatch as a 404 or an authentication error.
+            echo "::error::npm refused the publish. If its error above is a 404, ENEEDAUTH or another authentication error, npm does not trust this run: on npmjs.com, the Settings → Trusted publishing of the package in packages/$PACKAGE must name GitHub Actions, monkilabs, backbone and packages.yml, and allow npm publish."
+            exit 1
+          fi
