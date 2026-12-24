@@ -1,0 +1,56 @@
+{
+  "name": "@monkilabs/repo-tools",
+  "version": "1.0.0",
+  "description": "Repository scripts for Nx monorepos: nx affected that is safe with dependency changes, guards for GitHub workflows and npm advisories, and generated architecture docs",
+  "type": "module",
+  "bin": {
+    "architecture-docs": "dist/architecture-docs.js",
+    "nx-affected": "dist/nx-affected.js",
+    "verify-npm-audit": "bin/verify-npm-audit.mjs",
+    "verify-workflow-shells": "bin/verify-workflow-shells.mjs",
+    "verify-workflow-yaml": "bin/verify-workflow-yaml.mjs"
+  },
+  "exports": {
+    "./package.json": "./package.json"
+  },
+  "scripts": {
+    "build": "node -e \"fs.rmSync('dist', { recursive: true, force: true })\" && tsc -p tsconfig.build.json",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "prepublishOnly": "npm run build"
+  },
+  "dependencies": {
+    "yaml": "^2.9.1"
+  },
+  "peerDependencies": {
+    "nx": ">=24.1.0"
+  },
+  "peerDependenciesMeta": {
+    "nx": {
+      "optional": true
+    }
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.7",
+    "nx": "~24.1.1",
+    "typescript": "^5.0.0",
+    "vitest": "^4.1.12"
+  },
+  "engines": {
+    "node": ">=22.5.0"
+  },
+  "files": [
+    "bin/",
+    "dist/"
+  ],
+  "license": "MIT",
+  "publishConfig": {
+    "access": "public"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/monkilabs/backbone.git",
+    "directory": "packages/repo-tools"
+  },
+  "author": "MonkiLabs <hello@monkilabs.com>"
+}
