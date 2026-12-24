@@ -48,7 +48,7 @@ export const TEMPLATE_VERSIONS = {
   next: '^16.0.0',
   react: '^19.0.0',
   tailwindcss: '^4.0.0',
-  ionicReact: '^8.0.0',
+  ionicReact: '^9.0.0',
   capacitorCore: '^8.0.0',
   eslint: '^10.0.0',
   jest: '^30.0.0',
