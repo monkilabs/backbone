@@ -1,11 +1,12 @@
 import { expect, it } from 'vitest';
+import { defineBrand } from '../brand.js';
 import { email } from '../email.js';
 import { paragraph } from '../parts.js';
 import { previewPage } from '../preview.js';
 
 const sample = (text: string) =>
   email({
-    brand: { name: 'Example' },
+    brand: defineBrand({ name: 'Example' }),
     lang: 'en',
     subject: `<${text}>`,
     parts: [paragraph(text)],

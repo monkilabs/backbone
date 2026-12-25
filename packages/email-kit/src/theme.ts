@@ -22,20 +22,6 @@ export interface Colors {
   buttonRing: string;
 }
 
-export interface Brand {
-  /** The name in the header. With a logo, its `alt`. */
-  name: string;
-  /** Shown on the light and on the dark card, so it has to be readable on both. */
-  logo?: { src: string; width: number };
-  colors?: Partial<Colors>;
-  /** For the mail apps that honour `prefers-color-scheme`. */
-  darkColors?: Partial<Colors>;
-  /** A CSS `font-family`. A web font would not load in most mail apps. */
-  font?: string;
-  /** Of the card, in pixels, 480 by default. A narrower screen gets a narrower card. */
-  width?: number;
-}
-
 export const LIGHT: Readonly<Colors> = {
   page: '#f4f4f5',
   card: '#ffffff',
@@ -65,8 +51,6 @@ export const DARK: Readonly<Colors> = {
   buttonText: '#18181b',
   buttonRing: '#fafafa',
 };
-
-export const FONT = "-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif";
 
 /** The brand's colours over the defaults. */
 export function colorsOf(defaults: Readonly<Colors>, own: Partial<Colors> = {}): Colors {

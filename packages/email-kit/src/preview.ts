@@ -1,5 +1,5 @@
 import type { Email } from './email.js';
-import { html } from './html.js';
+import { page } from './html.js';
 import { DARK_QUERY } from './theme.js';
 
 const WIDTHS = [390, 700];
@@ -21,7 +21,7 @@ function inScheme(markup: string, scheme: (typeof SCHEMES)[number]): string {
  */
 export function previewPage(emails: Readonly<Record<string, Email>>): string {
   const all = Object.entries(emails);
-  return String(html`<!DOCTYPE html>
+  return String(page`<!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="utf-8" />
@@ -39,13 +39,13 @@ export function previewPage(emails: Readonly<Record<string, Email>>): string {
 </head>
 <body>
   <h1>Emails</h1>
-  <nav><ul>${all.map(([name], index) => html`
+  <nav><ul>${all.map(([name], index) => page`
     <li><a href="#email-${index}">${name}</a></li>`)}
-  </ul></nav>${all.map(([name, { subject, html: markup, text, headers }], index) => html`
+  </ul></nav>${all.map(([name, { subject, html: markup, text, headers }], index) => page`
   <section id="email-${index}">
     <h2>${name}</h2>
-    <p><strong>Subject:</strong> ${subject}${Object.entries(headers).map(([header, value]) => html`<br /><strong>${header}:</strong> ${value}`)}</p>
-    <div class="frames">${WIDTHS.flatMap((width) => SCHEMES.map((scheme) => html`
+    <p><strong>Subject:</strong> ${subject}${Object.entries(headers).map(([header, value]) => page`<br /><strong>${header}:</strong> ${value}`)}</p>
+    <div class="frames">${WIDTHS.flatMap((width) => SCHEMES.map((scheme) => page`
       <figure>
         <figcaption>${width} px, ${scheme}</figcaption>
         <iframe title="${name}, ${width} px, ${scheme}" width="${width}" loading="lazy" sandbox="allow-popups allow-popups-to-escape-sandbox" srcdoc="${inScheme(markup, scheme)}"></iframe>

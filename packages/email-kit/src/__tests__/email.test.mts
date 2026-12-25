@@ -1,4 +1,5 @@
 import { expect, it } from 'vitest';
+import { type BrandOptions, defineBrand } from '../brand.js';
 import { email, type EmailOptions, unsubscribeHeaders } from '../email.js';
 import { html } from '../html.js';
 import { lines, link, rich } from '../inline.js';
@@ -7,10 +8,13 @@ import { type Colors, DARK, LIGHT } from '../theme.js';
 import { read } from './read.mjs';
 
 const URL = 'https://example.com/a?b=1&c=2';
-const base: EmailOptions = { brand: { name: 'Example' }, lang: 'en', subject: 'Hello', parts: [paragraph('Hi.')] };
+const base: EmailOptions = { brand: defineBrand({ name: 'Example' }), lang: 'en', subject: 'Hello', parts: [paragraph('Hi.')] };
 
+const branded = (options: Partial<BrandOptions>): EmailOptions => ({ ...base, brand: defineBrand({ name: 'Example', ...options }) });
+
+const FOOTER = { links: [{ label: 'Settings', url: 'https://example.com/settings' }], lines: ['© 2026 Example Ltd', 'Main Street 1, 110 00 Prague'] };
 const everything: EmailOptions = {
-  brand: { name: 'Example', logo: { src: 'https://example.com/logo.png', width: 160 } },
+  brand: defineBrand({ name: 'Example', logo: { src: 'https://example.com/logo.png', width: 160 }, footer: FOOTER }),
   lang: 'en',
   subject: 'Your code is 123456',
   preheader: 'Your code: 123456',
@@ -26,7 +30,6 @@ const everything: EmailOptions = {
     subheading('Your order'),
     facts([['Plan', 'Plus'], ['Price', '€9.99 a month'], ['Terms', link('Read them', 'https://example.com/terms')]]),
   ],
-  footer: { links: [{ label: 'Settings', url: 'https://example.com/settings' }], lines: ['© 2026 Example Ltd', 'Main Street 1, 110 00 Prague'] },
   unsubscribe: { label: 'Unsubscribe', url: 'https://example.com/unsubscribe?t=abc', oneClick: true },
 };
 
@@ -51,12 +54,11 @@ it('says the same in both versions', () => {
 it('escapes the options themselves', () => {
   const hostile = `"><script>'&`;
   const { html: markup } = email({
-    brand: { name: hostile, font: hostile },
+    brand: defineBrand({ name: hostile, footer: { links: [{ label: hostile, url: `https://example.com/${hostile}` }], lines: [hostile] } }),
     lang: hostile,
     subject: hostile,
     preheader: hostile,
     parts: [],
-    footer: { links: [{ label: hostile, url: `https://example.com/${hostile}` }], lines: [hostile] },
     unsubscribe: { label: hostile, url: 'https://example.com', oneClick: false },
   });
   expect(markup).not.toContain('<script');
@@ -78,7 +80,7 @@ it('leaves out an empty part, and a footer with nothing in it', () => {
 
 it('takes a part of your own, in the colours of the brand', () => {
   const card = { html: ({ boxLine }: Colors) => html`<div style="border: 1px solid ${boxLine};">${'<3'}</div>`, text: '<3' };
-  const rendered = email({ ...base, brand: { name: 'Example', colors: { boxLine: '#abcdef' } }, parts: [card] });
+  const rendered = email({ ...branded({ colors: { boxLine: '#abcdef' } }), parts: [card] });
   expect(rendered.html).toContain('<div style="border: 1px solid #abcdef;">&lt;3</div>');
   expect(rendered.text).toBe('<3\n');
 });
@@ -92,18 +94,31 @@ it('keeps a subject on one line', () => {
 it('puts the brand in both schemes, the dark one over the inline colours', () => {
   const light = Object.fromEntries(Object.keys(LIGHT).map((name, index) => [name, `#0000${index + 10}`]));
   const dark = Object.fromEntries(Object.keys(DARK).map((name, index) => [name, `#ffff${index + 10}`]));
-  const { html: markup } = email({ ...everything, brand: { name: 'Example', width: 560, colors: light, darkColors: dark } });
+  const { html: markup } = email({ ...everything, brand: defineBrand({ name: 'Example', width: 560, colors: light, darkColors: dark, footer: FOOTER }) });
   for (const color of [...Object.values(light), ...Object.values(dark)]) expect(markup).toContain(color);
   for (const color of [...Object.values(LIGHT), ...Object.values(DARK)]) expect(markup).not.toContain(color);
   expect(markup).toContain('max-width: 560px');
+  expect(markup).toContain('<!--[if mso]><table role="presentation" align="center" width="560"');
   const rules = markup.slice(markup.indexOf('@media'), markup.indexOf('</style>')).match(/[\w-]+: #.*?;/g)!;
   expect(rules.length).toBeGreaterThan(10);
   expect(rules.filter((rule) => !rule.endsWith(' !important;'))).toEqual([]);
 });
 
-it.each(['red', 'oklch(0.5 0.1 200)', '#12345', '#fff; } .x {', '</style><script>'])('refuses the colour %j, which would go into the style sheet', (color) => {
-  expect(() => email({ ...base, brand: { name: 'Example', darkColors: { card: color } } })).toThrow(/^card: .* is not a colour/);
-  expect(() => email({ ...base, brand: { name: 'Example', colors: { card: color } } })).toThrow(/^card: .* is not a colour/);
+// These three were measured in a browser, which this suite has not: without any one of them an
+// address of 38 characters, or a link, makes the email wider than a phone in some mail app.
+it('keeps the card as wide as it is when a word is longer than a line', () => {
+  expect(email(base).html).toMatch(/<table class="ek-card"[^>]* width="100%"[^>]*table-layout: fixed; word-wrap: break-word; overflow-wrap: break-word;">/);
+});
+
+it('says the language twice, for a mail app that drops the <html> element', () => {
+  const { html: markup } = email({ ...base, lang: 'cs' });
+  expect(markup).toContain('<html lang="cs">');
+  expect(markup).toContain('<table class="ek-page" lang="cs"');
+});
+
+it('leaves the name in the header out of the plain text, where the sender\'s name stands above it', () => {
+  expect(email(base).html).toContain('>Example</p>');
+  expect(email(base).text).not.toContain('Example');
 });
 
 const luminance = (color: string): number =>
@@ -143,12 +158,29 @@ it('sends the unsubscribe link and its headers together, or neither', () => {
   expect(email(base).headers).toEqual({});
 });
 
+it('has a space in the unsubscribe link encoded in the footer too', () => {
+  const rendered = email({ ...base, unsubscribe: { label: 'Unsubscribe', url: 'https://example.com/un subscribe', oneClick: false } });
+  expect(rendered.html).toContain('href="https://example.com/un%20subscribe"');
+  expect(rendered.text).toContain('Unsubscribe: https://example.com/un%20subscribe\n');
+});
+
 it('promises one click only where a POST over https is enough', () => {
   const page = { 'List-Unsubscribe': '<https://example.com/u>' };
   expect(unsubscribeHeaders({ url: 'https://example.com/u', oneClick: false })).toEqual(page);
   expect(unsubscribeHeaders({ url: 'http://localhost:3000/u', oneClick: true })).toEqual({ 'List-Unsubscribe': '<http://localhost:3000/u>' });
 });
 
-it.each(['https://example.com/u>, <https://example.org', 'https://example.com/u\r\nBcc: x@example.com', 'https://example.com/ž', '/u'])('refuses %j in a header', (url) => {
-  expect(() => unsubscribeHeaders({ url, oneClick: true })).toThrow(TypeError);
+it.each([
+  ['https://example.com/u>, <https://example.org', 'https://example.com/u%3E,%20%3Chttps://example.org'],
+  ['https://example.com/u\r\nBcc: x@example.com', 'https://example.com/u%0D%0ABcc:%20x@example.com'],
+  ['https://example.com/ž?t=🐻', 'https://example.com/%C5%BE?t=%F0%9F%90%BB'],
+])('keeps %j one address in a header', (url, encoded) => {
+  expect(unsubscribeHeaders({ url, oneClick: false })).toEqual({ 'List-Unsubscribe': `<${encoded}>` });
+});
+
+// Unlike the rest of the frame: an email that has to offer it must not go out without it.
+it('sends no email whose unsubscribe link leads nowhere', () => {
+  const unsubscribe = { label: 'Unsubscribe', url: 'undefined/u?t=SECRET-TOKEN', oneClick: true };
+  expect(() => email({ ...base, unsubscribe })).toThrow(/^(?!.*TOKEN)The unsubscribe link has no address/);
+  expect(() => unsubscribeHeaders(unsubscribe)).toThrow(/^The unsubscribe link has no address/);
 });

@@ -11,7 +11,7 @@ import { afterAll, beforeAll, expect, it } from 'vitest';
 const PACKAGE = fileURLToPath(new URL('../..', import.meta.url));
 const TSC = path.join(PACKAGE, 'node_modules', 'typescript', 'bin', 'tsc');
 const NAMES = [
-  ...['button', 'code', 'divider', 'email', 'facts', 'heading', 'html', 'image', 'inlineText', 'lines', 'link', 'list', 'note'],
+  ...['button', 'code', 'defineBrand', 'divider', 'email', 'facts', 'heading', 'html', 'image', 'inlineText', 'lines', 'link', 'list', 'note'],
   ...['paragraph', 'previewPage', 'quote', 'rich', 'strong', 'subheading', 'unsubscribeHeaders'],
 ];
 
@@ -64,7 +64,7 @@ it('loads with import, by name', () => {
     node(
       'app.mjs',
       `import { ${NAMES.join(', ')} } from '@monkilabs/email-kit';
-       console.log(JSON.stringify([String(html\`<p>\${'<'}</p>\`), email({ brand: { name: 'Example' }, lang: 'en', subject: 'Hi', parts: [paragraph('Hi.')] }).text]));`,
+       console.log(JSON.stringify([String(html\`<p>\${'<'}</p>\`), email({ brand: defineBrand({ name: 'Example' }), lang: 'en', subject: 'Hi', parts: [paragraph('Hi.')] }).text]));`,
     ),
   ).toEqual(['<p>&lt;</p>', 'Hi.\n']);
 });
@@ -76,8 +76,14 @@ it.each([
 ])('has types for %s', (_what, options, file) => {
   writeFileSync(
     path.join(app, file),
-    `import { type Email, email, type EmailOptions, html, paragraph, type Part, strong } from '@monkilabs/email-kit';
-     const base: Pick<EmailOptions, 'brand' | 'lang' | 'subject'> = { brand: { name: 'Example' }, lang: 'en', subject: 'Hi' };
+    `import { type Brand, defineBrand, type Email, email, type EmailOptions, html, paragraph, type Part, strong } from '@monkilabs/email-kit';
+     const base: Pick<EmailOptions, 'brand' | 'lang' | 'subject'> = { brand: defineBrand({ name: 'Example' }), lang: 'en', subject: 'Hi' };
+     // @ts-expect-error -- a brand is one that was checked
+     export const unchecked: Brand = { name: 'Example' };
+     // @ts-expect-error -- a date is no text
+     export const date: Part = paragraph(new Date(0));
+     // @ts-expect-error -- nor is true, which false && 'x' can never be
+     export const yes: Part = paragraph(true);
      export const welcome = (name: string, extra?: Part): Email => email({ ...base, parts: [paragraph(['Hi ', strong(name)]), extra] });
      // @ts-expect-error -- a part cannot be without its plain version
      export const card: Part = { html: () => html\`<p>Hi</p>\` };
@@ -105,13 +111,13 @@ it('does what the README says, by the README\'s own code', () => {
   writeFileSync(path.join(app, 'preview.mts'), `import { verificationEmail } from './first.mjs';\n${preview}`);
   writeFileSync(
     path.join(app, 'readme.mts'),
-    `import { email } from '@monkilabs/email-kit';
+    `import { defineBrand, email } from '@monkilabs/email-kit';
      import { verificationEmail } from './first.mjs';
      import { news } from './news.mjs';
      import { offer } from './own.mjs';
      import './preview.mjs';
      declare const console: { log(line: string): void };
-     const { html, text } = email({ brand: { name: 'Example' }, lang: 'en', subject: 'Offer', parts: [offer('<Lamp>', '€9', 'https://example.com/lamp')] });
+     const { html, text } = email({ brand: defineBrand({ name: 'Example' }), lang: 'en', subject: 'Offer', parts: [offer('<Lamp>', '€9', 'https://example.com/lamp')] });
      console.log(JSON.stringify([verificationEmail("O'Brien", '123456'), news('https://example.com/u?t=1').headers, html, text]));`,
   );
   const compilerOptions = { module: 'nodenext', target: 'es2022', lib: ['es2022'], strict: true, noUncheckedIndexedAccess: true, types: [] };
@@ -122,7 +128,7 @@ it('does what the README says, by the README\'s own code', () => {
   expect(verification.text).toBe(
     [
       "Your code: 123456\n\nWelcome, O'Brien\n\nConfirm your address to start.\n\nConfirm: https://example.com/verify?code=123456",
-      `Or enter this code:\n\nYour code: 123456\n\n© ${new Date().getUTCFullYear()} Example Ltd\nMain Street 1, 110 00 Prague\n`,
+      'Or enter this code:\n\nYour code: 123456\n\nSettings: https://example.com/settings\nExample Ltd\nMain Street 1, 110 00 Prague\n',
     ].join('\n\n'),
   );
   expect(headers).toEqual({ 'List-Unsubscribe': '<https://example.com/u?t=1>', 'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click' });
@@ -145,7 +151,7 @@ it('needs the language alone, as in Convex or a browser', () => {
   };
   const kit = load(path.join(installed, 'dist', 'index.js')) as unknown as typeof import('../index.js');
   const mailed = kit.email({
-    brand: { name: 'Example' },
+    brand: kit.defineBrand({ name: 'Example' }),
     lang: 'en',
     subject: 'Hi',
     parts: [kit.paragraph(kit.rich('Hi <strong>{name}</strong>', { name: 'Eva' })), kit.button('Open', 'https://example.com')],
