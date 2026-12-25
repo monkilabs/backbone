@@ -1,0 +1,48 @@
+{
+  "name": "@monkilabs/e2e-kit",
+  "version": "1.0.0",
+  "description": "Local stand-ins for Stripe, Resend, RevenueCat and Unleash in end-to-end tests, and what a Playwright test needs to use them",
+  "type": "commonjs",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "bin": {
+    "e2e-kit": "dist/cli.js"
+  },
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "sideEffects": false,
+  "scripts": {
+    "build": "node -e \"fs.rmSync('dist', { recursive: true, force: true })\" && tsc -p tsconfig.build.json",
+    "typecheck": "tsc --noEmit && tsc -p tsconfig.build.json --noEmit",
+    "test": "vitest run",
+    "prepublishOnly": "npm run build"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.7",
+    "stripe": "^22.6.2",
+    "typescript": "^5.0.0",
+    "unleash-client": "^6.12.2",
+    "vitest": "^4.1.12"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "files": [
+    "dist/"
+  ],
+  "license": "MIT",
+  "publishConfig": {
+    "access": "public"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/monkilabs/backbone.git",
+    "directory": "packages/e2e-kit"
+  },
+  "author": "MonkiLabs <hello@monkilabs.com>"
+}
