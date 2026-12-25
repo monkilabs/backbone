@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { contains, isOnMap, type Bbox, type LatLng } from '../geo.js';
 import type { MapPoi } from '../poi.js';
 import { basemapStyle, type BasemapConfig } from '../style.js';
@@ -33,6 +33,8 @@ export interface PoiMapProps<P extends MapPoi> {
   onBoundsChange?: (bounds: Bbox, visibleCount: number) => void;
   /** The words on the map's controls, in the reader's language. Default: English. */
   messages?: Partial<PoiMapMessages>;
+  /** What to show under `messages.unavailable` when there is no map, such as the places as a list of links. */
+  fallback?: ReactNode;
   className?: string;
   /** More of MapLibre's options, such as `scrollZoom: false`. Read once, as the map is built. */
   mapOptions?: UseMapLibreOptions['options'];
@@ -62,6 +64,7 @@ export function PoiMap<P extends MapPoi>({
   renderPopup,
   onBoundsChange,
   messages,
+  fallback,
   className,
   mapOptions,
   install,
@@ -138,11 +141,10 @@ export function PoiMap<P extends MapPoi>({
     const poi = openId === null ? undefined : byId.get(openId);
     if (poi) return renderPopup !== null && isOnMap(poi) ? { key: `poi-${poi.id}`, at: poi, poi } : null;
     const places = list?.ids.flatMap((id) => byId.get(id) ?? []) ?? [];
-    return list && places.length > 0 ? { key: 'list', at: list.at, places } : null;
+    return list && places.length > 0 ? { key: `list-${list.ids.join()}`, at: list.at, places } : null;
   }
 
   const layer = useRef<MarkerLayerHandle>(null);
-  const popup = useRef<HTMLDivElement>(null);
   const end = useRef<HTMLSpanElement>(null);
   // Whether the reader opened what is open, and so goes into it. The app may open a popup at any time.
   const [entering, setEntering] = useState(false);
@@ -157,14 +159,28 @@ export function PoiMap<P extends MapPoi>({
     select(poi);
   };
 
-  const close = () => {
-    if (!open) return;
-    // Back to the marker it came from, unless the reader has left it already.
-    if (popup.current?.contains(document.activeElement)) layer.current?.focusOn('poi' in open ? [open.poi.id] : open.places.map(({ id }) => id));
+  const deselect = () => {
     setEntering(false);
     setList(null);
     if (openId !== null) select(null);
   };
+  const close = () => {
+    if (open) deselect();
+  };
+
+  // What was open, and whether the keyboard was in it as it went.
+  const shown = useRef<Open<P> | null>(null);
+  const hadFocus = useRef(false);
+  useLayoutEffect(() => {
+    const was = shown.current;
+    shown.current = open;
+    if (!was || was.key === open?.key) return;
+    // Its place went, and nobody closed it. Still selected, it would open by itself when the place comes back.
+    if (!open && ('poi' in was ? openId === was.poi.id && renderPopup !== null : list !== null)) deselect();
+    // Back to the marker it came from, to what stands there now, or to the map, unless another popup takes the keyboard.
+    if (hadFocus.current && !(open && entering)) layer.current?.focusOn(('poi' in was ? [was.poi] : was.places).map(({ id }) => id));
+    hadFocus.current = false;
+  });
 
   const activate = (marker: MapMarker<P>) => {
     if (marker.kind === 'poi') {
@@ -214,9 +230,10 @@ export function PoiMap<P extends MapPoi>({
       </button>
       <div key={[...Object.values(bbox), maxZoom].join()} ref={setContainer} className="mk-map__canvas" />
       {error && (
-        <p role="status" className="mk-map__unavailable">
-          {text.unavailable}
-        </p>
+        <div className="mk-map__unavailable">
+          <p role="status">{text.unavailable}</p>
+          {fallback}
+        </div>
       )}
       {map && (
         <>
@@ -232,7 +249,6 @@ export function PoiMap<P extends MapPoi>({
           {open && (
             <MapPopup
               key={open.key}
-              ref={popup}
               map={map}
               at={open.at}
               onPin={'poi' in open}
@@ -240,6 +256,7 @@ export function PoiMap<P extends MapPoi>({
               closeLabel={text.closePopup}
               onClose={close}
               takeFocus={entering}
+              hadFocus={hadFocus}
             >
               {'places' in open ? (
                 <PlaceList places={open.places} onChoose={choose} />
@@ -253,7 +270,7 @@ export function PoiMap<P extends MapPoi>({
           <ZoomButtons map={map} bbox={bbox} zoomIn={text.zoomIn} zoomOut={text.zoomOut} />
         </>
       )}
-      <MapAttribution />
+      {!error && <MapAttribution />}
       <span ref={end} tabIndex={-1} />
     </div>
   );

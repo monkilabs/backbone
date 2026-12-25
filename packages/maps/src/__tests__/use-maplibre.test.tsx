@@ -42,6 +42,16 @@ describe('useMapLibre', () => {
     expect(install.mock.calls).toEqual([[map, false]]);
   });
 
+  it('gives the map as soon as it has its style, however long the layers or the tiles take', async () => {
+    fake.tiles = false;
+    let finish = (): void => {};
+    render(<Host style={day} install={() => new Promise((done) => (finish = done))} />);
+    await settle();
+    expect(seen).toEqual({ map: theMap(), ready: false, error: null });
+    await act(async () => finish());
+    expect(seen).toEqual({ map: theMap(), ready: true, error: null });
+  });
+
   it('leaves one map in development, where React mounts everything twice', async () => {
     render(<Host style={day} />, { wrapper: StrictMode });
     await settle();
@@ -68,7 +78,36 @@ describe('useMapLibre', () => {
     expect(theMap()).toBe(map);
     expect(seen).toMatchObject({ map, ready: true });
     expect(install.mock.calls.map(([, restyled]) => restyled)).toEqual([false, true]);
-    expect(map.getStyle().layers).toMatchObject([{ id: 'own' }]);
+    expect(map.getStyle()?.layers).toMatchObject([{ id: 'own' }]);
+  });
+
+  it('restyles while the tiles of the style before are still on their way', async () => {
+    fake.tiles = false;
+    const install = vi.fn();
+    const { rerender } = render(<Host style={day} install={install} />);
+    await settle();
+    rerender(<Host style={night} install={install} />);
+    await settle();
+    expect(install).toHaveBeenCalledTimes(2);
+    expect(seen.ready).toBe(true);
+  });
+
+  it('is ready again when MapLibre keeps the style it has: the new one is the same, or refused', async () => {
+    const [install, onError] = [vi.fn(), vi.fn()];
+    const { rerender } = render(<Host style={day} install={install} onError={onError} />);
+    await settle();
+    rerender(<Host style={styleOf('day')} install={install} onError={onError} />);
+    await settle();
+    expect(seen).toEqual({ map: theMap(), ready: true, error: null });
+    fake.style = false;
+    rerender(<Host style={night} install={install} onError={onError} />);
+    await settle();
+    expect(seen).toEqual({ map: theMap(), ready: true, error: null });
+    expect(onError).toHaveBeenCalledOnce();
+    // What it put on the map is still there, also when MapLibre restores it.
+    act(() => void theMap().fire('style.load'));
+    await settle();
+    expect(install).toHaveBeenCalledOnce();
   });
 
   it('ends up in the last style asked for while it was still loading or changing', async () => {
@@ -81,6 +120,23 @@ describe('useMapLibre', () => {
     expect(setStyle).toHaveBeenLastCalledWith(expect.objectContaining({ name: 'dusk' }));
     expect(seen.ready).toBe(true);
     // Once for the style that stayed, not for the ones it passed through.
+    expect(install).toHaveBeenCalledOnce();
+  });
+
+  it('is not ready before the layers are on the style that stayed', async () => {
+    const install = () => new Promise<void>(() => {});
+    const { rerender } = render(<Host style={day} install={install} />);
+    rerender(<Host style={night} install={install} />);
+    await settle();
+    expect(seen).toEqual({ map: theMap(), ready: false, error: null });
+  });
+
+  it('does not put the layers on again when MapLibre restores the style it had, layers and all', async () => {
+    const install = vi.fn();
+    render(<Host style={day} install={install} />);
+    await settle();
+    act(() => void theMap().fire('style.load'));
+    await settle();
     expect(install).toHaveBeenCalledOnce();
   });
 
@@ -106,13 +162,32 @@ describe('useMapLibre', () => {
     expect(log).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({ message: 'no such icon' }));
   });
 
-  it('says so on a device that cannot draw a map, and leaves nothing behind to tab to', async () => {
+  it.each([
+    ['the device has no WebGL', () => (fake.webgl = false), 'WebGL'],
+    ["the worker's file is missing", () => (fake.worker = false), 'Worker failed to load'],
+    ["the worker's file is missing and the tiles hang", () => Object.assign(fake, { worker: false, tiles: false }), 'Worker failed to load'],
+    ['MapLibre refuses the style', () => (fake.style = false), 'missing required property'],
+  ])('says why there is no map when %s, and leaves nothing behind to tab to', async (_, arrange, message) => {
     vi.spyOn(console, 'error').mockImplementation(() => {});
-    fake.webgl = false;
-    const { container } = render(<Host style={day} />);
+    arrange();
+    const stopReconnect = vi.fn();
+    const { container, unmount } = render(<Host style={day} onReconnect={() => stopReconnect} />);
     await settle();
-    expect(seen).toMatchObject({ map: null, ready: false, error: expect.objectContaining({ message: expect.stringContaining('WebGL') }) });
+    expect(seen).toEqual({ map: null, ready: false, error: expect.objectContaining({ message: expect.stringContaining(message) }) });
     expect(container.querySelector('canvas')).toBeNull();
+    expect(fake.maps).toEqual([]);
+    unmount();
+    expect(stopReconnect.mock.calls.length).toBe(fake.webgl ? 1 : 0);
+  });
+
+  it('keeps a map that has loaded when its worker fails later', async () => {
+    const onError = vi.fn();
+    render(<Host style={day} onError={onError} />);
+    await settle();
+    act(() => void theMap().fire('error', { error: new Error('Worker failed to load. Check that the worker URL is correct.') }));
+    await settle();
+    expect(onError).toHaveBeenCalledOnce();
+    expect(seen).toEqual({ map: theMap(), ready: true, error: null });
   });
 
   it('keeps the camera on the area, north up unless told otherwise', async () => {
@@ -128,14 +203,15 @@ describe('useMapLibre', () => {
     expect(theMap().options).not.toHaveProperty('dragRotate');
   });
 
-  it('tells the app of an error, and draws a frame so that a map without a basemap still loads', async () => {
+  it('tells the app of an error, such as a tile that never came, and keeps the map', async () => {
+    fake.tiles = false;
     const onError = vi.fn();
     render(<Host style={day} onError={onError} />);
-    const map = theMap();
-    const repaint = vi.spyOn(map, 'triggerRepaint');
-    map.fire('error', { error: new Error('Failed to fetch') });
+    await settle();
+    act(() => void theMap().fire('error', { error: new Error('Failed to fetch') }));
+    await settle();
     expect(onError).toHaveBeenCalledWith(expect.objectContaining({ error: expect.any(Error) }));
-    expect(repaint).toHaveBeenCalledOnce();
+    expect(seen).toEqual({ map: theMap(), ready: true, error: null });
   });
 });
 

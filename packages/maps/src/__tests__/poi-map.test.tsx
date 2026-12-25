@@ -79,14 +79,36 @@ describe('what is on the map', () => {
   it('credits the basemap, with links', async () => {
     await show();
     expect(screen.getByRole('link', { name: 'OpenStreetMap' }).getAttribute('href')).toBe('https://www.openstreetmap.org/copyright');
+    // @ts-expect-error -- MapLibre's control would show it, and this map has none: the type must not take what nobody would see.
+    const credited: BasemapConfig = { ...basemap, attribution: 'Our own words' };
+    expect(credited).toBeTruthy();
   });
 
-  it('says so where the device cannot draw a map', async () => {
-    vi.spyOn(console, 'error').mockImplementation(() => {});
-    fake.webgl = false;
-    await show({ messages: { unavailable: 'No map here' } });
-    expect(screen.getByRole('status').textContent).toBe('No map here');
+  it.each(['tiles that hang', 'an icon of the app that hangs'])('shows the places over %s', async (what) => {
+    fake.tiles = false;
+    await show({ install: what.startsWith('an icon') ? () => new Promise(() => {}) : undefined });
+    press(marker('Bakery'));
+    expect(screen.getByRole('dialog', { name: 'Bakery' })).toBeTruthy();
     expect(document.querySelector('.mk-map')?.getAttribute('aria-busy')).toBe('false');
+  });
+
+  it.each(['webgl', 'worker', 'style'] as const)("says so in the app's words when there is no map for want of %s, and shows what the app has instead", async (missing) => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    fake[missing] = false;
+    const { container, again } = await show({ messages: { unavailable: 'No map here' }, fallback: <a href="/places">All places</a> });
+    expect(screen.getByRole('status').textContent).toBe('No map here');
+    expect(screen.getByRole('link', { name: 'All places' })).toBeTruthy();
+    expect(container.querySelector('.mk-map')?.getAttribute('aria-busy')).toBe('false');
+    expect(container.querySelector('.mk-map__marker, .mk-map__zoom, .mk-map__credit, canvas')).toBeNull();
+    again({ messages: undefined, fallback: undefined });
+    expect(screen.queryByRole('link', { name: 'All places' })).toBeNull();
+    expect(screen.getByRole('status').textContent).toBe('The map could not be loaded.');
+  });
+
+  it('is busy, and shows no fallback, while there may still be a map', () => {
+    render(<PoiMap pois={pois} basemap={basemap} label="Map" fallback={<a href="/places">All places</a>} />);
+    expect(document.querySelector('.mk-map')?.getAttribute('aria-busy')).toBe('true');
+    expect(screen.queryByRole('link', { name: 'All places' })).toBeNull();
   });
 
   it("speaks the reader's language", async () => {
@@ -164,17 +186,59 @@ describe("a place's popup", () => {
     expect(document.activeElement).toBe(marker('Bakery'));
   });
 
-  it('is brought into view whole', async () => {
-    vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockReturnValue(280);
-    vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(200);
-    await show({ view: { center: { lat: 50.05, lng: 10.18 }, zoom: 15 } });
-    const map = theMap();
-    // The library stands near the left edge.
-    act(() => void map.panBy([380, 0]));
-    const panBy = vi.spyOn(map, 'panBy');
-    press(marker('Library'));
-    expect(panBy).toHaveBeenCalledOnce();
-    expect(map.project([library.lng, library.lat]).x).toBeCloseTo(8 + 140, 0);
+  describe('beside the zoom buttons', () => {
+    const buttons = { left: 748, width: 42 };
+    beforeEach(() => {
+      const isButtons = (element: HTMLElement) => element.classList.contains('mk-map__zoom');
+      vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockImplementation(function (this: HTMLElement) {
+        return isButtons(this) ? buttons.width : 280;
+      });
+      vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(200);
+      vi.spyOn(HTMLElement.prototype, 'offsetLeft', 'get').mockImplementation(function (this: HTMLElement) {
+        return isButtons(this) ? buttons.left : 0;
+      });
+    });
+    /** Its left and top edge. */
+    const popupAt = () => (dialog()?.style.transform.match(/-?[\d.]+/g) ?? []).map(Number);
+    const library16 = { view: { center: library, zoom: 16 } };
+
+    it('opens whole, and moves the map for that', async () => {
+      await show(library16);
+      const map = theMap();
+      // The library stands near the left edge, then near the right one.
+      act(() => void map.panBy([380, 0]));
+      const panBy = vi.spyOn(map, 'panBy');
+      press(marker('Library'));
+      expect(panBy).toHaveBeenCalledOnce();
+      expect(map.project([library.lng, library.lat]).x).toBeCloseTo(8 + 140, 0);
+      fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' });
+      act(() => void map.panBy([-630, 0]));
+      press(marker('Library'));
+      expect(map.project([library.lng, library.lat]).x).toBeCloseTo(buttons.left - 8 - 140, 0);
+    });
+
+    it('is never under them, and never cut off, while the map moves', async () => {
+      await show(library16);
+      press(marker('Library'));
+      for (const by of [[-900, 0], [0, 700], [1800, 0], [0, -1400]] as const) {
+        act(() => void theMap().panBy([...by]));
+        const [x = NaN, y = NaN] = popupAt();
+        expect(x).toBeGreaterThanOrEqual(8);
+        expect(x + 280).toBeLessThanOrEqual(buttons.left - 8);
+        expect(y).toBeGreaterThanOrEqual(8);
+        expect(y + 200).toBeLessThanOrEqual(600 - 8);
+      }
+    });
+
+    it('goes to the other side of its marker once the map is at rest, when it would cover it', async () => {
+      await show(library16);
+      press(marker('Library'));
+      const map = theMap();
+      const markerTop = () => map.project([library.lng, library.lat]).y - 44;
+      expect(popupAt()[1]).toBeCloseTo(markerTop() - 8 - 200, 0);
+      act(() => void map.panBy([0, 200]));
+      expect(popupAt()[1]).toBeCloseTo(markerTop() + 44 + 8, 0);
+    });
   });
 });
 
@@ -211,6 +275,102 @@ describe('selection from outside', () => {
   });
 });
 
+describe('an open popup, when the app changes what is there', () => {
+  const others = pois.filter((poi) => poi !== bakery);
+  const theMapItself = () => screen.getByRole('region', { name: 'Map of the town' });
+
+  it('closes with its place, gives the keyboard to the map, and stays closed when the place is back', async () => {
+    const onSelect = vi.fn();
+    const { again } = await show({ onSelect });
+    press(marker('Bakery'));
+    act(() => screen.getByRole('link', { name: 'Bakery' }).focus());
+    again({ onSelect, pois: others });
+    expect(dialog()).toBeNull();
+    expect(document.activeElement).toBe(theMapItself());
+    expect(onSelect.mock.calls).toEqual([[bakery], [null]]);
+    again({ onSelect, pois });
+    expect(marker('Bakery').getAttribute('aria-expanded')).toBe('false');
+    expect(dialog()).toBeNull();
+  });
+
+  it('stays closed for an app that keeps the selection too', async () => {
+    let change = (_: MapPoi[]): void => {};
+    function App() {
+      const [id, setId] = useState<string | null>('bakery');
+      const [there, setThere] = useState<MapPoi[]>([]);
+      change = setThere;
+      return <PoiMap pois={there} basemap={basemap} label="Map" selectedId={id} onSelect={(poi) => setId(poi?.id ?? null)} />;
+    }
+    render(<App />);
+    await settle();
+    // Chosen before the places have come, which is not the same as gone.
+    act(() => change(pois));
+    expect(screen.getByRole('dialog', { name: 'Bakery' })).toBeTruthy();
+    act(() => change(others));
+    act(() => change(pois));
+    expect(dialog()).toBeNull();
+  });
+
+  it('leaves the keyboard alone when it is somewhere else', async () => {
+    const { again } = await show();
+    press(marker('Bakery'));
+    act(() => marker('Zoom in').focus());
+    again({ pois: others });
+    expect(dialog()).toBeNull();
+    expect(document.activeElement).toBe(marker('Zoom in'));
+  });
+
+  it('keeps a list with what is left of it, and the keyboard in it, and closes it with the last', async () => {
+    const { again } = await show();
+    press(marker('2 places'));
+    act(() => screen.getByRole('button', { name: 'Dentist' }).focus());
+    again({ pois: [bakery, library, lawyer] });
+    const list = screen.getByRole('dialog');
+    expect(within(list).queryByRole('button', { name: 'Dentist' })).toBeNull();
+    expect(document.activeElement).toBe(list);
+    again({ pois: [bakery, library] });
+    expect(dialog()).toBeNull();
+    expect(document.activeElement).toBe(theMapItself());
+    again({ pois });
+    expect(dialog()).toBeNull();
+  });
+
+  it('gives the keyboard to what is left on its spot', async () => {
+    const { again } = await show();
+    press(marker('2 places'));
+    press(screen.getByRole('button', { name: 'Lawyer' }));
+    again({ pois: [bakery, library, dentist] });
+    expect(dialog()).toBeNull();
+    expect(document.activeElement).toBe(marker('Dentist'));
+  });
+
+  it('does not call back a keyboard that has left the popup', async () => {
+    const { again } = await show();
+    press(marker('Bakery'));
+    act(() => (document.activeElement as HTMLElement).blur());
+    again({ pois: [...pois] });
+    expect(document.activeElement).toBe(document.body);
+  });
+
+  it('is still selected when the app only stops showing popups', async () => {
+    const onSelect = vi.fn();
+    const { again } = await show({ onSelect });
+    press(marker('Bakery'));
+    again({ onSelect, renderPopup: null });
+    expect(dialog()).toBeNull();
+    expect(marker('Bakery').getAttribute('aria-pressed')).toBe('true');
+    expect(onSelect).toHaveBeenCalledOnce();
+  });
+
+  it('hands the keyboard to its marker when it is the app that closes it', async () => {
+    const { again } = await show({ selectedId: 'bakery' });
+    act(() => screen.getByRole('link', { name: 'Bakery' }).focus());
+    again({ selectedId: null });
+    expect(dialog()).toBeNull();
+    expect(document.activeElement).toBe(marker('Bakery'));
+  });
+});
+
 describe('a cluster', () => {
   const near = [bakery, { ...library, lat: 50.081, lng: 10.021 }];
 
@@ -236,6 +396,24 @@ describe('a cluster', () => {
     expect(dialog()).toBeNull();
     // The marker that holds it.
     expect(document.activeElement).toBe(marker('2 places'));
+  });
+
+  it('leaves the keyboard in the popup opened from its list, also when the map moves for it', async () => {
+    await show();
+    press(marker('2 places'));
+    const moving = vi.spyOn(theMap(), 'isMoving').mockReturnValue(true);
+    press(screen.getByRole('button', { name: 'Lawyer' }));
+    moving.mockReturnValue(false);
+    act(() => void theMap().fire('moveend'));
+    expect(document.activeElement).toBe(screen.getByRole('dialog', { name: 'Lawyer' }));
+  });
+
+  it('takes over from the list of another, and the keyboard goes into it', async () => {
+    const shops = [{ ...library, id: 'a', name: 'A' }, { ...library, id: 'b', name: 'B' }, { ...library, id: 'c', name: 'C' }];
+    await show({ pois: [dentist, lawyer, ...shops] });
+    press(marker('2 places'));
+    press(marker('3 places'));
+    expect(document.activeElement).toBe(screen.getByRole('dialog', { name: '3 places' }));
   });
 
   it('takes the keyboard along when a marker joins it', async () => {

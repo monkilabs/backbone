@@ -1,6 +1,8 @@
 // @vitest-environment jsdom
+import { readFileSync } from 'node:fs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { constrainToBbox } from '../camera.js';
+import { WORKER_MISSING } from '../react/use-maplibre.js';
 import { fake, FakeMap, resetMapLibre } from '../test/index.js';
 
 beforeEach(() => resetMapLibre());
@@ -16,7 +18,7 @@ describe('the stand-in for maplibre-gl', () => {
     expect(Object.keys(own).filter((name) => !helpers.includes(name) && !(name in real))).toEqual([]);
 
     const map = make();
-    const known = ['options', 'turns', 'listeners', 'canvasContainer', 'canvas', 'sources', 'layers', 'center', 'zoom', 'constrain', 'wear', 'constructor'];
+    const known = ['options', 'turns', 'listeners', 'canvasContainer', 'canvas', 'styleName', 'styled', 'sources', 'layers', 'center', 'zoom', 'constrain', 'start', 'wear', 'constructor'];
     const members = new Set([...Object.getOwnPropertyNames(FakeMap.prototype), ...Object.getOwnPropertyNames(map)]);
     const methods = (real['Map'] as { prototype: object }).prototype;
     // Handlers the real map makes in its constructor, which needs WebGL.
@@ -44,15 +46,45 @@ describe('the stand-in for maplibre-gl', () => {
 
   it('loses the sources and layers an app added when its style changes', async () => {
     const map = make({ style: { sources: { basemap: {} }, layers: [{ id: 'land' }] } });
+    expect(map.getStyle()).toBeUndefined();
+    await Promise.resolve();
     map.addSource('own', {}).addLayer({ id: 'own' }, 'land');
-    expect(map.getStyle().layers.map(({ id }) => id)).toEqual(['own', 'land']);
-    const idle = vi.fn();
+    expect(map.getStyle()?.layers.map(({ id }) => id)).toEqual(['own', 'land']);
+    const [styled, idle] = [vi.fn(), vi.fn()];
+    map.on('style.load', styled);
     map.once('idle', idle);
     map.setStyle({ sources: {}, layers: [{ id: 'water' }] });
+    expect(styled).toHaveBeenCalledOnce();
     await Promise.resolve();
     expect(map.getSource('own')).toBeUndefined();
-    expect(map.getStyle().layers).toEqual([{ id: 'water' }]);
+    expect(map.getStyle()?.layers).toEqual([{ id: 'water' }]);
     expect(idle).toHaveBeenCalledOnce();
+    map.setStyle({ sources: {}, layers: [{ id: 'water' }] });
+    expect(styled).toHaveBeenCalledOnce();
+  });
+
+  /** What a map fires from the moment it is made. */
+  const events = async () => {
+    const fired: string[] = [];
+    const map = make();
+    for (const type of ['style.load', 'load']) map.on(type, () => void fired.push(type));
+    map.on('error', ({ error }) => void fired.push((error as Error).message));
+    await Promise.resolve();
+    return fired;
+  };
+
+  it('has its style before it has loaded, and never loads without its worker or its tiles', async () => {
+    expect(await events()).toEqual(['style.load', 'load']);
+    fake.tiles = false;
+    expect(await events()).toEqual(['style.load']);
+    fake.worker = false;
+    const [styled, error, ...rest] = await events();
+    expect([styled, rest]).toEqual(['style.load', []]);
+    // `useMapLibre` knows a missing worker by these words, so they have to be the library's.
+    expect(readFileSync('node_modules/maplibre-gl/dist/maplibre-gl.mjs', 'utf8')).toContain(error);
+    expect(error).toMatch(WORKER_MISSING);
+    fake.style = false;
+    expect(await events()).toEqual([expect.stringContaining('missing required property')]);
   });
 
   it('throws where there is no WebGL, and forgets a removed map', () => {

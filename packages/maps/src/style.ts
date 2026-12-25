@@ -36,8 +36,11 @@ export interface BasemapStyleOptions {
   origin?: string;
 }
 
-/** An app's basemap: what to draw, and how far the camera may go. */
-export interface BasemapConfig extends BasemapStyleOptions {
+/**
+ * An app's basemap: what to draw, and how far the camera may go. Without
+ * `attribution`: `<PoiMap>` shows its own credit, not MapLibre's.
+ */
+export interface BasemapConfig extends Omit<BasemapStyleOptions, 'attribution'> {
   /** The area the camera stays on. The extract must reach a little past it. */
   bbox: Bbox;
   /** The deepest zoom of the camera. Past the extract's own (15) its tiles are drawn larger. */

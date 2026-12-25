@@ -4,6 +4,11 @@ export interface Size {
   height: number;
 }
 
+export interface Position {
+  x: number;
+  y: number;
+}
+
 /** What a popup belongs to: where its middle is, and its top and bottom edge. */
 export interface Anchor {
   x: number;
@@ -11,17 +16,41 @@ export interface Anchor {
   bottom: number;
 }
 
-/** Between a popup and its marker, and between a popup and the map's edge. */
+/** Where on the map a popup may be. */
+export interface Room {
+  left: number;
+  top: number;
+  right: number;
+  bottom: number;
+}
+
+export type Side = 'above' | 'below';
+
+/** Between a popup and its marker, the map's edge and the zoom buttons. */
 export const POPUP_GAP = 8;
 
-/** Above the marker, unless it only fits below. */
-export function popupSide(anchor: Anchor, popup: Size, view: Size): 'above' | 'below' {
-  const needed = popup.height + 2 * POPUP_GAP;
-  return anchor.top >= needed || view.height - anchor.bottom < needed ? 'above' : 'below';
+/**
+ * The map without a gap along its edges, and without the whole column its zoom
+ * buttons stand in: a popup that went under them, or over them, would take its
+ * close button or theirs away.
+ */
+export function roomIn({ width, height }: Size, buttonsLeft = width): Room {
+  return { left: POPUP_GAP, top: POPUP_GAP, right: buttonsLeft - POPUP_GAP, bottom: height - POPUP_GAP };
+}
+
+/** The side it is on, unless it only fits on the other. */
+export function popupSide(anchor: Anchor, popup: Size, room: Room, now: Side = 'above'): Side {
+  const fits = (side: Side) => {
+    const { y } = popupPosition(anchor, popup, side);
+    // The map ends a move a fraction of a pixel off.
+    return y > room.top - 1 && y + popup.height < room.bottom + 1;
+  };
+  const other = now === 'above' ? 'below' : 'above';
+  return !fits(now) && fits(other) ? other : now;
 }
 
 /** The popup's top left corner. */
-export function popupPosition(anchor: Anchor, popup: Size, side: 'above' | 'below'): { x: number; y: number } {
+export function popupPosition(anchor: Anchor, popup: Size, side: Side): Position {
   return {
     x: anchor.x - popup.width / 2,
     y: side === 'above' ? anchor.top - POPUP_GAP - popup.height : anchor.bottom + POPUP_GAP,
@@ -29,13 +58,19 @@ export function popupPosition(anchor: Anchor, popup: Size, side: 'above' | 'belo
 }
 
 /** How far the map must move, as `map.panBy` takes it, for the whole popup to show; its top left corner if it is too big. */
-export function panToShow({ x, y }: { x: number; y: number }, popup: Size, view: Size): [number, number] {
-  return [overflow(x, popup.width, view.width), overflow(y, popup.height, view.height)];
+export function panToShow({ x, y }: Position, popup: Size, room: Room): [number, number] {
+  return [overflow(x, popup.width, room.left, room.right), overflow(y, popup.height, room.top, room.bottom)];
 }
 
-function overflow(start: number, length: number, room: number): number {
-  const before = start - POPUP_GAP;
+/** Where the popup is instead while the map has not moved that far, or cannot. */
+export function heldIn(position: Position, popup: Size, room: Room): Position {
+  const [x, y] = panToShow(position, popup, room);
+  return { x: position.x - x, y: position.y - y };
+}
+
+function overflow(start: number, length: number, from: number, to: number): number {
+  const before = start - from;
   if (before < 0) return before;
-  const after = start + length + POPUP_GAP - room;
+  const after = start + length - to;
   return after > 0 ? Math.min(after, before) : 0;
 }

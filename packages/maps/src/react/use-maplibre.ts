@@ -31,8 +31,9 @@ export interface UseMapLibreOptions {
   northUp?: boolean;
   /**
    * Adds the app's sources, images and layers over the basemap. Called when
-   * the map has loaded and again after every restyle, which takes them all
-   * away. When it fails, the map stays without them and the error is logged.
+   * the map has its style, whether or not its tiles have come, and again after
+   * every restyle, which takes them all away. When it fails, the map stays
+   * without them and the error is logged.
    */
   install?: (map: MlMap, restyled: boolean) => void | Promise<void>;
   /** Hears what MapLibre could not do, such as load a tile. Default: the console. */
@@ -45,13 +46,16 @@ export interface UseMapLibreOptions {
 }
 
 export interface MapLibre {
-  /** The map, once it has loaded and `install` is done with it. */
+  /** The map, as soon as it has its style: its tiles, fonts and icons may still be on their way, or never come. */
   map: MlMap | null;
-  /** False again while the map changes its style. */
+  /** Whether `install` is done with the style the map has. */
   ready: boolean;
-  /** Why there is no map, on a device that cannot draw one: MapLibre needs WebGL 2. */
+  /** Why there is no map: the device has no WebGL 2, the worker's file is missing, or MapLibre refused the style. */
   error: Error | null;
 }
+
+/** What MapLibre's error says when its worker does not start, without which it draws no tile and no layer. */
+export const WORKER_MISSING = /^Worker failed to load/;
 
 const logError = (event: ErrorEvent): void => console.error('[maplibre]', event.error?.message ?? event);
 
@@ -70,6 +74,15 @@ function reloadBasemap(map: MlMap): void {
   }
 }
 
+interface Live {
+  map: MlMap;
+  /** The style it has, or is changing into. */
+  style: StyleSpecification;
+  /** The last style that got the app's layers. */
+  dressed: StyleSpecification | null;
+  dressing: Promise<void>;
+}
+
 /** A MapLibre map in a React component: built with its element, restyled in place, taken down with it. */
 export function useMapLibre(options: UseMapLibreOptions): MapLibre {
   const { container, style } = options;
@@ -79,8 +92,7 @@ export function useMapLibre(options: UseMapLibreOptions): MapLibre {
     latest.current = options;
   });
 
-  // The live map and the style it has, or is changing into.
-  const live = useRef<{ map: MlMap; style: StyleSpecification; dressed: boolean } | null>(null);
+  const live = useRef<Live | null>(null);
   const drawable = container !== null && style !== null;
 
   useEffect(() => {
@@ -88,35 +100,57 @@ export function useMapLibre(options: UseMapLibreOptions): MapLibre {
     if (!drawable || !container || !first) return;
     registerMapRuntime();
 
+    const giveUp = (cause: unknown) => {
+      const error = cause instanceof Error ? cause : new Error(String(cause));
+      console.error('[maps] there is no map', error);
+      // MapLibre leaves the canvas it could not draw on, and it takes the keyboard's focus.
+      container.replaceChildren();
+      setState({ map: null, ready: false, error });
+    };
+
     let map: MlMap;
     try {
       map = new MlMap({ ...(northUp ? northUpGestures() : {}), ...mapOptions, container, style: first });
     } catch (cause) {
-      const error = cause instanceof Error ? cause : new Error(String(cause));
-      console.error('[maps] this device cannot draw the map', error);
-      // MapLibre leaves the canvas it could not draw on, and it takes the keyboard's focus.
-      container.replaceChildren();
-      setState({ map: null, ready: false, error });
+      giveUp(cause);
       return;
     }
     if (bbox) map.setTransformConstrain(constrainToBbox(map, bbox));
     if (northUp) holdNorthUp(map);
-    live.current = { map, style: first, dressed: false };
+    const current: Live = { map, style: first, dressed: null, dressing: Promise.resolve() };
+    live.current = current;
 
+    const stopReconnect = onReconnect(() => reloadBasemap(map));
+    const takeDown = () => {
+      if (live.current !== current) return;
+      live.current = null;
+      stopReconnect();
+      map.remove();
+    };
+
+    let loaded = false;
+    map.on('load', () => {
+      loaded = true;
+    });
     map.on('error', (event) => {
       (latest.current.onError ?? logError)(event);
-      // A source that failed is done loading, but MapLibre fires `load` only on
-      // a frame drawn after that, and a map with nothing else to draw would
-      // wait for one for ever: without a basemap, the app's layers never went on.
-      map.triggerRepaint();
+      // Before the first style, an error is MapLibre refusing it. After it, one error alone means no map: the worker never started.
+      if (current.dressed && (loaded || !WORKER_MISSING.test(event.error?.message))) return;
+      // Not here, in the middle of what MapLibre is doing.
+      queueMicrotask(() => {
+        if (live.current !== current) return;
+        takeDown();
+        giveUp(event.error);
+      });
     });
-    map.on('load', () => void dress(map, first));
-    const stopReconnect = onReconnect(() => reloadBasemap(map));
+    // Not `load`, which waits for every tile, font and icon: one that hangs would hold back the app's own places.
+    map.on('style.load', () => {
+      // It comes as well when a lost WebGL context is back, with the app's layers in place.
+      if (current.dressed !== current.style) dress(current);
+    });
 
     return () => {
-      stopReconnect();
-      live.current = null;
-      map.remove();
+      takeDown();
       setState({ map: null, ready: false, error: null });
     };
   }, [container, drawable]);
@@ -124,28 +158,38 @@ export function useMapLibre(options: UseMapLibreOptions): MapLibre {
   useEffect(() => {
     const current = live.current;
     if (!current || !style || current.style === style) return;
-    const { map } = current;
     current.style = style;
     setState((was) => ({ ...was, ready: false }));
-    map.setStyle(style);
-    // Not `styledata`: it fires while the new style is still being built, and
-    // asking a half-changed map for a source throws. `idle` is the first
-    // moment the map is whole again.
-    map.once('idle', () => void dress(map, style));
+    current.map.setStyle(style);
+    // MapLibre changes what differs at once, and says so by `style.load`. Without any style yet, it is still loading this one.
+    if (current.dressed === style || !current.map.getStyle()) return;
+    // It had nothing to change, or refused the style: the app's layers are where they were.
+    current.dressed = style;
+    finish(current);
   }, [style]);
 
-  /** Puts the app's layers on, unless the map has been given another style or taken down since. */
-  async function dress(map: MlMap, style: StyleSpecification): Promise<void> {
-    const current = live.current;
-    if (current?.map !== map || current.style !== style) return;
-    const restyled = current.dressed;
-    current.dressed = true;
-    try {
-      await latest.current.install?.(map, restyled);
-    } catch (error) {
-      console.error('[maps] the layers over the basemap could not be added', error);
-    }
-    if (live.current === current && current.style === style) setState({ map, ready: true, error: null });
+  /** Puts the app's layers on the style the map has now. */
+  function dress(current: Live): void {
+    const { map, style } = current;
+    const restyled = current.dressed !== null;
+    current.dressed = style;
+    setState({ map, ready: false, error: null });
+    current.dressing = (async () => {
+      try {
+        await latest.current.install?.(map, restyled);
+      } catch (error) {
+        console.error('[maps] the layers over the basemap could not be added', error);
+      }
+    })();
+    finish(current);
+  }
+
+  /** Says the map is ready once the layers are on, unless it has been given another style or taken down since. */
+  function finish(current: Live): void {
+    const { map, style, dressing } = current;
+    void dressing.then(() => {
+      if (live.current === current && current.style === style) setState({ map, ready: true, error: null });
+    });
   }
 
   return state;

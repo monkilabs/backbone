@@ -35,6 +35,7 @@ export interface FakeMapOptions extends Move {
 }
 
 interface FakeStyle {
+  name?: string;
   sources?: Record<string, object>;
   layers?: Array<{ id: string }>;
 }
@@ -47,12 +48,18 @@ export const fake = {
   size: { width: 800, height: 600 },
   /** False: a device that cannot draw the map, and making one throws. */
   webgl: true,
+  /** False: the worker's file is missing, and a map says so in an `error` once it has its style. */
+  worker: true,
+  /** False: the library refuses the style, in an `error`, and the map never has one. */
+  style: true,
+  /** False: a tile, a font or an icon never comes, and a map fires neither `load` nor `idle`. */
+  tiles: true,
   workerUrl: '',
   protocols: {} as Record<string, unknown>,
 };
 
 export function resetMapLibre(): void {
-  Object.assign(fake, { maps: [], size: { width: 800, height: 600 }, webgl: true, workerUrl: '', protocols: {} });
+  Object.assign(fake, { maps: [], size: { width: 800, height: 600 }, webgl: true, worker: true, style: true, tiles: true, workerUrl: '', protocols: {} });
 }
 
 export const setWorkerUrl = (url: string): void => void (fake.workerUrl = url);
@@ -88,6 +95,10 @@ export class LngLatBounds {
   }
 }
 
+/** The library's own words for both. */
+const WORKER_MISSING = 'Worker failed to load. Check that the worker URL is correct.';
+const REFUSED = 'layers[0]: missing required property "type"';
+
 const element = (className: string, parent: HTMLElement, tag = 'div'): HTMLElement => {
   const made = parent.ownerDocument.createElement(tag);
   made.className = className;
@@ -108,6 +119,9 @@ class FakeMap {
   private readonly listeners: Array<{ type: string; listener: Listener; once: boolean }> = [];
   private readonly canvasContainer: HTMLElement;
   private readonly canvas: HTMLElement;
+  private styleName: string | undefined;
+  /** Whether it has a style yet. The first one is there a frame after the map is made. */
+  private styled = false;
   private readonly sources: Record<string, object> = {};
   private layers: Array<{ id: string }> = [];
   private center = new LngLat(0, 0);
@@ -134,7 +148,7 @@ class FakeMap {
     if (options.bounds) this.fitBounds(options.bounds, options.fitBoundsOptions);
     else this.jumpTo({ center: options.center ?? [0, 0], zoom: options.zoom ?? 0 });
     fake.maps.push(this);
-    queueMicrotask(() => this.fire('load'));
+    queueMicrotask(() => this.start());
   }
 
   on(type: string, listener: Listener): { unsubscribe: () => void } {
@@ -224,11 +238,22 @@ class FakeMap {
   }
 
   setStyle(style: FakeStyle): this {
+    if (!this.styled) {
+      this.wear(style);
+      return this;
+    }
+    if (!fake.style) return this.fire('error', { error: new Error(REFUSED) });
+    // Only what differs is changed, at once, and nothing is said when nothing does.
+    const [has, asked] = [{ name: this.styleName, ...this.getStyle() }, style].map(({ name, sources = {}, layers = [] }) => JSON.stringify([name, sources, layers]));
+    if (has === asked) return this;
     this.wear(style);
-    queueMicrotask(() => this.fire('idle'));
+    this.fire('style.load');
+    if (fake.tiles) queueMicrotask(() => this.fire('idle'));
     return this;
   }
-  getStyle = (): { sources: Record<string, object>; layers: Array<{ id: string }> } => ({ sources: { ...this.sources }, layers: [...this.layers] });
+  /** Undefined before there is one, which the library's types do not say. */
+  getStyle = (): { sources: Record<string, object>; layers: Array<{ id: string }> } | undefined =>
+    this.styled ? { sources: { ...this.sources }, layers: [...this.layers] } : undefined;
   addSource(id: string, source: object): this {
     this.sources[id] = { ...source, setData: (data: unknown) => Object.assign(this.sources[id] ?? {}, { data }) };
     return this;
@@ -257,8 +282,20 @@ class FakeMap {
     fake.maps = fake.maps.filter((map) => map !== this);
   }
 
+  private start(): void {
+    if (!fake.style) {
+      this.fire('error', { error: new Error(REFUSED) });
+      return;
+    }
+    this.styled = true;
+    this.fire('style.load');
+    if (!fake.worker) this.fire('error', { error: new Error(WORKER_MISSING) });
+    else if (fake.tiles) this.fire('load');
+  }
+
   /** A new style takes away every source and layer an app has added. */
   private wear(style: FakeStyle | undefined): void {
+    this.styleName = style?.name;
     for (const id of Object.keys(this.sources)) delete this.sources[id];
     Object.assign(this.sources, style?.sources);
     this.layers = [...(style?.layers ?? [])];

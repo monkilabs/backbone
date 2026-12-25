@@ -142,7 +142,8 @@
   display: flex;
   box-sizing: border-box;
   width: var(--mk-map-popup-width, 280px);
-  max-width: calc(100% - 16px);
+  /* The gaps placement.ts keeps, and the column of the zoom buttons: 8 + 8 + 42 + 10. */
+  max-width: calc(100% - 68px);
   max-height: calc(100% - 16px);
   border-radius: 12px;
   background: var(--_surface);
@@ -202,7 +203,8 @@
 
 .mk-map__zoom {
   position: absolute;
-  z-index: 1;
+  /* Over the popup, whatever an app does to either. */
+  z-index: 3;
   top: 10px;
   right: 10px;
   display: grid;
@@ -261,15 +263,22 @@
   position: absolute;
   inset: 0;
   display: grid;
-  margin: 0;
   padding: 24px;
-  place-items: center;
+  /* `safe`: a list longer than the map scrolls from its first line. */
+  align-content: safe center;
+  justify-items: center;
+  gap: 12px;
+  overflow: auto;
+}
+
+.mk-map__unavailable > p {
+  margin: 0;
   text-align: center;
 }
 
 .mk-map .mk-map__skip {
   position: absolute;
-  z-index: 3;
+  z-index: 4;
   top: 10px;
   left: 10px;
   padding: 10px 14px;
