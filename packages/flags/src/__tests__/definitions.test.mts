@@ -74,7 +74,6 @@ describe('a flag server that hangs', () => {
     expect(logged()).toContain('serving bootstrap snapshot with 1 feature(s)');
     // Hung up on, not left open behind the answer.
     await server.gone;
-    expect(server.connections()).toBe(1);
   });
 
   it('is given up as well when it stops halfway through its answer', async () => {

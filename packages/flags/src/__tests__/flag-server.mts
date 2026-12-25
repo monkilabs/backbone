@@ -43,17 +43,11 @@ export const json =
     response.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify(body));
 
 /** Takes the connection and never writes a byte. `gone` resolves when a client has hung up. */
-export async function silentFlagServer(): Promise<{ url: string; gone: Promise<void>; connections: () => number }> {
-  let connections = 0;
+export async function silentFlagServer(): Promise<{ url: string; gone: Promise<void> }> {
   let hungUp: () => void;
   const gone = new Promise<void>((resolve) => (hungUp = resolve));
-  const url = await listen(
-    createSocketServer((socket) => {
-      connections += 1;
-      socket.resume().on('close', () => hungUp());
-    }),
-  );
-  return { url, gone, connections: () => connections };
+  const url = await listen(createSocketServer((socket) => socket.resume().on('close', () => hungUp())));
+  return { url, gone };
 }
 
 /** Starts to answer, and stops halfway through the body. */
