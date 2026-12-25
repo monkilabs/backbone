@@ -94,6 +94,26 @@
         "default": "./dist/cjs/timing.js"
       }
     },
+    "./schema": {
+      "import": {
+        "types": "./dist/esm/schema.d.ts",
+        "default": "./dist/esm/schema.js"
+      },
+      "require": {
+        "types": "./dist/cjs/schema.d.ts",
+        "default": "./dist/cjs/schema.js"
+      }
+    },
+    "./telegram": {
+      "import": {
+        "types": "./dist/esm/telegram.d.ts",
+        "default": "./dist/esm/telegram.js"
+      },
+      "require": {
+        "types": "./dist/cjs/telegram.d.ts",
+        "default": "./dist/cjs/telegram.js"
+      }
+    },
     "./package.json": "./package.json"
   },
   "typesVersions": {
@@ -124,6 +144,12 @@
       ],
       "timing": [
         "dist/cjs/timing.d.ts"
+      ],
+      "schema": [
+        "dist/cjs/schema.d.ts"
+      ],
+      "telegram": [
+        "dist/cjs/telegram.d.ts"
       ]
     }
   },

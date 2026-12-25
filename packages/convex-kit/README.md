@@ -12,6 +12,8 @@ your files.
 | [`…/rate-limit`](#rate-limit) | The arithmetic of a fixed-window rate limit |
 | [`…/seeding`](#seeding) | The guard that keeps a seed on a local backend |
 | [`…/timing`](#timing) | Constant-time comparison, and an answer that takes as long either way |
+| [`…/schema`](#schema) | Which tables can hold a file or an account, and whether you decided about each |
+| [`…/telegram`](#telegram) | An alert's text, escaped and without email addresses |
 
 ```bash
 npm install @monkilabs/convex-kit
@@ -256,6 +258,57 @@ the second half.
   addresses have an account. Pick an `ms` the slow path stays under. In actions
   only: queries and mutations have no timers.
 
+## schema
+
+`tablesHoldingIdOf(schema, table)` reads off `schema.ts` which tables can hold an
+id of `table`, at any depth. An id kept in a `v.string()` is not seen.
+
+**For a sweep of files nothing uses.** Read those tables, and collect the ids in
+each document with `idsIn`. A field added later is covered without a change:
+
+```ts
+const TABLES = tablesHoldingIdOf(schema, '_storage');
+for (const id of idsIn(document, (text) => ctx.db.system.normalizeId('_storage', text))) used.add(id);
+```
+
+Delete a file only when every table was read to the end, and when the file is
+older than an action can run (30 minutes, or 10 in Node.js): an action stores a
+file first and records it after. The arguments of scheduled functions hold ids too.
+
+**For a data export or the deletion of an account.** Put each table in a list, and
+let a test fail when somebody adds a table and decides nothing:
+
+```ts
+const TABLES = {
+  exported: ['users', 'orders'],
+  leftOut: { sessions: 'Credentials, not data about the person.' },
+  notPersonal: { plans: 'The price list.' },
+};
+
+expect(tableListProblems(schema, TABLES, { personal: ['exported', 'leftOut'] })).toEqual([]);
+```
+
+With `personal`, a table that can hold a `v.id('users')` must be in one of those
+lists.
+
+## telegram
+
+```ts
+import { layOutAlert } from '@monkilabs/convex-kit/telegram';
+
+const { html, text } = layOutAlert({ headline: 'Emails not sent', source: 'My app (production)', details: [errorText(error)] });
+```
+
+`html` is for `sendMessage` with `parse_mode: 'HTML'`: everything is escaped, and it
+is cut to the 4,096 characters Telegram takes. `text` is the whole alert for an
+email or a log. Both have `<address>` where an email address stood: a chat
+service should not learn who your users are, and a mail provider's errors quote
+the recipient. It finds an address in a URL too (`ada%40example.com`), and one with
+a quoted name (`"john doe"@example.com`). It does not find names, so do not put one
+in.
+
+`escapeHtml` and `withoutAddresses` do the two steps alone.
+
 ## Where it runs
 
 In Convex's own runtime, Node.js 22 or newer, and browsers. `testing` is for Jest
@@ -289,6 +342,25 @@ For an app with its own `fakeConvex` and mocks of `_generated`:
      more of an error than crosses a call. Expect what the caller really gets.
    - **An exact list of `scheduled`**: each call now has an `id`. File addresses
      start with `https://storage.test/`.
+
+### The rest
+
+This finds the places:
+
+```bash
+git grep -nE "createHmac|subtle\.sign|charCodeAt\(i\) \^|'127\.0\.0\.1'|SEED_ALLOWED|windowStart|allSettled|&lt;|callee\.name='ConvexError'" -- convex packages
+```
+
+1. **Unsubscribe tokens.** Before you delete your code, sign a few tokens with it
+   and keep them in a test, as text. Read them with the package. Those are the
+   ones already in mailboxes. Your function that finds the secret stays.
+2. **Rate limits.** The table, the queries and the sweep stay. The `if`s that
+   compare `windowStart` and `count` go.
+3. **Seed guard, `constantTimeEqual`, `noSoonerThan`, `escapeHtml`, the readers of
+   an error's code, the lint selectors.** Delete each, and import it. `noSoonerThan`
+   takes a function: `noSoonerThan(ms, () => work())`.
+4. **The walk over the schema's validators** in a file sweep: `tablesHoldingIdOf`
+   and `idsIn`.
 
 [packages/README.md](https://github.com/monkilabs/backbone/blob/main/packages/README.md)
 says how the package is checked and released.
