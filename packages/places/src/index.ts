@@ -1,5 +1,6 @@
-export { IMPORTED, LANGUAGES, canLeave, changeOf, changesNothing, hiddenChanges, isRetired, overrideOf, placeOf, sourceHash, upsertOf, valuesOf, wholePosition } from './place.js';
-export type { Credit, Credits, Language, Localized, Place, PlaceChange, PlaceOverride, PlaceProposal, PlaceRecord, PlaceValues } from './place.js';
+export { IMPORTED, canLeave, changeOf, changesNothing, hiddenChanges, isRetired, overrideOf, placeOf, sourceHash, upsertOf, valuesOf, wholePosition } from './place.js';
+export type { Credit, Credits, Localized, Place, PlaceChange, PlaceOverride, PlaceProposal, PlaceRecord, PlaceValues, Unkeyed } from './place.js';
+export type { Same } from './same.js';
 export { MAX_DROP, planImport } from './import-plan.js';
 export type { Feed, ImportNote, ImportPlan, ImportProblem } from './import-plan.js';
 export { isPosition } from './position.js';

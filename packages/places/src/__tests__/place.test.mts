@@ -14,6 +14,7 @@ import {
   wholePosition,
   type OpeningHours,
   type Photo,
+  type PlaceOverride,
   type PlaceRecord,
   type PlaceValues,
 } from '../index.js';
@@ -21,15 +22,17 @@ import {
 // The contract on the places of an app that never was: cafés, with a quarter
 // worked out from where they are.
 
-interface Cafe extends PlaceValues {
+interface Cafe extends PlaceValues<'cs' | 'de' | 'en' | 'pl'> {
   roast?: 'light' | 'dark';
   seats: number;
-  quarter?: string;
+  /** Null: there is none. The one field of its own this app lets be corrected to nothing, with the quarter. */
+  website?: string | null;
+  quarter?: string | null;
   openingHours?: OpeningHours;
   photos?: Photo[];
 }
 
-const FIELDS = ['name', 'names', 'roast', 'openingHours', 'photos', 'lat', 'lng', 'quarter'] as const;
+const FIELDS = ['name', 'names', 'roast', 'website', 'openingHours', 'photos', 'lat', 'lng', 'quarter'] as const;
 const OF_POSITION = ['quarter'] as const;
 type Row = PlaceRecord<Cafe, (typeof FIELDS)[number], 'import' | 'guest'>;
 
@@ -49,6 +52,18 @@ describe('a place', () => {
     expect(isRetired({ gone: AT })).toBe(true);
     expect(isRetired({ override: { retired: true } })).toBe(true);
     expect(isRetired({ override: { retired: false }, gone: AT })).toBe(false);
+  });
+
+  // A store with columns hands over null for an empty one, and a cast lets it through.
+  it('is in use where its row has null for what nobody wrote', () => {
+    const empty = { ...row('c1'), override: null, gone: null } as unknown as Row;
+    expect(isRetired(empty)).toBe(false);
+    expect(canLeave(empty)).toBe(true);
+    expect(upsertOf(empty, cafe('c1'))).toBe('same');
+    expect(placeOf(empty)).toEqual({ id: 'c1', ...cafe('c1') });
+    expect(hiddenChanges(empty, cafe('c2'), FIELDS)).toEqual([]);
+    expect(changesNothing(changeOf(empty, row('c1'), FIELDS))).toBe(true);
+    expect(changesNothing(changeOf(empty, { ...empty, override: { retired: null } } as unknown as Row, FIELDS))).toBe(true);
   });
 
   it('keeps of a correction only the fields an admin may change, where they differ from the source', () => {
@@ -73,6 +88,76 @@ describe('a place', () => {
     expect(placeOf({ place: 'c1', source, override })).toEqual({ ...source, id: 'c1', names: { en: 'The Mill', pl: 'Młyn' } });
     expect(placeOf({ place: 'c1', source, override: { names: undefined } }).names).toEqual(source.names);
     expect(changeOf(row('c1', { source }), row('c1', { source, override }), FIELDS)).toEqual({ from: { names: { en: 'Mill' } }, to: { names: { en: 'The Mill' } } });
+  });
+});
+
+// Null is a correction: there is none, whatever the feed says. Undefined, or no
+// key, is no correction.
+describe('a field corrected to nothing', () => {
+  const source = cafe('Mlýn', { website: 'https://feed.example', names: { en: 'Mill', pl: 'Młyn' } });
+  const wanted = { name: 'Mlýn', website: null, retired: false };
+  const none = row('c1', { source, override: { website: null } });
+
+  it('is kept, and reads as nothing', () => {
+    expect(overrideOf(source, wanted, false, FIELDS)).toEqual({ website: null });
+    expect(placeOf(none).website).toBeNull();
+    expect(wholePosition(none)).toEqual({ website: null });
+  });
+
+  it('is in the history, when it is made and when it is handed back to the feed', () => {
+    const before = row('c1', { source });
+    expect(changeOf(before, none, FIELDS)).toEqual({ from: { website: 'https://feed.example' }, to: { website: null } });
+    expect(changeOf(none, before, FIELDS)).toEqual({ from: { website: null }, to: { website: 'https://feed.example' } });
+    // Also from another correction, and where the feed has none by now.
+    expect(changeOf(row('c1', { source, override: { website: 'https://a.example' } }), none, FIELDS)).toEqual({ from: { website: 'https://a.example' }, to: { website: null } });
+    expect(changeOf(row('c1', { override: { website: null } }), row('c1'), FIELDS)).toEqual({ from: { website: null }, to: {} });
+    expect(changesNothing(changeOf(none, none, FIELDS))).toBe(true);
+  });
+
+  it('hides what the feed changes under it', () => {
+    expect(hiddenChanges(none, { ...source, website: 'https://new.example' }, FIELDS)).toEqual(['website']);
+    expect(hiddenChanges(none, source, FIELDS)).toEqual([]);
+  });
+
+  it('is no correction where the feed has nothing either, as an empty field of a form is not one', () => {
+    expect(overrideOf(cafe('Mlýn'), wanted, false, FIELDS)).toBeUndefined();
+    expect(overrideOf(cafe('Mlýn', { website: null }), { ...wanted, website: undefined }, false, FIELDS)).toBeUndefined();
+  });
+
+  it('is one language of its names, the others staying as they are', () => {
+    const override = overrideOf(source, { names: { en: null, pl: 'Młyn', de: null }, retired: false }, false, FIELDS);
+    expect(override).toEqual({ names: { en: null } });
+    const corrected = row('c1', { source, override });
+    expect(placeOf(corrected).names).toEqual({ en: null, pl: 'Młyn' });
+    expect(changeOf(row('c1', { source }), corrected, FIELDS)).toEqual({ from: { names: { en: 'Mill' } }, to: { names: { en: null } } });
+    expect(changeOf(corrected, row('c1', { source }), FIELDS)).toEqual({ from: { names: { en: null } }, to: { names: { en: 'Mill' } } });
+    expect(hiddenChanges(corrected, { ...source, names: { en: 'Windmill', pl: 'Młyn' } }, FIELDS)).toEqual(['names']);
+  });
+
+  it('is what is worked out from a pin moved to where there is none', () => {
+    const at = cafe('Mlýn', { quarter: 'North' });
+    const override = overrideOf(at, { lat: 10.5, lng: 20, quarter: null, retired: false }, false, FIELDS, OF_POSITION);
+    expect(override).toEqual({ lat: 10.5, lng: 20, quarter: null });
+    expect(wholePosition({ source: at, override }, OF_POSITION)).toEqual(override);
+    expect(changeOf(row('c1', { source: at }), row('c1', { source: at, override }), FIELDS, OF_POSITION)).toEqual({
+      from: { lat: 10, lng: 20, quarter: 'North' },
+      to: { lat: 10.5, lng: 20, quarter: null },
+    });
+  });
+
+  it('is never a field every place has, nor one the app did not say may be empty', () => {
+    const field = <T extends PlaceOverride<Cafe>>(override: T) => Object.keys(override);
+    expect(field({ website: null, quarter: null, names: { en: null } })).toHaveLength(3);
+    // @ts-expect-error -- every place has a name
+    field({ name: null });
+    // @ts-expect-error -- and a position
+    field({ lat: null });
+    // @ts-expect-error -- a required field of this app
+    field({ seats: null });
+    // @ts-expect-error -- an optional one, which its values do not say can be null
+    field({ roast: null });
+    // @ts-expect-error -- names are emptied one language at a time
+    field({ names: null });
   });
 });
 
@@ -126,6 +211,34 @@ describe('a name per language', () => {
     expect(overrideOf(source, wanted, false, FIELDS)).toEqual({ names: { pl: 'Młynek', cs: 'Mlýnek' } });
     // A language it leaves out is the feed's, and a feed's name cannot be taken away.
     expect(overrideOf(source, { names: {}, retired: false }, false, FIELDS)).toBeUndefined();
+  });
+
+  it('knows no list of languages: every rule reads the ones a place has', () => {
+    const german = { ...source, names: { ...source.names, de: 'Mühle' } };
+    const override = overrideOf(german, { names: { ...german.names, de: 'Zur Mühle' }, retired: false }, false, FIELDS);
+    expect(override).toEqual({ names: { de: 'Zur Mühle' } });
+    expect(placeOf({ place: 'c1', source: german, override }).names).toEqual({ en: 'Mill', pl: 'Młyn', de: 'Zur Mühle' });
+    expect(hiddenChanges({ source: german, override }, { ...german, names: { de: 'Windmühle' } }, FIELDS)).toEqual(['names']);
+    expect(changeOf(row('c1', { source: german }), row('c1', { source: german, override }), FIELDS)).toEqual({ from: { names: { de: 'Mühle' } }, to: { names: { de: 'Zur Mühle' } } });
+    expect(changeOf(null, row('c1', { source: german }), ['names']).to).toEqual({ names: german.names });
+  });
+
+  it('writes them in the same order, whatever order a store hands them back in', () => {
+    const wanted = { names: { pl: 'Młynek', de: 'Mühle', en: 'The Mill' }, retired: false };
+    expect(Object.keys(overrideOf(source, wanted, false, FIELDS)!.names!)).toEqual(['de', 'en', 'pl']);
+  });
+
+  it("is in the languages its app names, which has none to say it has only the local one", () => {
+    const values = <V extends PlaceValues<string>>(v: V) => v.names;
+    const dutch: PlaceValues<'nl'> = { ...cafe('De Molen'), names: { nl: 'De Molen' } };
+    expect(values(dutch)).toEqual({ nl: 'De Molen' });
+    // @ts-expect-error -- not one of its languages
+    const wrong: PlaceValues<'nl'> = { ...cafe('De Molen'), names: { fr: 'Le Moulin' } };
+    const local: PlaceValues<never> = { name: 'De Molen', lat: 10, lng: 20 };
+    expect([values(wrong), values(local)]).toEqual([{ fr: 'Le Moulin' }, undefined]);
+    // @ts-expect-error -- an app says its languages: there is no list to fall back on
+    const unsaid: PlaceValues = local;
+    expect(unsaid).toBe(local);
   });
 
   it('names them among the hidden changes only where the feed moved a language that is corrected', () => {
@@ -214,6 +327,17 @@ describe('an upsert by the stable key', () => {
     // Back in the feed as it left it: still something to write.
     expect(upsertOf(row('c1', { gone: AT }), cafe('c1'))).toBe('change');
     expect(upsertOf(row('c1', { origin: 'guest' }), cafe('c1'))).toBe('taken');
+  });
+
+  // With its id among its values, every place reads as changed on every import.
+  it('takes the values of a place in the feed, not the place', () => {
+    const fed = { ...cafe('c1'), id: 'c1' };
+    expect(upsertOf(row('c1'), valuesOf(fed))).toBe('same');
+    expect(sourceHash(valuesOf(fed))).toBe(sourceHash(cafe('c1')));
+    // @ts-expect-error -- `valuesOf(fed)` is meant
+    expect(upsertOf(row('c1'), fed)).toBe('change');
+    // @ts-expect-error -- and here
+    expect(sourceHash(fed)).not.toBe(sourceHash(cafe('c1')));
   });
 
   it('lets the import mark gone only a row of its own, once', () => {

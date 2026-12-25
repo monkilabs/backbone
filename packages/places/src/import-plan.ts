@@ -1,4 +1,4 @@
-import { canLeave, hiddenChanges, isRetired, upsertOf, valuesOf, wholePosition, type Place, type PlaceRecord, type PlaceValues } from './place.js';
+import { canLeave, hasTime, hiddenChanges, isRetired, upsertOf, valuesOf, wholePosition, type Place, type PlaceRecord, type PlaceValues, type Unkeyed } from './place.js';
 
 /*
  * What an import of a feed would do to the places stored, worked out before
@@ -77,7 +77,7 @@ export interface ImportPlan<P, R, K = string> {
  * older shape, so that a value which only changed its field is no change
  * worth a note.
  */
-export function planImport<V extends PlaceValues, K extends keyof V, Origin extends string>(
+export function planImport<V extends PlaceValues<string>, K extends keyof V, Origin extends string>(
   feed: Feed<Place<V>>,
   rows: readonly PlaceRecord<V, K, Origin | 'import'>[],
   { at, fields, ofPosition = [], read = (row) => row, maxDrop = MAX_DROP }: {
@@ -97,7 +97,7 @@ export function planImport<V extends PlaceValues, K extends keyof V, Origin exte
   for (const place of feed.places) {
     const row = stored.get(place.id);
     // A place is its values and its id, so what is left is V, which TypeScript cannot say of a rest.
-    const source = valuesOf(place) as unknown as V;
+    const source = valuesOf(place) as unknown as Unkeyed<V>;
     const upsert = upsertOf(row, source);
     if (row === undefined) {
       plan.add.push(place);
@@ -113,8 +113,8 @@ export function planImport<V extends PlaceValues, K extends keyof V, Origin exte
       continue;
     }
     plan.change.push(place);
-    if (row.gone !== undefined) plan.back.push(place.id);
-    const { gone: _gone, ...kept } = row;
+    const { gone, ...kept } = row;
+    if (hasTime(gone)) plan.back.push(place.id);
     after.set(place.id, { ...kept, source, ...(row.override && { override: wholePosition(row, ofPosition) }) });
     const hidden = hiddenChanges(read(row), read({ source }).source, fields, ofPosition);
     if (hidden.length > 0) plan.notes.push({ kind: 'hidden', place: place.id, name: place.name, fields: hidden });

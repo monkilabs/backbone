@@ -6,8 +6,15 @@ export type Weekday = (typeof WEEKDAYS)[number];
 /**
  * A stretch of being open, by the clock on the place's wall: 24-hour `HH:MM`.
  * It belongs to the day it opens on. A close earlier than its opening is on the
- * next day (`18:00` to `02:00`), and `24:00` is the midnight that ends the day,
- * so a whole day is `00:00` to `24:00`.
+ * next day: `18:00` to `02:00`.
+ *
+ * Everything has one way to be written, so that the same hours from a feed and
+ * from a person are the same value, and no correction:
+ *
+ * - Midnight at the end is `24:00`, never `00:00`. At the start it is `00:00`.
+ * - A whole day is `00:00` to `24:00`.
+ * - A stretch never closes at the time it opens. Where a store has that, it does
+ *   not say whether it means the whole day or no time at all.
  */
 export interface OpenStretch {
   open: string;

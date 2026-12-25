@@ -1,13 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import { MAX_DROP, planImport, type Feed, type Place, type PlaceRecord, type PlaceValues } from '../index.js';
 
-interface Cafe extends PlaceValues {
+interface Cafe extends PlaceValues<'en'> {
   seats: number;
+  website?: string | null;
   /** The English name, as rows had it before `names`. */
   nameEn?: string;
 }
 
-const FIELDS = ['name', 'names', 'lat', 'lng'] as const;
+const FIELDS = ['name', 'names', 'website', 'lat', 'lng'] as const;
 type Row = PlaceRecord<Cafe, (typeof FIELDS)[number], 'import' | 'guest'>;
 
 const AT = 1_700_000_000_000;
@@ -59,6 +60,20 @@ describe('an import plan', () => {
     const out = plan(feed({ mill: cafe('mill', { lat: 12, seats: 30 }) }), [left!]);
     expect(out).toMatchObject({ add: [], back: ['mill'], retire: [] });
     expect(out.after).toEqual([row('mill', { source: cafe('mill', { lat: 12, seats: 30 }), override })]);
+  });
+
+  it('leaves a field that was corrected to nothing at nothing, and says what it hides', () => {
+    const rows = [row('mill', { source: cafe('mill', { website: 'https://feed.example' }), override: { website: null } })];
+    const out = plan(feed({ mill: cafe('mill', { website: 'https://new.example' }) }), rows);
+    expect(out.after[0]!.override).toEqual({ website: null });
+    expect(out.notes).toEqual([{ kind: 'hidden', place: 'mill', name: 'mill', fields: ['website'] }]);
+  });
+
+  it('counts a row with null for a time it never left as in use', () => {
+    const rows = [{ ...row('a'), gone: null } as unknown as Row, { ...row('b'), gone: null } as unknown as Row];
+    const out = plan(feed({ a: cafe('a', { seats: 14 }) }, 'b'), rows, 1);
+    expect(out).toMatchObject({ back: [], retire: ['b'], inUse: { before: 2, after: 1 } });
+    expect(out.after).toEqual([row('a', { source: cafe('a', { seats: 14 }) }), row('b', { gone: AT })]);
   });
 
   it('reads a row in the shape it was written in, so a value that only changed its field is no change under a correction', () => {

@@ -16,11 +16,14 @@ function stable(x: unknown): string {
   if (x && typeof x === 'object') {
     const entries = Object.entries(x)
       .filter(([, v]) => v !== undefined)
-      .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+      .sort(byKey);
     return `{${entries.map(([k, v]) => `${JSON.stringify(k)}:${stable(v)}`).join(',')}}`;
   }
   return JSON.stringify(x) ?? 'null';
 }
+
+/** By the key itself, not by a language's alphabet, which is another in another place. */
+export const byKey = ([a]: readonly [string, unknown], [b]: readonly [string, unknown]): number => (a < b ? -1 : a > b ? 1 : 0);
 
 /** cyrb53 (public domain): a fast 53-bit string hash. */
 function cyrb53(s: string): number {

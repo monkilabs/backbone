@@ -12,25 +12,27 @@ npm install @monkilabs/places
 import { IMPORTED, overrideOf, placeOf, type PlaceRecord, type PlaceValues } from '@monkilabs/places';
 
 /** What this app keeps of a place, beside its name and position. */
-interface Cafe extends PlaceValues {
+interface Cafe extends PlaceValues<'en' | 'nl'> { // the languages it has names in
   seats?: number;
+  website?: string | null; // null: it has none
 }
 
 /** What an admin of this app may correct. */
-const FIELDS = ['name', 'names', 'seats', 'lat', 'lng'] as const;
+const FIELDS = ['name', 'names', 'seats', 'website', 'lat', 'lng'] as const;
 type Field = (typeof FIELDS)[number];
 
 const row: PlaceRecord<Cafe, Field> = {
   place: 'cafe-1',
   origin: IMPORTED,
-  source: { name: 'Cafe Alder', lat: 10.5, lng: 20.5, seats: 12 },
+  source: { name: 'Cafe Alder', lat: 10.5, lng: 20.5, seats: 12, website: 'https://old.example' },
 };
 
-// An admin says it has 14 seats. Only what differs from the feed is kept.
-const wanted = { name: 'Cafe Alder', lat: 10.5, lng: 20.5, seats: 14, retired: false };
-const override = overrideOf(row.source, wanted, false, FIELDS); // { seats: 14 }
+// An admin says it has 14 seats and no website. Only what differs from the feed is kept.
+const wanted = { name: 'Cafe Alder', lat: 10.5, lng: 20.5, seats: 14, website: null, retired: false };
+const override = overrideOf(row.source, wanted, false, FIELDS); // { seats: 14, website: null }
 
-placeOf({ ...row, override }); // { id: 'cafe-1', name: 'Cafe Alder', lat: 10.5, lng: 20.5, seats: 14 }
+placeOf({ ...row, override });
+// { id: 'cafe-1', name: 'Cafe Alder', lat: 10.5, lng: 20.5, seats: 14, website: null }
 ```
 
 It has no dependency and calls nothing but the language itself, so it runs in
@@ -59,17 +61,34 @@ word wins.
 is your app's. Extend it, as `Cafe` does above. Columns that are not about the
 place itself, such as a city or a sequence number, go beside the record.
 
+### Nothing, and nothing said
+
+In a correction, `null` and `undefined` are different:
+
+| In `override` | Means | The place reads as |
+|---------------|-------|--------------------|
+| A value | Corrected to it | That value |
+| `null` | Corrected to nothing: there is none, whatever the feed says | `null` |
+| `undefined`, or no key | Not corrected | What the feed says |
+
+The history has the `null` too, so an admin can see who took a website away.
+
+Only a field whose type has `null` can be corrected to nothing, so your app decides
+which ones: `website?: string | null` above, and not `seats`. The name and the
+position never can. Where the feed has nothing either, `null` is no correction, so
+a form may send it for every field that was left empty.
+
 ### Names
 
 `name` is what the place is called where it stands. `names` has it in a language,
-where it has a name in that language. Show `names[language] ?? name`.
+where it has a name in that language. Show `names?.[language] ?? name`.
+
+Your app names its languages: `PlaceValues<'en' | 'nl'>`, or `PlaceValues<never>`
+for one that shows only the local name. The rules keep no list. They read the
+languages that a place has, so one more is a change in your app alone.
 
 Each language is corrected by itself: an admin who fixes the English name leaves
-the Polish one to the feed.
-
-The languages are Czech, English and Polish (`LANGUAGES`). An app stores and shows
-exactly these, and its own schema lists them. Adding one here would break the type
-check that keeps the two alike, so it takes a new major version.
+the Dutch one to the feed, and `{ en: null }` takes a wrong English name away.
 
 ### Position
 
@@ -79,7 +98,8 @@ later, and the pin would stand where neither of them put it.
 
 The same goes for what your app works out from the position, such as a district.
 Name those fields as `ofPosition` wherever a function takes it, and they are
-corrected together with the pin.
+corrected together with the pin. Where one has no value at the new position, say
+`null`: a field left out is the feed's, which is about the old position.
 
 ## The import
 
@@ -118,12 +138,16 @@ Notes and problems are data. The words are your app's.
 When the write runs in many small transactions, a row may have changed since the
 plan was made. So decide again for each row, by the same rules:
 
-| `upsertOf(row, source)` | Write |
-|-------------------------|-------|
+| `upsertOf(row, valuesOf(place))` | Write |
+|----------------------------------|-------|
 | `add` | A new row: `place`, `origin: IMPORTED` and `source` |
 | `change` | The new `source`, no `gone`, and `wholePosition(row, ofPosition)` as the `override` |
 | `same` | Nothing |
 | `taken` | Nothing, and stop: the row is not the import's |
+
+`valuesOf` takes the id off a place from the feed, because the row has it as
+`place` and not in its `source`. With the id left on, every place would read as
+changed on every import, so `upsertOf` and `sourceHash` do not compile with one.
 
 For a place the feed dropped, set `gone` if `canLeave(row)`.
 
@@ -141,10 +165,6 @@ source replaces it. Every other correction comes back as it was.
 | `hiddenChanges(row, source, fields, ofPosition)` | The corrected fields that the feed has since changed |
 | `sourceHash(source)` | A fingerprint of the source, the same whatever order its keys are in |
 
-A correction can replace a value, not remove one: `undefined` means "not
-corrected". A field that an admin must be able to empty needs a value that says
-so, such as `[]` for a list.
-
 ## Opening hours, photos, credits and proposals
 
 These are types. An app that has the data puts them among its place's values, and
@@ -159,12 +179,20 @@ const hours: OpeningHours = {
   days: {
     monday: [], // closed
     tuesday: [{ open: '11:00', close: '14:00' }, { open: '17:00', close: '22:00' }],
+    thursday: [{ open: '18:00', close: '24:00' }], // until midnight
     friday: [{ open: '18:00', close: '02:00' }], // until two on Saturday morning
     saturday: [{ open: '00:00', close: '24:00' }], // all day
   }, // no other day: nobody knows
   timezone: 'Atlantic/Azores',
 };
 ```
+
+Hours are compared as they are written, so there is one way to write each:
+
+- Midnight at the end of a day is `24:00`. `00:00` is only an opening time.
+- A whole day is `00:00` to `24:00`.
+- No stretch closes at the time it opens. A store that has `10:00` to `10:00` does
+  not say whether it means the whole day or no time at all, so leave it out.
 
 A missing day is unknown, not closed. Without `timezone` you can show the hours but
 not say whether the place is open now: the server's clock is not the place's.
@@ -191,12 +219,15 @@ types.
 validator beside the schema, and let the type checker compare the two:
 
 ```ts
-type Same<A, B> = [A] extends [B] ? ([B] extends [A] ? true : false) : false;
+import type { Same } from '@monkilabs/places';
+
 const alike: Same<Infer<typeof storedPlace>, PlaceRecord<Cafe, Field>> = true;
 ```
 
-A field added on one side only then fails the type check. A Zod schema is held the
-same way, with `z.infer`.
+This line stops compiling when a field, a language or a type is on one side only.
+Use this `Same`, not one that asks whether each type can be assigned to the other:
+that one passes a validator that forgot `gone`, `override` or any other field that
+may be missing. A Zod schema is held the same way, with `z.infer`.
 
 **A store that accepts any document** (a CMS, a JSON file). Read each document
 through one function that returns a record, or `null` for one that cannot be a
@@ -211,8 +242,8 @@ Refuse it yourself if your feed writes that for "unknown".
 1. Install the package, and import from `@monkilabs/places` wherever the folder
    was imported.
 2. Delete the folder and its tests. They are in this package now.
-3. Keep what is yours: the kinds of places, the list of fields an admin may
-   correct, the words for notes and problems, the validators.
+3. Keep what is yours: the kinds of places, the languages, the list of fields an
+   admin may correct, the words for notes and problems, the validators.
 4. Run the type check and the tests.
 
 The stored data stays as it is. `sourceHash` answers what it did before, which a
@@ -226,7 +257,7 @@ pages read places through it:
 ```ts
 import { IMPORTED, WEEKDAYS, isPosition, type OpeningHours, type Photo, type PlaceRecord, type PlaceValues } from '@monkilabs/places';
 
-interface Venue extends PlaceValues {
+interface Venue extends PlaceValues<never> { // names only as they are called there
   slug: string;
   openingHours?: OpeningHours;
   photos: Photo[];
@@ -252,15 +283,18 @@ function recordOf(doc: VenueDocument): PlaceRecord<Venue> | null {
 
 const CLOCK = /^([01]\d|2[0-3]):[0-5]\d$/;
 
-/** Hours stored as a row for each day, with flags for a closed day and a whole one. */
+/** Hours stored as a row for each day, with flags for a closed day and a whole one, and midnight as `00:00`. */
 function hoursOf({ regular = [], timezone, notes }: VenueHours): OpeningHours {
   const days: OpeningHours['days'] = {};
   for (const { day, isClosed, is24Hours, slots = [] } of regular) {
     if (!WEEKDAYS.includes(day)) continue;
-    const read = slots.filter((s) => CLOCK.test(s.open) && CLOCK.test(s.close));
+    const read = slots
+      .filter((s) => CLOCK.test(s.open) && CLOCK.test(s.close))
+      .map(({ open, close }) => ({ open, close: close === '00:00' ? '24:00' : close }))
+      .filter((s) => s.open !== s.close);
     if (isClosed) days[day] = [];
     else if (is24Hours) days[day] = [{ open: '00:00', close: '24:00' }];
-    else if (read.length > 0) days[day] = read.map(({ open, close }) => ({ open, close }));
+    else if (read.length > 0) days[day] = read;
   }
   return { days, ...(timezone && { timezone }), ...(notes && { notes }) };
 }

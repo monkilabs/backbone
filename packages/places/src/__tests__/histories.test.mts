@@ -1,7 +1,6 @@
 import { isDeepStrictEqual } from 'node:util';
 import { describe, expect, it } from 'vitest';
 import {
-  LANGUAGES,
   changeOf,
   changesNothing,
   isRetired,
@@ -9,7 +8,6 @@ import {
   placeOf,
   planImport,
   type Feed,
-  type Language,
   type Place,
   type PlaceOverride,
   type PlaceRecord,
@@ -23,13 +21,19 @@ import {
 const HISTORIES = 4_000;
 const STEPS = 14;
 
-interface Stop extends PlaceValues {
+/** This app's languages, one more than the rules were first written for. */
+const LANGUAGES = ['cs', 'de', 'en', 'pl'] as const;
+type Language = (typeof LANGUAGES)[number];
+
+interface Stop extends PlaceValues<Language> {
   kind: string;
+  /** Null: it has none. */
+  note?: string | null;
   /** Worked out from where it is, by `zoneAt` and nothing else. */
   zone: string;
 }
 
-const FIELDS = ['name', 'names', 'kind', 'lat', 'lng', 'zone'] as const;
+const FIELDS = ['name', 'names', 'kind', 'note', 'lat', 'lng', 'zone'] as const;
 const OF_POSITION = ['zone'] as const;
 type Field = (typeof FIELDS)[number];
 type Row = PlaceRecord<Stop, Field, 'import' | 'guest'>;
@@ -58,13 +62,18 @@ type Random = ReturnType<typeof random>;
 const DEGREES = [0, 0.25, 0.5, 1, 1.5, 2.25];
 const NAMES = ['Alder', 'Birch', 'Cedar'];
 const KINDS = ['stop', 'halt'];
+const NOTES = ['shade', 'bench', undefined];
 
 const namesFrom = (r: Random) => {
   const names = Object.fromEntries(LANGUAGES.flatMap((l) => (r.chance(0.4) ? [[l, r.pick(NAMES)]] : [])));
   return Object.keys(names).length > 0 ? { names } : {};
 };
+const noteFrom = (r: Random) => {
+  const note = r.pick(NOTES);
+  return note === undefined ? {} : { note };
+};
 const at = (lat: number, lng: number) => ({ lat, lng, zone: zoneAt(lat, lng) });
-const stop = (r: Random): Stop => ({ name: r.pick(NAMES), ...namesFrom(r), kind: r.pick(KINDS), ...at(r.pick(DEGREES), r.pick(DEGREES)) });
+const stop = (r: Random): Stop => ({ name: r.pick(NAMES), ...namesFrom(r), kind: r.pick(KINDS), ...noteFrom(r), ...at(r.pick(DEGREES), r.pick(DEGREES)) });
 
 /** A correction as one was stored before a position was kept whole: each field by itself, where it differs. */
 function inParts(source: Stop, pin: { lat: number; lng: number; zone: string }): Override | undefined {
@@ -116,8 +125,8 @@ class Feeds {
     } else if (r.chance(0.5)) {
       listed.set(id, { ...now, ...(r.chance(0.5) ? at(r.pick(DEGREES), now.lng) : at(r.pick(DEGREES), r.pick(DEGREES))) });
     } else {
-      const { names: _names, ...rest } = now;
-      listed.set(id, { ...rest, name: r.pick(NAMES), ...namesFrom(r), kind: r.pick(KINDS) });
+      const { names: _names, note: _note, ...rest } = now;
+      listed.set(id, { ...rest, name: r.pick(NAMES), ...namesFrom(r), kind: r.pick(KINDS), ...noteFrom(r) });
     }
   }
 
@@ -146,6 +155,7 @@ function imported(feed: Feed<Place<Stop>>, rows: Row[], time: number): Row[] {
     if (['lat', 'lng', 'zone'].some((f) => f in correction)) mustEqual(positionOf(is), positionOf(was), `${place} was corrected, and moved`);
     if ('name' in correction) mustEqual(is.name, was.name, `${place} lost its corrected name`);
     if ('kind' in correction) mustEqual(is.kind, was.kind, `${place} lost its corrected kind`);
+    if ('note' in correction) mustEqual(is.note, was.note, `${place} lost its corrected note`);
     for (const l of LANGUAGES) if (correction.names?.[l] !== undefined) mustEqual(is.names?.[l], was.names?.[l], `${place} lost its corrected name in ${l}`);
     if (correction.retired !== undefined) mustEqual(isRetired(row), correction.retired, `${place}: whether it is in use is the admin's word`);
 
@@ -179,8 +189,10 @@ function corrected(r: Random, row: Row): Row {
   ])();
   const wanted = {
     name: r.chance(0.3) ? r.pick(NAMES) : now.name,
-    names: r.chance(0.3) ? { ...now.names, [r.pick(LANGUAGES)]: r.pick(NAMES) } : now.names,
+    // A name or a note is written, or taken away.
+    names: r.chance(0.3) ? { ...now.names, [r.pick(LANGUAGES)]: r.pick([...NAMES, null]) } : now.names,
     kind: r.chance(0.3) ? r.pick(KINDS) : now.kind,
+    note: r.chance(0.3) ? r.pick(['shade', 'quiet', null]) : now.note,
     ...pin,
     retired: r.chance(0.2) ? !isRetired(row) : isRetired(row),
   };
@@ -188,8 +200,11 @@ function corrected(r: Random, row: Row): Row {
   const { override: _was, ...rest } = row;
   const after: Row = frozen({ ...rest, ...(override && { override }) });
 
-  const { id: _id, names, ...read } = readOf(after);
-  mustEqual({ ...read, names, retired: isRetired(after) }, wanted, 'a place does not read as its admin wanted it');
+  const { id: _id, ...read } = readOf(after);
+  // Nothing said and nothing there read alike, so an empty field of a form pins nothing.
+  const said = ({ names, note, ...rest }: Partial<Stop>) => ({ ...rest, note: note ?? null, names: Object.fromEntries(LANGUAGES.map((l) => [l, names?.[l] ?? null])) });
+  mustEqual({ ...said(read), retired: isRetired(after) }, { ...said(wanted), retired: wanted.retired }, 'a place does not read as its admin wanted it');
+  if (row.source.note && wanted.note === null) must(override?.note === null, 'a note taken away is not in the correction');
 
   // Its history says how each side read, and names every field that reads otherwise now.
   const { from, to } = changeOf(row, after, FIELDS, OF_POSITION);
@@ -201,14 +216,14 @@ function corrected(r: Random, row: Row): Row {
     }
   }
   must('lat' in to === 'lng' in to && 'lat' in from === 'lng' in from, 'the history has half a position');
-  for (const f of ['name', 'kind', 'lat', 'lng', 'zone'] as const) must(f in to || now[f] === read[f], `the history leaves out the ${f}`);
+  for (const f of ['name', 'kind', 'note', 'lat', 'lng', 'zone'] as const) must(f in to || f in from || (now[f] ?? null) === (read[f] ?? null), `the history leaves out the ${f}`);
   must(changesNothing(changeOf(after, after, FIELDS, OF_POSITION)), 'the history has a change where there was none');
   return after;
 }
 
 describe(`${HISTORIES} random histories of corrections and imports`, () => {
   it('never undo a correction, never lose a place, and settle after one import', () => {
-    const seen = { imports: 0, corrections: 0, pinned: 0, back: 0, backCorrected: 0, inParts: 0 };
+    const seen = { imports: 0, corrections: 0, pinned: 0, back: 0, backCorrected: 0, inParts: 0, emptied: 0 };
     for (let seed = 1; seed <= HISTORIES; seed++) {
       try {
         const r = random(seed);
@@ -237,6 +252,7 @@ describe(`${HISTORIES} random histories of corrections and imports`, () => {
           for (const row of rows) {
             const was = before.get(row.place);
             if (was?.override?.lat !== undefined && row.source !== was.source) seen.pinned += 1;
+            if (was?.override?.note === null && row.source !== was.source) seen.emptied += 1;
             if (was?.gone !== undefined && row.gone === undefined) {
               seen.back += 1;
               if (was.override !== undefined) seen.backCorrected += 1;
@@ -251,5 +267,6 @@ describe(`${HISTORIES} random histories of corrections and imports`, () => {
     expect(seen.imports).toBeGreaterThan(HISTORIES * 5);
     expect(seen.corrections).toBeGreaterThan(HISTORIES * 3);
     for (const times of [seen.pinned, seen.back, seen.backCorrected, seen.inParts]) expect(times).toBeGreaterThan(HISTORIES / 4);
+    expect(seen.emptied).toBeGreaterThan(HISTORIES / 8);
   });
 });

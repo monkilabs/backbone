@@ -12,7 +12,6 @@ const PACKAGE = fileURLToPath(new URL('../..', import.meta.url));
 const TSC = path.join(PACKAGE, 'node_modules', 'typescript', 'bin', 'tsc');
 const NAMES = [
   'IMPORTED',
-  'LANGUAGES',
   'MAX_DROP',
   'WEEKDAYS',
   'canLeave',
@@ -81,9 +80,9 @@ it('loads with import, by name', () => {
       `import { ${NAMES.join(', ')} } from '@monkilabs/places';
        const source = { name: 'Old Mill', lat: 10, lng: 20 };
        const override = overrideOf(source, { name: 'The Mill', retired: false }, false, ['name']);
-       console.log(JSON.stringify([placeOf({ place: 'mill', source, override }), upsertOf({ origin: IMPORTED, source }, source), LANGUAGES.length, WEEKDAYS.length]));`,
+       console.log(JSON.stringify([placeOf({ place: 'mill', source, override }), upsertOf({ origin: IMPORTED, source }, source), WEEKDAYS.length]));`,
     ),
-  ).toEqual([{ id: 'mill', name: 'The Mill', lat: 10, lng: 20 }, 'same', 3, 7]);
+  ).toEqual([{ id: 'mill', name: 'The Mill', lat: 10, lng: 20 }, 'same', 7]);
 });
 
 it.each([
@@ -93,13 +92,14 @@ it.each([
 ])('has types for %s', (_what, options, file) => {
   writeFileSync(
     path.join(app, file),
-    `import { overrideOf, placeOf, type OpeningHours, type Photo, type PlaceProposal, type PlaceRecord, type PlaceValues, type Position } from '@monkilabs/places';
-     interface Venue extends PlaceValues { photos: Photo[]; openingHours?: OpeningHours }
+    `import { overrideOf, placeOf, type OpeningHours, type Photo, type PlaceProposal, type PlaceRecord, type PlaceValues, type Position, type Same } from '@monkilabs/places';
+     interface Venue extends PlaceValues<'en' | 'nl'> { photos: Photo[]; openingHours?: OpeningHours }
      const FIELDS = ['name', 'openingHours', 'lat', 'lng'] as const;
      type Row = PlaceRecord<Venue, (typeof FIELDS)[number], 'import' | 'guest'>;
      export const correct = (row: Row, wanted: Venue): Row => ({ ...row, override: overrideOf(row.source, { ...wanted, retired: false }, row.gone !== undefined, FIELDS) });
      export const firstPhoto = (row: Row): string | undefined => placeOf(row).photos[0]?.url;
      export const openOn = (row: Row): number | undefined => placeOf(row).openingHours?.days.friday?.length;
+     export const alike: [Same<Row, Row>, Same<Omit<Row, 'gone'>, Row>] = [true, false];
      // An app adds its own fields to a proposal, and one that has no pin yet is said to have none.
      export interface Find extends PlaceProposal { photo: string }
      export const pin = (find: Find): Position => find;
@@ -114,6 +114,82 @@ it.each([
   const compilerOptions = { ...options, target: 'es2022', lib: ['es2022'], strict: true, noEmit: true, types: [], skipLibCheck: false };
   writeFileSync(path.join(app, 'tsconfig.json'), JSON.stringify({ compilerOptions, files: [file] }));
   run(process.execPath, [TSC, '-p', '.']);
+});
+
+it('does what the README says, by the README\'s own code', () => {
+  const blocks = [...readFileSync(path.join(PACKAGE, 'README.md'), 'utf8').matchAll(/```ts\n(.*?)```/gs)].map(([, code]) => code!);
+  const [record, plan, hours, same, documents, ...more] = blocks as [string, string, string, string, string, ...string[]];
+  expect(more).toEqual([]);
+  const answers = (file: string, source: string): unknown => {
+    writeFileSync(path.join(app, `${file}.mts`), `declare const console: { log(line: string): void };\n${source}`);
+    const compilerOptions = { module: 'nodenext', target: 'es2022', lib: ['es2022'], strict: true, noUncheckedIndexedAccess: true, types: [] };
+    writeFileSync(path.join(app, 'tsconfig.json'), JSON.stringify({ compilerOptions, files: [`${file}.mts`] }));
+    run(process.execPath, [TSC, '-p', '.']);
+    return JSON.parse(run(process.execPath, [`${file}.mjs`]));
+  };
+
+  const read = { name: 'Cafe Alder', lat: 10.5, lng: 20.5, seats: 14, website: null };
+  expect(
+    answers(
+      'record',
+      `${record}
+       const rows = [{ ...row, override }];
+       const [places, retired] = [[{ ...row.source, id: 'cafe-1', seats: 13 }], ['cafe-2']];
+       ${plan}
+       ${hours}
+       type Infer<T> = T;
+       declare const storedPlace: { place: string; origin: string; source: Cafe; override?: { [F in Field]?: Cafe[F] } & { retired?: boolean }; gone?: number };
+       ${same}
+       console.log(JSON.stringify([override, placeOf({ ...row, override }), plan.notes, Object.keys(hours.days).length, alike]));`,
+    ),
+  ).toEqual([{ seats: 14, website: null }, { id: 'cafe-1', ...read }, [{ kind: 'hidden', place: 'cafe-1', name: 'Cafe Alder', fields: ['seats'] }], 5, true]);
+
+  const slots = (open: string, close: string) => ({ slots: [{ open, close }] });
+  const regular = [
+    { day: 'monday', isClosed: true },
+    { day: 'tuesday', is24Hours: true },
+    { day: 'wednesday', ...slots('18:00', '00:00') },
+    { day: 'thursday', ...slots('00:00', '00:00') },
+    { day: 'friday', ...slots('18:00', '02:00') },
+    // Neither says when it is open.
+    { day: 'saturday', ...slots('10:00', '10:00') },
+    { day: 'sunday', ...slots('08:00', '12:30 13:00') },
+  ];
+  const doc = { _id: 'v1', name: 'Old Mill', slug: { current: 'old-mill' }, location: { geopoint: { lat: 1, lng: 2 } }, openingHours: { regular }, images: [{ _key: 'a', url: 'a.jpg' }], hidden: true };
+  expect(
+    answers(
+      'documents',
+      `import type { Weekday } from '@monkilabs/places';
+       interface VenueHours { regular?: { day: Weekday; isClosed?: boolean; is24Hours?: boolean; slots?: { open: string; close: string }[] }[]; timezone?: string; notes?: string }
+       interface VenueDocument { _id: string; name: string; slug: { current: string }; location?: { geopoint?: { lat: number; lng: number } }; openingHours?: VenueHours; images?: { _key: string; url: string }[]; hidden?: boolean }
+       ${documents}
+       const doc = ${JSON.stringify(doc)} as VenueDocument;
+       console.log(JSON.stringify([recordOf(doc), recordOf({ ...doc, location: {} })]));`,
+    ),
+  ).toEqual([
+    {
+      place: 'v1',
+      origin: 'import',
+      source: {
+        name: 'Old Mill',
+        slug: 'old-mill',
+        lat: 1,
+        lng: 2,
+        openingHours: {
+          days: {
+            monday: [],
+            tuesday: [{ open: '00:00', close: '24:00' }],
+            wednesday: [{ open: '18:00', close: '24:00' }],
+            thursday: [{ open: '00:00', close: '24:00' }],
+            friday: [{ open: '18:00', close: '02:00' }],
+          },
+        },
+        photos: [{ id: 'a', url: 'a.jpg', credit: null }],
+      },
+      override: { retired: true },
+    },
+    null,
+  ]);
 });
 
 it('needs the language alone, as in Convex, a browser or an edge function', () => {
