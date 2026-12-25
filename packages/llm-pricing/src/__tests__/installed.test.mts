@@ -62,8 +62,8 @@ it('loads with import, by name', () => {
       'app.mjs',
       `import { ${NAMES.join(', ')} } from '@monkilabs/llm-pricing';
        const speech = { provider: 'google', model: 'gemini-3.8-flash-tts' };
-       const cost = costOf({ ...speech, at: Date.UTC(2027, 0, 1), usage: { output: 250 } });
-       console.log(JSON.stringify([toUsd(cost.nanoUsd), toCents(cost.nanoUsd), priceAt(speech, 0).ok, MODELS.includes(findModel(speech))]));`,
+       const cost = costOf({ ...speech, at: Date.UTC(2027, 0, 1), usage: { input: 0, output: 250 } });
+       console.log(JSON.stringify([toUsd(cost.nanoUsd), toCents(cost.nanoUsd), priceAt(speech, new Date()).ok, MODELS.includes(findModel(speech))]));`,
     ),
   ).toEqual([0.0045, 0.45, true, true]);
 });
@@ -140,5 +140,5 @@ it('needs the language alone, as in Convex or a browser', () => {
     return module.exports;
   };
   const costOf = load(path.join(installed, 'dist', 'index.js'))['costOf'] as (call: object) => object;
-  expect(costOf({ provider: 'openai', model: 'gpt-6-luna', at: 0, usage: { output: 2 } })).toMatchObject({ ok: true, nanoUsd: 1_000 });
+  expect(costOf({ provider: 'openai', model: 'gpt-6-luna', at: Date.UTC(2026, 11, 25), usage: { input: 0, output: 2 } })).toMatchObject({ ok: true, nanoUsd: 1_000 });
 });

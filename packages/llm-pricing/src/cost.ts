@@ -9,22 +9,28 @@ export interface PricedModel {
   variant?: string | undefined;
 }
 
-/** What one call used. A number that is null or missing was not reported, and is left out. */
-export type Usage = Partial<Record<Billed, number | null | undefined>>;
+/**
+ * What one call used. Everything the price has a rate for has to be here, a 0
+ * included. Only the cache may be left out or null, which is how vendors say
+ * that a call did not use it.
+ */
+export type Usage = Partial<Record<Billed, number | null>>;
 
 export type PriceProblem =
   /** This provider has no such model here. */
   | 'unknown-model'
   /** The model has a price per variant, and not for this one, or none was given. */
   | 'unknown-variant'
-  /** `at` is no date, or a day before the model's first price. */
+  /** `at` is no date, or one so far off that it must be in another unit than milliseconds. */
+  | 'invalid-time'
+  /** `at` is before the model's first price. */
   | 'no-price-then';
 
 export type CostProblem =
   | PriceProblem
-  /** The call used something the price has no rate for, such as a cache the vendor's page says nothing of. */
+  /** The call used something the price has no rate for, such as a cache that the vendor's billing table does not list. */
   | 'no-rate'
-  /** Nothing was reported, or a number that is not one. */
+  /** Something the price has a rate for was not reported, or a number is not one. */
   | 'invalid-usage';
 
 export interface Problem<Reason> {
@@ -57,6 +63,11 @@ export function findModel(wanted: PricedModel): ModelPrices | undefined {
   return MODELS.find((entry) => isCalled(entry, wanted) && entry.variant === wanted.variant);
 }
 
+// None of these vendors sold a model before 2020. A time in seconds reads as
+// January 1970, one in microseconds as a year past 50,000, and null as 1970.
+const EARLIEST = Date.UTC(2020, 0, 1);
+const LATEST = Date.UTC(2100, 0, 1);
+
 /** The price in force at a moment, given as a Date or in milliseconds. */
 export function priceAt(wanted: PricedModel, at: Date | number): PriceAnswer {
   const entry = findModel(wanted);
@@ -65,15 +76,18 @@ export function priceAt(wanted: PricedModel, at: Date | number): PriceAnswer {
     if (variants.length > 0) return problem('unknown-variant', `${nameOf(wanted)}: the variants with a price are ${variants.join(', ')}`);
     return problem('unknown-model', `${nameOf(wanted)} has no price`);
   }
-  const time = Number(at);
-  if (Number.isNaN(time)) return problem('no-price-then', `${nameOf(wanted)}: the moment is no date`);
+  const isTime = typeof at === 'number' || Object.prototype.toString.call(at) === '[object Date]';
+  const time = isTime ? Number(at) : Number.NaN;
+  if (!(time >= EARLIEST && time < LATEST)) {
+    return problem('invalid-time', `${nameOf(wanted)}: at is ${isTime ? time : typeof at}, and has to be a Date or milliseconds between 2020 and 2100`);
+  }
   const price = entry.prices.filter(({ from }) => from === null || Date.parse(`${from}T00:00:00Z`) <= time).at(-1);
   return price ? { ok: true, price } : problem('no-price-then', `${nameOf(wanted)} has no price before ${entry.prices[0]?.from}`);
 }
 
 const NANO = 1_000_000_000;
 
-const PROMPT: ReadonlySet<string> = new Set<Billed>(['input', 'cachedInput', 'cacheWrite5m', 'cacheWrite30m', 'cacheWrite1h', 'cacheWrite12h']);
+const CACHE: ReadonlySet<string> = new Set<Billed>(['cachedInput', 'cacheWrite5m', 'cacheWrite30m', 'cacheWrite1h', 'cacheWrite12h']);
 
 /** An amount in millionths, as seconds come with a fraction. */
 const PARTS = 1_000_000;
@@ -85,7 +99,8 @@ const partsOf = (amount: number): bigint => (Number.isInteger(amount) ? BigInt(a
  * Ask call by call: where a long prompt costs more, the tokens of a whole month
  * read as one very long prompt. And ask with the call's own time, not today's.
  *
- * Never throws, and never answers 0 for what it does not know.
+ * Never throws. What it was not told is a problem with a reason, and never a
+ * cheaper answer: see `Usage` for the one thing that may be left out.
  */
 export function costOf(call: PricedModel & { at: Date | number; usage: Usage | null | undefined }): CostAnswer {
   const answer = priceAt(call, call.at);
@@ -94,13 +109,12 @@ export function costOf(call: PricedModel & { at: Date | number; usage: Usage | n
 
   const used: [string, number][] = [];
   for (const [billed, amount] of Object.entries(call.usage ?? {})) {
-    if (amount === null || amount === undefined) continue;
+    if (amount === null) continue;
     if (!Number.isFinite(amount) || amount < 0) return problem('invalid-usage', `${nameOf(call)}: ${billed} is ${amount}`);
     used.push([billed, amount]);
   }
-  if (used.length === 0) return problem('invalid-usage', `${nameOf(call)}: no usage was reported`);
 
-  const prompt = used.reduce((sum, [billed, amount]) => (PROMPT.has(billed) ? sum + amount : sum), 0);
+  const prompt = used.reduce((sum, [billed, amount]) => (billed === 'input' || CACHE.has(billed) ? sum + amount : sum), 0);
   const { longPrompt } = price;
   const rates = new Map<string, Rate>(Object.entries(longPrompt && prompt > longPrompt.over ? longPrompt.rates : price.rates));
 
@@ -117,6 +131,8 @@ export function costOf(call: PricedModel & { at: Date | number; usage: Usage | n
     numerator = numerator * per + partsOf(amount) * BigInt(Math.round(rate.usd * NANO)) * denominator;
     denominator *= per;
   }
+  const missing = [...rates.keys()].filter((billed) => !CACHE.has(billed) && !used.some(([reported]) => reported === billed));
+  if (missing.length > 0) return problem('invalid-usage', `${nameOf(call)}: ${missing.join(' and ')} not reported`);
   return { ok: true, nanoUsd: Number((2n * numerator + denominator) / (2n * denominator)), price };
 }
 

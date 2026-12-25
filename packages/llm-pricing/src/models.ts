@@ -33,9 +33,10 @@ export type Rates = Readonly<Partial<Record<Billed, Rate>>>;
 
 export interface Price {
   /**
-   * The first day of this price, from 00:00 UTC, as `2027-01-01`. Null in a
-   * model's first price: the vendor does not say since when it holds, so it is
-   * taken for every earlier day.
+   * The first day of this price, as `2027-01-01`. It counts from 00:00 UTC,
+   * which is our reading where the vendor names no time zone. Null in a model's
+   * first price: the vendor does not say since when it holds, so it is taken
+   * for every earlier day.
    */
   from: string | null;
   /** The page it was read on. */
@@ -318,7 +319,7 @@ export const MODELS: readonly ModelPrices[] = [
         from: '2027-01-01',
         source: GOOGLE,
         checked: '2026-12-25',
-        note: 'The page: "starting January 1, 2027".',
+        note: 'The page: "starting January 1, 2027". It names no time zone: 00:00 UTC is our reading.',
         rates: { input: perMillion(1), output: perMillion(18) },
       },
     ],
@@ -332,6 +333,7 @@ export const MODELS: readonly ModelPrices[] = [
         from: null,
         source: 'https://replicate.com/openai/gpt-5.6-luna',
         checked: '2026-12-25',
+        note: 'The description on the page also says "Cached input $0.10". The billing table lists input and output only, so there is no rate for it here.',
         rates: { input: perMillion(1), output: perMillion(6) },
       },
     ],
