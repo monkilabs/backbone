@@ -70,12 +70,17 @@ function npmPackage(name: string, version = '1.0.0', extra: object = {}): Files 
   };
 }
 
-/** An npm that answers `npm view` from this table: the versions, or an error code. */
-function registry(versions: Record<string, string[] | string>, log = '/dev/null'): string {
+/**
+ * An npm that answers `npm view` from this table: the versions, or an error
+ * code. `refusals` are what it says to `npm publish`, by directory.
+ */
+function registry(versions: Record<string, string[] | string>, log = '/dev/null', refusals: Record<string, string> = {}): string {
   return `#!${process.execPath}
 const [command, name] = process.argv.slice(2);
 require('fs').appendFileSync(${JSON.stringify(log)}, process.argv.slice(2).join(' ') + ' in ' + require('path').basename(process.cwd()) + '\\n');
 if (command === 'whoami') console.log('someone');
+const refusal = command === 'publish' && ${JSON.stringify(refusals)}[require('path').basename(process.cwd())];
+if (refusal) { console.error(refusal); process.exit(1); }
 if (command !== 'view') process.exit(0);
 const known = ${JSON.stringify(versions)}[name] ?? 'E404';
 // One version is a string, not a list.
@@ -134,6 +139,12 @@ describe('Choose the packages', () => {
     expect(r.out).toContain('::warning::@demo/delta is not on npm yet');
   });
 
+  it('does not try a version below the one npm has', () => {
+    const r = plan('push', {}, { '@demo/alpha': ['0.9.0', '1.0.1'], '@demo/beta': ['0.10.0', '1.1.0-0'], '@demo/gamma': ['1.0.0'] });
+    expect(r.publish).toEqual(['beta']);
+    expect(r.out).toContain('::warning::npm has a higher version of @demo/alpha than 1.0.0');
+  });
+
   it('checks every package in a run by hand', () => {
     const everything = { '@demo/alpha': ['1.0.0'], '@demo/beta': ['1.0.0'], '@demo/gamma': ['1.0.0'] };
     const r = plan('workflow_dispatch', {}, everything);
@@ -149,6 +160,49 @@ describe('Choose the packages', () => {
     expect(r.code).not.toBe(0);
     expect(r.out).toContain('::error::npm did not say which versions of @demo/alpha exist');
     expect(r.outputs).toEqual({});
+  });
+});
+
+describe('Publish', () => {
+  const step = findStep(workflow, 'Publish');
+
+  function publish(npm: Record<string, string[] | string>, refusal?: string) {
+    const { dir } = repository(npmPackage('alpha'));
+    const log = path.join(scratchDir('packages-log-'), 'log');
+    const r = runStep(step, {
+      cwd: path.join(dir, 'packages', 'alpha'),
+      fakes: { npm: registry(npm, log, refusal === undefined ? {} : { alpha: refusal }) },
+      env: { PACKAGE: 'alpha', GITHUB_ACTIONS: 'true' },
+    });
+    return { ...r, published: readFileSync(log, 'utf8').includes('publish --ignore-scripts --access public in alpha') };
+  }
+
+  it('publishes a version npm lacks', () => {
+    expect(publish({ '@demo/alpha': ['0.9.0'] })).toMatchObject({ code: 0, published: true });
+  });
+
+  // Runs on main overlap.
+  it.each([
+    ['this version', ['1.0.0']],
+    ['a higher one', ['0.9.0', '1.0.1']],
+  ])('ends well when another run has published %s by now', (_what, versions) => {
+    expect(publish({ '@demo/alpha': versions })).toMatchObject({ code: 0, published: false, out: expect.stringContaining('::notice::') });
+  });
+
+  // What npm 11 says, when `npm view` still gave an older answer.
+  it.each([
+    'npm error 403 Forbidden - PUT https://registry.npmjs.org/@demo%2falpha - You cannot publish over the previously published versions: 1.0.0.',
+    'npm error Cannot implicitly apply the "latest" tag because previously published version 1.0.1 is higher than the new version 1.0.0.',
+  ])('ends well when npm finds out only at the publish: %s', (refusal) => {
+    expect(publish({ '@demo/alpha': ['0.9.0'] }, refusal)).toMatchObject({ code: 0, published: true, out: expect.stringContaining('::notice::') });
+  });
+
+  it('fails on any other refusal, and says what npm must trust', () => {
+    const r = publish({ '@demo/alpha': ['0.9.0'] }, 'npm error code ENEEDAUTH');
+    expect(r.code).toBe(1);
+    expect(r.out).toContain('npm error code ENEEDAUTH');
+    expect(r.out).toMatch(/::error::npm refused to publish @demo\/alpha.*packages\.yml and the environment npm/);
+    expect(publish({ '@demo/alpha': 'ECONNREFUSED' })).toMatchObject({ code: 1, published: false });
   });
 });
 
@@ -168,7 +222,7 @@ describe('Require a new version for a change to what it ships', () => {
     ['a change to a source it is built from', { 'packages/alpha/src/index.js': 'module.exports = 2;\n' }, '(dist/index.js)'],
     ['a change to a file it ships as it is', { 'packages/alpha/data/list.txt': 'b.example\n' }, '(data/list.txt)'],
     ['a file it no longer ships', { 'packages/alpha/data': null }, '(data/list.txt)'],
-    ['a change to how it is loaded', { ...npmPackage('alpha', '1.0.0', { exports: './dist/index.js' }) }, '(package.json)'],
+    ['a change to how it is loaded', npmPackage('alpha', '1.0.0', { exports: './dist/index.js' }), '(package.json)'],
   ])('refuses %s under the old version', (_what, after, files) => {
     const r = pullRequest(npmPackage('alpha'), after);
     expect(r.code).toBe(1);
@@ -177,21 +231,55 @@ describe('Require a new version for a change to what it ships', () => {
     expect(r.out).toContain('its version is still 1.0.0');
   });
 
-  it('passes the same change with a new version', () => {
-    const r = pullRequest(npmPackage('alpha'), { ...npmPackage('alpha', '1.0.1'), 'packages/alpha/src/index.js': 'module.exports = 2;\n' });
-    expect(r.code, r.out).toBe(0);
-    expect(r.out).toContain('1.0.0 before, 1.0.1 now');
+  // Installed already, in the repository: `npm ci` would need a network.
+  const INSTALLED = { '.gitignore': 'dist\n', 'packages/alpha/node_modules/.keep': '' };
+
+  // An app installs these, or runs them, though no file of the package changed.
+  const dependencies = { yaml: '^2.9.1' };
+  it.each<[string, object]>([
+    ['a new dependency', { dependencies: { ...dependencies, other: '^1.0.0' } }],
+    ['a dependency it drops', {}],
+    ['another range of a dependency', { dependencies: { yaml: '^2.9.2' } }],
+    ...['preinstall', 'install', 'postinstall'].map((script): [string, object] => [
+      `a script for ${script}`,
+      { dependencies, scripts: { build: 'node build.cjs', [script]: 'node dist/index.js' } },
+    ]),
+  ])('refuses %s under the old version', (_what, extra) => {
+    const r = pullRequest({ ...INSTALLED, ...npmPackage('alpha', '1.0.0', { dependencies }) }, npmPackage('alpha', '1.0.0', extra));
+    expect(r.code).toBe(1);
+    expect(r.out).toContain('This changes what @demo/alpha ships (package.json), and its version is still 1.0.0');
   });
 
-  it('passes a change no app would get: tests, comments, documents, scripts, dependency updates', () => {
-    const manifest = npmPackage('alpha')['packages/alpha/package.json'] as { scripts: object };
-    const r = pullRequest(npmPackage('alpha'), {
-      'packages/alpha/src/__tests__/index.test.js': 'another test',
-      'packages/alpha/src/index.js': '// a better comment\nmodule.exports = 1;\n',
-      'packages/alpha/README.md': 'more about it',
-      'packages/alpha/LICENSE': 'MIT',
-      'packages/alpha/package.json': { ...manifest, scripts: { ...manifest.scripts, test: 'true' }, dependencies: {}, devDependencies: {} },
-    });
+  it.each([
+    ['1.0.0', '1.0.1'],
+    ['1.9.0', '1.10.0'],
+  ])('passes the same change with a new version, %s to %s', (before, after) => {
+    const r = pullRequest(npmPackage('alpha', before), { ...npmPackage('alpha', after), 'packages/alpha/src/index.js': 'module.exports = 2;\n' });
+    expect(r.code, r.out).toBe(0);
+    expect(r.out).toContain(`${before} before, ${after} now`);
+  });
+
+  it.each([
+    ['a lower version', '1.10.0', '1.9.0', 'goes back from 1.10.0 to 1.9.0'],
+    ['a prerelease, which npm publishes only under a tag', '1.0.0', '1.0.1-0', 'must be a plain one'],
+  ])('refuses %s', (_what, before, after, message) => {
+    const r = pullRequest(npmPackage('alpha', before), npmPackage('alpha', after));
+    expect(r.code).toBe(1);
+    expect(r.out).toContain(message);
+  });
+
+  it('passes a change no app would get: tests, comments, documents, its own scripts and tools', () => {
+    const extra = { scripts: { build: 'node build.cjs', test: 'true', prepublishOnly: 'true' }, devDependencies: { typescript: '^5.0.0' } };
+    const r = pullRequest(
+      { ...INSTALLED, ...npmPackage('alpha') },
+      {
+        ...npmPackage('alpha', '1.0.0', extra),
+        'packages/alpha/src/__tests__/index.test.js': 'another test',
+        'packages/alpha/src/index.js': '// a better comment\nmodule.exports = 1;\n',
+        'packages/alpha/README.md': 'more about it',
+        'packages/alpha/LICENSE': 'MIT',
+      },
+    );
     expect(r.code, r.out).toBe(0);
     expect(r.out).toContain('ships what it shipped before');
   });
@@ -207,7 +295,10 @@ describe('Require a new version for a change to what it ships', () => {
 });
 
 describe('publish-new, run by hand', () => {
-  function publishNew(answer: string, { dirty = false, npm = { '@demo/alpha': ['1.0.0'] } as Record<string, string[] | string> } = {}) {
+  function publishNew(
+    answer: string,
+    { dirty = false, npm = { '@demo/alpha': ['1.0.0'] } as Record<string, string[] | string>, refusals = {} as Record<string, string> } = {},
+  ) {
     const { dir, git, commit } = repository({ ...npmPackage('alpha'), ...npmPackage('beta'), ...npmPackage('gamma') });
     const origin = scratchDir('packages-origin-');
     git('init', '-q', '--bare', origin);
@@ -217,7 +308,7 @@ describe('publish-new, run by hand', () => {
     const bin = scratchDir('packages-bin-');
     const log = path.join(bin, 'log');
     writeFileSync(log, '');
-    writeFileSync(path.join(bin, 'npm'), registry(npm, log), { mode: 0o755 });
+    writeFileSync(path.join(bin, 'npm'), registry(npm, log, refusals), { mode: 0o755 });
     const r = spawnSync(process.execPath, [SCRIPT, 'publish-new'], {
       cwd: dir,
       input: `${answer}\n`,
@@ -228,13 +319,28 @@ describe('publish-new, run by hand', () => {
     return { code: r.status, out: r.stdout + r.stderr, calls };
   }
 
+  const trust = (name: string) =>
+    `trust github @demo/${name} --repository monkilabs/backbone --file packages.yml --environment npm --allow-publish --yes`;
+
   it('tests and publishes what npm has never seen, and says how to let the workflow do the rest', () => {
     const r = publishNew('yes');
     expect(r.code, r.out).toBe(0);
     expect(r.calls).toEqual(
       ['beta', 'gamma'].flatMap((name) => [`ci --no-audit --no-fund in ${name}`, `test in ${name}`, `publish --access public in ${name}`]),
     );
-    expect(r.out).toContain('trust github @demo/gamma --repository monkilabs/backbone --file packages.yml --allow-publish');
+    for (const name of ['alpha', 'beta', 'gamma']) expect(r.out).toContain(trust(name));
+  });
+
+  it('says it for a package it published before the next one failed, and again on the next run', () => {
+    const stopped = publishNew('yes', { refusals: { gamma: 'npm error code E500' } });
+    expect(stopped.code).toBe(1);
+    expect(stopped.out).toContain(trust('beta'));
+    expect(stopped.out).not.toContain(trust('gamma'));
+
+    const again = publishNew('no', { npm: { '@demo/alpha': ['1.0.0'], '@demo/beta': ['1.0.0'] } });
+    expect(again.out).toContain(trust('beta'));
+    const last = publishNew('', { npm: { '@demo/alpha': ['1.0.0'], '@demo/beta': ['1.0.0'], '@demo/gamma': ['1.0.0'] } });
+    for (const name of ['alpha', 'beta', 'gamma']) expect(last.out).toContain(trust(name));
   });
 
   it('publishes nothing without a yes, from a commit that is not merged, or when there is nothing new', () => {
@@ -246,7 +352,72 @@ describe('publish-new, run by hand', () => {
 });
 
 describe('the workflow', () => {
-  const { jobs } = parse(workflow) as { jobs: Record<string, { permissions?: object }> };
+  type Concurrency = { group: string; 'cancel-in-progress': boolean | string; queue?: string };
+  type Job = { permissions?: object; if?: string; needs?: string | string[]; environment?: string; concurrency?: Concurrency; steps: { name?: string; if?: string }[] };
+  const { jobs, concurrency, env } = parse(workflow) as { jobs: Record<string, Job>; concurrency: Concurrency; env: { BASE: string } };
+
+  /** The value of an expression. The ones here read the same in JavaScript. */
+  const evaluate = (expression: string, context: object): unknown =>
+    new Function(...Object.keys(context), `return ${expression.replace(/^\$\{\{|\}\}$/g, '')}`)(...Object.values(context));
+  const render = (text: string, context: object) => text.replace(/\$\{\{.*?\}\}/g, (part) => String(evaluate(part, context)));
+
+  const push = { event_name: 'push', ref: 'refs/heads/main', run_id: 7, event: { before: 'abc' } };
+  const pull = { event_name: 'pull_request', ref: 'refs/pull/5/merge', run_id: 8, event: { before: 'abc', pull_request: { draft: false } } };
+  const byHand = { event_name: 'workflow_dispatch', ref: 'refs/heads/main', run_id: 9, event: {} };
+
+  it('publishes from main alone, after the checks, and only when there is something to publish', () => {
+    const publishes = (github: object, publish = '["alpha"]') => evaluate(jobs['publish']!.if!, { github, needs: { plan: { outputs: { publish } } } });
+    expect(publishes(push)).toBe(true);
+    expect(publishes(byHand)).toBe(true);
+    expect(publishes(push, '[]')).toBe(false);
+    expect(publishes(pull)).toBe(false);
+    expect(publishes({ ...pull, ref: 'refs/heads/main' })).toBe(false);
+    expect(publishes({ ...byHand, ref: 'refs/heads/a-branch' })).toBe(false);
+    expect(jobs['publish']!.needs).toEqual(['plan', 'check']);
+  });
+
+  it('asks for a new version once per package, on main as on a pull request', () => {
+    const asks = (github: object, node: number) =>
+      evaluate(jobs['check']!.steps.find((step) => step.name?.startsWith('Require a new version'))!.if!, { github, matrix: { node } });
+    for (const github of [push, pull, byHand]) expect([asks(github, 22), asks(github, 24)]).toEqual([true, false]);
+    expect(evaluate(jobs['check']!.if!, { github: push, needs: { plan: { outputs: { check: '["alpha"]' } } } })).toBe(true);
+  });
+
+  it('measures a push from where main was, and a pull request from its base', () => {
+    expect([push, pull, byHand].map((github) => evaluate(env.BASE, { github }))).toEqual(['abc', 'HEAD^1', 'HEAD^1']);
+  });
+
+  it('skips a draft', () => {
+    const runs = (github: object) => evaluate(jobs['plan']!.if!, { github });
+    expect([runs(push), runs(pull), runs({ ...pull, event: { pull_request: { draft: true } } })]).toEqual([true, true, false]);
+  });
+
+  // In one group GitHub keeps one waiting run and cancels the others, and a
+  // cancelled run's push is checked by nobody.
+  it('gives every run on main its own group, and a pull request one for all its runs', () => {
+    const group = (github: object) => [render(concurrency.group, { github }), evaluate(String(concurrency['cancel-in-progress']), { github })];
+    expect(group(push)).toEqual(['packages-7', false]);
+    expect(group({ ...push, run_id: 10 })).toEqual(['packages-10', false]);
+    expect(group(pull)).toEqual(['packages-refs/pull/5/merge', true]);
+  });
+
+  it('publishes one version of a package at a time, and drops none that waits', () => {
+    const { group, ...rest } = jobs['publish']!.concurrency!;
+    expect(render(group, { matrix: { package: 'alpha' } })).toBe('publish-alpha');
+    expect(rest).toEqual({ 'cancel-in-progress': false, queue: 'max' });
+  });
+
+  // npm refuses a run whose environment is not the one it trusts, and GitHub
+  // makes one that nobody limited when the name is not the one on the page.
+  it('publishes in the environment that the page limits to main and has npm trust', () => {
+    expect(jobs['publish']!.environment).toBe('npm');
+    const page = readFileSync(path.join(REPO, 'packages/README.md'), 'utf8');
+    const limit = page.indexOf('gh api --method POST repos/monkilabs/backbone/environments/npm/deployment-branch-policies');
+    const trust = page.indexOf('--repository monkilabs/backbone --file packages.yml --environment npm --allow-publish --yes');
+    expect(limit).toBeGreaterThan(-1);
+    expect(trust).toBeGreaterThan(limit);
+    expect(page).toContain('| Environment name | `npm` |');
+  });
 
   it('gives the right to publish to the publish job alone', () => {
     expect(Object.keys(jobs).filter((job) => JSON.stringify(jobs[job]!.permissions ?? {}).includes('id-token'))).toEqual(['publish']);
@@ -267,6 +438,7 @@ describe.each(readdirSync(path.join(REPO, 'packages')).filter((name) => existsSy
     it('has what the workflow and npm need', () => {
       expect(manifest).toMatchObject({
         name: `@monkilabs/${name}`,
+        version: expect.stringMatching(/^\d+\.\d+\.\d+$/),
         license: 'MIT',
         files: expect.any(Array),
         publishConfig: { access: 'public' },

@@ -30,10 +30,12 @@ request that changes what the package ships:
 cd packages/<name> && npm version <patch|minor|major> --no-git-tag-version
 ```
 
-CI refuses the pull request without it. It builds the package before and after
-the change and compares what npm would pack, so a change to tests, comments, the
-README or dependency versions needs no new version. The merge to `main`
-publishes each version npm does not have yet.
+CI refuses the pull request without it, and refuses a version that is not higher
+or not a plain `1.2.3`. It builds the package before and after the change and
+compares what an app would get: the files npm would pack, and `package.json` with
+its dependencies, their ranges and its install scripts. A change to tests,
+comments, the README, `devDependencies` or the lockfile needs no new version. The
+merge to `main` publishes each version npm does not have yet.
 
 The same merge also releases backbone, as every merge does, and the commit type
 sets backbone's next version. Use `build(<name>):` for a change that is only in a
@@ -57,7 +59,37 @@ both load, a Jest suite in CommonJS included. Copy `packages/turnstile`.
 ## First version
 
 npm trusts a workflow only for a package that exists, so a person publishes the
-first version. With an npm account that may publish for `@monkilabs`:
+first version. Do these in this order.
+
+### 1. Limit the environment `npm` to `main`
+
+Once per repository, before npm trusts the workflow for any package. It needs an
+admin of the repository:
+
+```bash
+gh api --method PUT repos/monkilabs/backbone/environments/npm \
+  -F 'deployment_branch_policy[protected_branches]=false' \
+  -F 'deployment_branch_policy[custom_branch_policies]=true'
+gh api --method POST repos/monkilabs/backbone/environments/npm/deployment-branch-policies \
+  -f name=main -f type=branch
+gh api repos/monkilabs/backbone/environments/npm/deployment-branch-policies \
+  --jq '.branch_policies[] | "\(.type) \(.name)"'
+```
+
+The last command must print `branch main` and nothing else.
+
+The publish job runs in this environment, and npm accepts a publish only from it.
+GitHub then refuses the job on any other branch. A trust that names no
+environment accepts `packages.yml` from every branch, so a branch that edits the
+file could publish code nobody merged.
+
+GitHub does not fail a job whose environment does not exist: it makes the
+environment, without a limit, and runs the job. Any branch could then publish.
+The commands above also put the limit on an environment made that way.
+
+### 2. Publish
+
+With an npm account that may publish for `@monkilabs`:
 
 ```bash
 git switch main && git pull --ff-only
@@ -68,12 +100,14 @@ node scripts/packages.mjs publish-new
 It lists the packages npm has never seen, asks once, then tests and publishes
 each. When one fails, fix it and run it again: it goes on with the rest.
 
-Then let the workflow publish the next versions. The script prints this command
-for each package it published. npm asks for the second factor, and offers to skip
-it for the next 5 minutes:
+### 3. Let the workflow publish the next versions
+
+The script prints this command for each package, right after it published it. A
+later run prints it again for every package on npm. npm asks for the second
+factor, and offers to skip it for the next 5 minutes:
 
 ```bash
-npx --yes npm@11.21.3 trust github @monkilabs/<name> --repository monkilabs/backbone --file packages.yml --allow-publish --yes
+npx --yes npm@11.21.3 trust github @monkilabs/<name> --repository monkilabs/backbone --file packages.yml --environment npm --allow-publish --yes
 ```
 
 Or on npmjs.com, in the package's *Settings → Trusted publishing*:
@@ -84,7 +118,7 @@ Or on npmjs.com, in the package's *Settings → Trusted publishing*:
 | Organization or user | `monkilabs` |
 | Repository | `backbone` |
 | Workflow filename | `packages.yml` |
-| Environment name | empty |
+| Environment name | `npm` |
 | Allowed actions | `npm publish` |
 
 And under *Publishing access*, *Require two-factor authentication and disallow

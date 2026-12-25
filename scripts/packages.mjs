@@ -2,10 +2,13 @@
 /**
  * The npm packages under packages/: what to check, what to publish.
  *
- *   node scripts/packages.mjs plan <base>                 packages.yml: which packages to check and publish
- *   node scripts/packages.mjs require-version <name> <base>  packages.yml: fails when a package ships something
- *                                                         new under the version it had at <base>
- *   node scripts/packages.mjs publish-new                 by hand: the first version of each package npm lacks
+ * For packages.yml:
+ *   node scripts/packages.mjs plan <base>                    which packages to check and publish
+ *   node scripts/packages.mjs require-version <name> <base>  fails when a package ships something new without
+ *                                                            a higher version than it had at <base>
+ *   node scripts/packages.mjs publish <name>                 publishes it, unless npm has that version by now
+ * By hand:
+ *   node scripts/packages.mjs publish-new                    the first version of each package npm lacks
  *
  * A package is a directory with a package.json, so a new one needs no change
  * here or in the workflow. packages/README.md says what each must have.
@@ -20,6 +23,8 @@ import { fileURLToPath } from 'node:url';
 process.chdir(fileURLToPath(new URL('..', import.meta.url)));
 
 const WORKFLOW = 'packages.yml';
+/** The environment of its publish job, which GitHub limits to main (packages/README.md, First version). */
+const ENVIRONMENT = 'npm';
 /** A change to one of these can change what happens to every package. */
 const SHARED = [`.github/workflows/${WORKFLOW}`, 'scripts/packages.mjs'];
 
@@ -47,7 +52,14 @@ const packages = () =>
 
 // ─── What npm has ───────────────────────────────────────────────────────────
 
-/** `published`, `missing` (npm lacks this version) or `never-published`. */
+const PLAIN = /^\d+\.\d+\.\d+$/;
+/** Whether one plain version is higher than another. */
+const higher = (a, b) => a.localeCompare(b, 'en', { numeric: true }) > 0;
+
+/**
+ * `published`, `superseded` (npm has a higher version, not this one), `missing`
+ * (this version is the next) or `never-published`.
+ */
 function npmState({ name, version }) {
   // npm prints its answer as JSON either way: the versions, or the error.
   // Anything it does not explain fails here, because "npm could not be
@@ -60,7 +72,10 @@ function npmState({ name, version }) {
     // Reported below, with what npm printed.
   }
   const known = typeof answer === 'string' ? [answer] : answer;
-  if (Array.isArray(known)) return known.includes(version) ? 'published' : 'missing';
+  if (Array.isArray(known)) {
+    if (known.includes(version)) return 'published';
+    return known.some((other) => PLAIN.test(other) && higher(other, version)) ? 'superseded' : 'missing';
+  }
   if (known?.error?.code === 'E404') return 'never-published';
   throw new Problem(`npm did not say which versions of ${name} exist: ${stdout || 'no answer'}`);
 }
@@ -80,6 +95,7 @@ function plan(base) {
       const state = npmState(pkg);
       console.log(`${pkg.name}@${pkg.version}: ${state}`);
       if (state === 'missing') publish.push(name);
+      if (state === 'superseded') console.log(`::warning::npm has a higher version of ${pkg.name} than ${pkg.version}, so this one stays unpublished.`);
       if (state === 'never-published') {
         console.log(
           `::warning::${pkg.name} is not on npm yet, and npm can only trust this workflow for a package that exists. Publish the first version by hand (packages/README.md, First version).`,
@@ -99,8 +115,9 @@ function plan(base) {
  * What an app gets from the package in `dir`, by path: the files its own
  * `files` names, after a build, as npm packs them. npm adds a README, a licence
  * and package.json to every package. The first two can wait for the next
- * version. Of package.json, only what an app does not see is left out, and the
- * dependency ranges: an app's own update finds a newer dependency by itself.
+ * version. Of package.json, only what an app never meets is left out. Its
+ * dependencies count with their ranges: the ones tested here are the ones an app
+ * should get, and dependabot.yml leaves a range alone while it still fits.
  */
 function shipped(dir) {
   if (!existsSync(path.join(dir, 'node_modules'))) run('npm', ['ci', '--no-audit', '--no-fund'], { cwd: dir });
@@ -111,16 +128,23 @@ function shipped(dir) {
     if (/^(readme|licen[cs]e)(\.[a-z]+)?$/i.test(file)) continue;
     files.set(file, `${mode} ${readFileSync(path.join(dir, file), 'base64')}`);
   }
-  const { version, scripts, dependencies, devDependencies, ...seen } = manifest(dir);
-  return files.set('package.json', JSON.stringify(seen));
+  const { version, devDependencies, scripts = {}, ...seen } = manifest(dir);
+  // The scripts npm runs in an app that installs the package.
+  const { preinstall, install, postinstall } = scripts;
+  return files.set('package.json', JSON.stringify({ ...seen, scripts: { preinstall, install, postinstall } }));
 }
 
 function requireVersion(name, base) {
   const dir = `packages/${name}`;
   const { name: npmName, version } = manifest(dir);
-  if (!git('ls-tree', '--name-only', base, `${dir}/package.json`)) return console.log(`${npmName} is new, at ${version}.`);
-  const before = JSON.parse(git('show', `${base}:${dir}/package.json`)).version;
-  if (before !== version) return console.log(`${npmName}: ${before} before, ${version} now.`);
+  const file = `${dir}/package.json`;
+  // npm publishes a prerelease only under a tag of its own, which the workflow does not set.
+  if (!PLAIN.test(version)) throw new Problem(`${npmName} has the version ${version}. It must be a plain one, such as 1.2.3.`, file);
+  if (!git('ls-tree', '--name-only', base, file)) return console.log(`${npmName} is new, at ${version}.`);
+  const before = JSON.parse(git('show', `${base}:${file}`)).version;
+  if (higher(version, before)) return console.log(`${npmName}: ${before} before, ${version} now.`);
+  const raise = `Raise it in package.json and package-lock.json: cd ${dir} && npm version <patch|minor|major> --no-git-tag-version`;
+  if (before !== version) throw new Problem(`${npmName} goes back from ${before} to ${version}, which no app would get. ${raise}`, file);
   if (!git('diff', '--name-only', base, 'HEAD', '--', dir)) return console.log(`${npmName} did not change.`);
 
   // Both sides are built and compared, rather than guessed from which sources
@@ -138,18 +162,52 @@ function requireVersion(name, base) {
   const changed = [...new Set([...old.keys(), ...now.keys()])].filter((file) => old.get(file) !== now.get(file)).sort();
   if (changed.length === 0) return console.log(`${npmName}@${version} ships what it shipped before.`);
   throw new Problem(
-    `This changes what ${npmName} ships (${changed.join(', ')}), and its version is still ${version}, so no app would get it. ` +
-      `Raise it in package.json and package-lock.json: cd ${dir} && npm version <patch|minor|major> --no-git-tag-version`,
-    `${dir}/package.json`,
+    `This changes what ${npmName} ships (${changed.join(', ')}), and its version is still ${version}, so no app would get it. ${raise}`,
+    file,
+  );
+}
+
+// ─── publish ────────────────────────────────────────────────────────────────
+
+function publish(name) {
+  const dir = `packages/${name}`;
+  const pkg = manifest(dir);
+  // Runs on main overlap, so another one may have published this version, or a
+  // higher one that holds this change too, since `plan` asked.
+  const done = () => console.log(`::notice::npm has ${pkg.name}@${pkg.version} or a higher version by now; nothing to publish.`);
+  if (['published', 'superseded'].includes(npmState(pkg))) return done();
+
+  const { status, stdout, stderr, error } = spawnSync('npm', ['publish', '--ignore-scripts', '--access', 'public'], { cwd: dir, encoding: 'utf8' });
+  if (error) throw error;
+  process.stdout.write(stdout);
+  process.stderr.write(stderr);
+  if (status === 0) return;
+  // npm's answer above can be a few minutes old. Its refusals of a version it
+  // has, and of one below the highest, both speak of the "previously published
+  // version".
+  if (/previously published version/i.test(stdout + stderr)) return done();
+  // npm checks a trusted publisher only at publish time, and refuses a mismatch
+  // as a 404 or an authentication error.
+  throw new Problem(
+    `npm refused to publish ${pkg.name}. If its error above is a 404, ENEEDAUTH or another authentication error, npm does not trust this run: ` +
+      `on npmjs.com, the package's Settings → Trusted publishing must name GitHub Actions, monkilabs, backbone, ${WORKFLOW} and the environment ${ENVIRONMENT}, and allow npm publish.`,
   );
 }
 
 // ─── publish-new ────────────────────────────────────────────────────────────
 
+/** npm 11.15 is the first whose `npm trust` can allow a publish. */
+const trustCommand = ({ name }) =>
+  `  npx --yes npm@11.21.3 trust github ${name} --repository monkilabs/backbone --file ${WORKFLOW} --environment ${ENVIRONMENT} --allow-publish --yes`;
+
 async function publishNew() {
-  const fresh = packages()
-    .map((name) => ({ dir: `packages/${name}`, ...manifest(`packages/${name}`) }))
-    .filter((pkg) => npmState(pkg) === 'never-published');
+  const all = packages().map((name) => ({ dir: `packages/${name}`, ...manifest(`packages/${name}`) }));
+  const fresh = all.filter((pkg) => npmState(pkg) === 'never-published');
+  const known = all.filter((pkg) => !fresh.includes(pkg));
+  if (known.length > 0) {
+    // Here too, for the run after one that stopped halfway.
+    console.log(`On npm already. For each that does not trust ${WORKFLOW} yet:\n${known.map(trustCommand).join('\n')}\n`);
+  }
   if (fresh.length === 0) return console.log('npm has every package under packages/. The workflow publishes their next versions.');
 
   // A version on npm can never be replaced, so it comes from what was merged.
@@ -163,27 +221,23 @@ async function publishNew() {
   prompt.close();
   if (answer.trim() !== 'yes') return console.log('Nothing was published.');
 
-  for (const { dir } of fresh) {
-    run('npm', ['ci', '--no-audit', '--no-fund'], { cwd: dir, show: true });
-    run('npm', ['test'], { cwd: dir, show: true });
+  for (const pkg of fresh) {
+    run('npm', ['ci', '--no-audit', '--no-fund'], { cwd: pkg.dir, show: true });
+    run('npm', ['test'], { cwd: pkg.dir, show: true });
     // Its prepublishOnly script builds.
-    run('npm', ['publish', '--access', 'public'], { cwd: dir, show: true });
+    run('npm', ['publish', '--access', 'public'], { cwd: pkg.dir, show: true });
+    // At once: the next package can fail, and stop this.
+    console.log(`\n${pkg.name} is published. To let ${WORKFLOW} publish its next versions (packages/README.md, First version):\n${trustCommand(pkg)}\n`);
   }
-  console.log(`\nPublished. Now let ${WORKFLOW} publish the next versions (packages/README.md, First version):\n`);
-  for (const pkg of fresh) console.log(trustCommand(pkg.name));
 }
-
-/** npm 11.15 is the first whose `npm trust` can allow a publish. */
-const trustCommand = (name) =>
-  `npx --yes npm@11.21.3 trust github ${name} --repository monkilabs/backbone --file ${WORKFLOW} --allow-publish --yes`;
 
 // ────────────────────────────────────────────────────────────────────────────
 
 const [command, ...args] = process.argv.slice(2);
-const commands = { plan: [plan, 1], 'require-version': [requireVersion, 2], 'publish-new': [publishNew, 0] };
+const commands = { plan: [plan, 1], 'require-version': [requireVersion, 2], publish: [publish, 1], 'publish-new': [publishNew, 0] };
 const [action, arity] = commands[command] ?? [];
 if (!action || args.length !== arity || args.includes('')) {
-  console.error('Usage: node scripts/packages.mjs plan <base> | require-version <name> <base> | publish-new');
+  console.error('Usage: node scripts/packages.mjs plan <base> | require-version <name> <base> | publish <name> | publish-new');
   process.exit(2);
 }
 try {

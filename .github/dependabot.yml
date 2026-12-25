@@ -20,12 +20,7 @@ version: 2
 
 updates:
   - package-ecosystem: npm
-    # Each directory under packages/ is a package of its own, with its own
-    # lockfile and version (packages.yml). An update there publishes nothing by
-    # itself.
-    directories:
-      - /
-      - /packages/*
+    directory: /
     schedule:
       interval: cron
       cronjob: '0 6 7 * *'
@@ -42,6 +37,41 @@ updates:
     # `github_actions`) and creates them on first use. A label named here that
     # the repository lacks is dropped without a word, and this repository has
     # neither `dependencies` nor `ci`.
+    ignore:
+      - dependency-name: '*'
+        update-types:
+          - version-update:semver-major
+    groups:
+      security:
+        applies-to: security-updates
+        patterns:
+          - '*'
+      dev-tooling:
+        patterns:
+          - vitest
+          - '@vitest/*'
+          - typescript
+          - '@types/*'
+
+  # Each directory under packages/ is a package of its own, with its own lockfile
+  # and version (packages.yml). An update inside a range moves the lockfile alone
+  # and publishes nothing: apps get the newer dependency by themselves. Only one
+  # the range does not allow changes package.json, and packages.yml then asks for
+  # a new version of the package.
+  - package-ecosystem: npm
+    directories:
+      - /packages/*
+    schedule:
+      interval: cron
+      cronjob: '0 6 7 * *'
+      timezone: Europe/Prague
+    cooldown:
+      default-days: 5
+    open-pull-requests-limit: 5
+    versioning-strategy: increase-if-necessary
+    commit-message:
+      prefix: fix(deps)
+      prefix-development: chore(deps-dev)
     ignore:
       - dependency-name: '*'
         update-types:

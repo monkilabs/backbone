@@ -42,10 +42,12 @@ on:
 permissions:
   contents: read
 
-# A newer push to a pull request cancels the run before it. On main runs wait
-# for each other: a cancelled one could stop between two steps of a release.
+# A newer push to a pull request cancels the run before it. On main every run is
+# a group of its own, so each push is checked: in a shared group GitHub keeps one
+# waiting run and cancels the rest, and nothing else would look at their changes.
+# The publish job below queues the runs, package by package.
 concurrency:
-  group: packages-${{ github.ref }}
+  group: packages-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
@@ -137,6 +139,16 @@ jobs:
     name: Publish ${{ matrix.package }}
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 10
+    # npm trusts this workflow only in this environment, and GitHub gives the
+    # environment only to main. Without it, any branch could change this file and
+    # publish code nobody merged (packages/README.md, First version).
+    environment: npm
+    # One publish of a package at a time. `queue: max` keeps every waiting job,
+    # where the default keeps one. (actionlint 1.7.12 does not know the key yet.)
+    concurrency:
+      group: publish-${{ matrix.package }}
+      cancel-in-progress: false
+      queue: max
     permissions:
       contents: read
       # npm's trusted publishing: the run's own OIDC token is the publish
@@ -174,13 +186,9 @@ jobs:
       - name: Use an npm that publishes with trusted publishing
         run: npm install --global npm@11.21.3
 
+      # Asks npm once more first: another run may have published the version.
       - name: Publish
         env:
           PACKAGE: ${{ matrix.package }}
         run: |
-          if ! npm publish --ignore-scripts --access public; then
-            # npm checks a trusted publisher only at publish time, and refuses
-            # a mismatch as a 404 or an authentication error.
-            echo "::error::npm refused the publish. If its error above is a 404, ENEEDAUTH or another authentication error, npm does not trust this run: on npmjs.com, the Settings → Trusted publishing of the package in packages/$PACKAGE must name GitHub Actions, monkilabs, backbone and packages.yml, and allow npm publish."
-            exit 1
-          fi
+          node ../../scripts/packages.mjs publish "$PACKAGE"
