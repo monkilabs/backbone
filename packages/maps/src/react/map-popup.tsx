@@ -3,6 +3,7 @@
 import type { Map as MlMap } from 'maplibre-gl';
 import { useCallback, useEffect, useLayoutEffect, useRef, type ReactNode, type RefObject } from 'react';
 import type { LatLng } from '../geo.js';
+import { mayTakeFocus } from './focus.js';
 import { Icon } from './icon.js';
 import { HALF, PIN } from './marker-layer.js';
 import { heldIn, panToShow, popupPosition, popupSide, roomIn, type Anchor, type Side } from './placement.js';
@@ -82,7 +83,7 @@ export function MapPopup({ map, at: { lat, lng }, onPin, label, closeLabel, onCl
 
   const opensWithFocus = useRef(takeFocus);
   useEffect(() => {
-    if (opensWithFocus.current) ref.current?.focus({ preventScroll: true });
+    if (opensWithFocus.current && mayTakeFocus(ref.current)) ref.current?.focus({ preventScroll: true });
   }, []);
 
   useLayoutEffect(() => {

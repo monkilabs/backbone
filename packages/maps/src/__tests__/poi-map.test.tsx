@@ -1,11 +1,11 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { useState } from 'react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import type { MapPoi } from '../poi.js';
 import { PoiMap, type PoiMapProps } from '../react/poi-map.js';
 import type { BasemapConfig } from '../style.js';
-import { fake, resetMapLibre } from '../test/index.js';
+import { fake, FakeMap, resetMapLibre } from '../test/index.js';
 
 const basemap: BasemapConfig = {
   tilesUrl: '/basemap.pmtiles',
@@ -564,5 +564,135 @@ describe('the theme', () => {
     await settle();
     expect(theMap()).not.toBe(map);
     expect(marker('Bakery')).toBeTruthy();
+  });
+
+  describe('for another area, with the keyboard on the map', () => {
+    const wider = { basemap: { ...basemap, bbox: { ...basemap.bbox, east: 10.4 } } };
+    const root = () => document.querySelector<HTMLElement>('.mk-map');
+    const canvas = () => screen.getByRole('region', { name: 'Map of the town' });
+    const outside = () => {
+      const button = document.body.appendChild(document.createElement('button'));
+      onTestFinished(() => button.remove());
+      return button;
+    };
+
+    it.each([
+      ['Bakery', 'Bakery'],
+      // The marker itself is another one, of the new map's own clusters.
+      ['2 places', '2 places'],
+    ])('goes from the marker "%s" to the one of the same place, and stays in the map until that is there', async (from, to) => {
+      const { again } = await show();
+      const old = marker(from);
+      act(() => old.focus());
+      again(wider);
+      expect(document.activeElement).toBe(root());
+      await settle();
+      expect(old.isConnected).toBe(false);
+      expect(document.activeElement).toBe(marker(to));
+    });
+
+    it('goes to the cluster that holds the place now, or to the map when none in view does', async () => {
+      const { again } = await show({ view: { center: dentist, zoom: 16 } });
+      act(() => marker('2 places').focus());
+      again({ ...wider, pois: [bakery, library, dentist] });
+      await settle();
+      expect(document.activeElement).toBe(marker('Dentist'));
+      again({ pois: [bakery, library], view: { center: library, zoom: 16 } });
+      await settle();
+      expect(document.activeElement).toBe(canvas());
+    });
+
+    it.each([
+      ['the map', canvas],
+      ['a zoom button', () => screen.getByRole('button', { name: 'Zoom in' })],
+    ])('goes from %s to the new map', async (_, from) => {
+      const { again } = await show();
+      const old = from();
+      act(() => old.focus());
+      again(wider);
+      await settle();
+      expect(old.isConnected).toBe(false);
+      expect(document.activeElement).toBe(canvas());
+    });
+
+    it('goes back into the popup it was in, also one that the app had opened', async () => {
+      const { again } = await show({ selectedId: 'bakery' });
+      act(() => dialog()?.focus());
+      again({ ...wider, selectedId: 'bakery' });
+      expect(document.activeElement).toBe(root());
+      // The new map moves to have room for it, and is still moving as the keyboard goes in.
+      const moving = vi.spyOn(theMap(), 'isMoving').mockReturnValue(true);
+      await settle();
+      moving.mockReturnValue(false);
+      act(() => void theMap().fire('moveend'));
+      expect(document.activeElement).toBe(dialog());
+    });
+
+    it('goes from a marker to its like when a popup is open too', async () => {
+      const { again } = await show();
+      press(marker('Bakery'));
+      act(() => marker('Library').focus());
+      again(wider);
+      await settle();
+      expect(dialog()).toBeTruthy();
+      expect(document.activeElement).toBe(marker('Library'));
+    });
+
+    it('stays where it is when it is somewhere else, whatever the reader had opened', async () => {
+      const { again } = await show();
+      const button = outside();
+      press(marker('Bakery'));
+      act(() => button.focus());
+      again(wider);
+      await settle();
+      expect(dialog()).toBeTruthy();
+      expect(document.activeElement).toBe(button);
+    });
+
+    it.each(['Bakery', 'dialog'])('is not called back when it leaves before the new map is there (%s)', async (from) => {
+      const { again } = await show();
+      const button = outside();
+      if (from === 'dialog') press(marker('Bakery'));
+      else act(() => marker(from).focus());
+      again(wider);
+      act(() => button.focus());
+      await settle();
+      expect(marker('Bakery')).toBeTruthy();
+      expect(document.activeElement).toBe(button);
+    });
+
+    it('keeps its place too when the new map has its style before React has taken the parts of the old one away', async () => {
+      const { again } = await show();
+      const old = theMap();
+      const on = FakeMap.prototype.on;
+      vi.spyOn(FakeMap.prototype, 'on').mockImplementation(function (this: FakeMap, type, listener) {
+        const subscription = on.call(this, type, listener);
+        if (type === 'style.load') this.fire(type);
+        return subscription;
+      });
+      const zoomButton = screen.getByRole('button', { name: 'Zoom in' });
+      act(() => marker('Bakery').focus());
+      again(wider);
+      await settle();
+      expect(theMap()).not.toBe(old);
+      expect(zoomButton.isConnected).toBe(true);
+      expect(theMap().getCanvasContainer().contains(marker('Bakery'))).toBe(true);
+      expect(document.activeElement).toBe(marker('Bakery'));
+      press(marker('Bakery'));
+      again({});
+      await settle();
+      expect(document.activeElement).toBe(dialog());
+    });
+
+    it('is still in the map when there is no new one', async () => {
+      vi.spyOn(console, 'error').mockImplementation(() => {});
+      const { again } = await show({ fallback: <a href="/places">All places</a> });
+      act(() => marker('Bakery').focus());
+      fake.webgl = false;
+      again({ ...wider, fallback: <a href="/places">All places</a> });
+      await settle();
+      expect(document.activeElement).toBe(root());
+      expect(root()?.contains(screen.getByRole('link', { name: 'All places' }))).toBe(true);
+    });
   });
 });

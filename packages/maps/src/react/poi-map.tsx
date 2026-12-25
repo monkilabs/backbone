@@ -182,6 +182,28 @@ export function PoiMap<P extends MapPoi>({
     hadFocus.current = false;
   });
 
+  /*
+   * A new area takes the map down, with whatever the keyboard was on, and
+   * builds another. Until that is there, the element round both has the focus,
+   * which would otherwise fall back to the top of the page.
+   */
+  const root = useRef<HTMLDivElement>(null);
+  const inside = useRef(false);
+  const leftPlaces = useRef<string[]>([]);
+  useLayoutEffect(() => {
+    if (!inside.current || document.activeElement !== document.body) return;
+    leftPlaces.current = layer.current?.focused() ?? [];
+    root.current?.focus({ preventScroll: true });
+  });
+  useLayoutEffect(() => {
+    if (!map) {
+      // What is open comes back with the next map, and takes the keyboard only if it had it.
+      setEntering(hadFocus.current);
+    } else if (document.activeElement === root.current && !(open && entering)) {
+      layer.current?.focusOn(leftPlaces.current);
+    }
+  }, [map]);
+
   const activate = (marker: MapMarker<P>) => {
     if (marker.kind === 'poi') {
       choose(marker.poi);
@@ -224,7 +246,20 @@ export function PoiMap<P extends MapPoi>({
   };
 
   return (
-    <div className={className ? `mk-map ${className}` : 'mk-map'} data-theme={theme} aria-busy={!map && !error} onKeyDown={onKeyDown}>
+    <div
+      ref={root}
+      tabIndex={-1}
+      className={className ? `mk-map ${className}` : 'mk-map'}
+      data-theme={theme}
+      aria-busy={!map && !error}
+      onKeyDown={onKeyDown}
+      onFocus={() => {
+        inside.current = true;
+      }}
+      onBlur={() => {
+        inside.current = false;
+      }}
+    >
       <button type="button" className="mk-map__skip" onClick={() => end.current?.focus()}>
         {text.skip}
       </button>

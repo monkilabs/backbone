@@ -94,8 +94,10 @@ Restyle it with custom properties, on the map or anywhere round it:
   `null`, and focus goes to what is left on that spot or to the map. The popup stays
   closed when the place is back.
 - Enter on a cluster zooms in, and focus goes on to a marker it came apart into. A
-  marker that joins a cluster hands its focus over in the same way. Focus never
-  falls back to the top of the page.
+  marker that joins a cluster hands its focus over in the same way.
+- A new `bbox` or `maxZoom` builds another map. Focus goes back into the popup it was
+  in, to the marker that holds the same place, or to the new map, and to none of them
+  when it was elsewhere in the page.
 - The first stop is a button that skips the map. Arrow keys pan the map, `+` and
   `-` zoom it.
 - Markers and the zoom buttons are 40 px or more to tap. A drag, a pinch or a wheel

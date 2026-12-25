@@ -5,6 +5,7 @@ import { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useRef, u
 import { createPortal } from 'react-dom';
 import type { MapPoi } from '../poi.js';
 import type { ClusterIndex, MapMarker } from './clusters.js';
+import { mayTakeFocus } from './focus.js';
 
 /** Half a cluster, and all of a pin, which stands on its tip, in CSS px: the sizes in styles.css. */
 export const HALF = 22;
@@ -16,6 +17,8 @@ export interface MarkerLayerHandle {
    * map is at rest, or on the map itself when none in view does.
    */
   focusOn: (ids: Iterable<string>) => void;
+  /** The places of the marker the keyboard is on, or was on when the marker went. */
+  focused: () => string[];
 }
 
 export interface MarkerLayerProps<P extends MapPoi> {
@@ -33,7 +36,8 @@ export interface MarkerLayerProps<P extends MapPoi> {
 export function MarkerLayer<P extends MapPoi>({ ref, map, index, selectedId, hasPopups, nameCluster, onActivate }: MarkerLayerProps<P>): ReactNode {
   const layer = useRef<HTMLDivElement>(null);
   const elements = useRef(new Map<string, HTMLElement>());
-  const [markers, setMarkers] = useState<Array<MapMarker<P>>>([]);
+  // There from the first render, for the keyboard that waits for one of them.
+  const [markers, setMarkers] = useState(() => markersInView(map, index));
   const drawn = useRef(markers);
 
   const place = useCallback(() => {
@@ -71,9 +75,8 @@ export function MarkerLayer<P extends MapPoi>({ ref, map, index, selectedId, has
     const ids = wanted.current;
     if (!ids || map.isMoving()) return;
     wanted.current = null;
-    // Only if nothing outside the map has it by now.
-    const active = document.activeElement;
-    if (active !== document.body && !layer.current?.closest('.mk-map')?.contains(active)) return;
+    // The reader may have gone elsewhere by now.
+    if (!mayTakeFocus(layer.current)) return;
     const holder = drawn.current.find((marker) => marker.places().some((poi) => ids.has(poi.id)));
     const target = (holder && elements.current.get(holder.key)) ?? map.getCanvas();
     target.focus({ preventScroll: true });
@@ -84,6 +87,7 @@ export function MarkerLayer<P extends MapPoi>({ ref, map, index, selectedId, has
       wanted.current = new Set(ids);
       settleFocus();
     },
+    focused: () => focused.current?.places().map((poi) => poi.id) ?? [],
   }));
 
   useLayoutEffect(() => {
