@@ -1,0 +1,191 @@
+{
+  "name": "@monkilabs/convex-kit",
+  "version": "1.0.0",
+  "description": "Helpers for Convex apps: a strict in-memory backend for tests, error codes, unsubscribe tokens, rate-limit arithmetic, and guards for seeds, files and personal data",
+  "type": "commonjs",
+  "exports": {
+    "./testing": {
+      "import": {
+        "types": "./dist/esm/testing/index.d.ts",
+        "default": "./dist/esm/testing/index.js"
+      },
+      "require": {
+        "types": "./dist/cjs/testing/index.d.ts",
+        "default": "./dist/cjs/testing/index.js"
+      }
+    },
+    "./testing/server": {
+      "import": {
+        "types": "./dist/esm/testing/server.d.ts",
+        "default": "./dist/esm/testing/server.js"
+      },
+      "require": {
+        "types": "./dist/cjs/testing/server.d.ts",
+        "default": "./dist/cjs/testing/server.js"
+      }
+    },
+    "./testing/api": {
+      "import": {
+        "types": "./dist/esm/testing/api.d.ts",
+        "default": "./dist/esm/testing/api.js"
+      },
+      "require": {
+        "types": "./dist/cjs/testing/api.d.ts",
+        "default": "./dist/cjs/testing/api.js"
+      }
+    },
+    "./errors": {
+      "import": {
+        "types": "./dist/esm/errors.d.ts",
+        "default": "./dist/esm/errors.js"
+      },
+      "require": {
+        "types": "./dist/cjs/errors.d.ts",
+        "default": "./dist/cjs/errors.js"
+      }
+    },
+    "./eslint": {
+      "import": {
+        "types": "./dist/esm/eslint.d.ts",
+        "default": "./dist/esm/eslint.js"
+      },
+      "require": {
+        "types": "./dist/cjs/eslint.d.ts",
+        "default": "./dist/cjs/eslint.js"
+      }
+    },
+    "./unsubscribe": {
+      "import": {
+        "types": "./dist/esm/unsubscribe.d.ts",
+        "default": "./dist/esm/unsubscribe.js"
+      },
+      "require": {
+        "types": "./dist/cjs/unsubscribe.d.ts",
+        "default": "./dist/cjs/unsubscribe.js"
+      }
+    },
+    "./rate-limit": {
+      "import": {
+        "types": "./dist/esm/rateLimit.d.ts",
+        "default": "./dist/esm/rateLimit.js"
+      },
+      "require": {
+        "types": "./dist/cjs/rateLimit.d.ts",
+        "default": "./dist/cjs/rateLimit.js"
+      }
+    },
+    "./seeding": {
+      "import": {
+        "types": "./dist/esm/seeding.d.ts",
+        "default": "./dist/esm/seeding.js"
+      },
+      "require": {
+        "types": "./dist/cjs/seeding.d.ts",
+        "default": "./dist/cjs/seeding.js"
+      }
+    },
+    "./timing": {
+      "import": {
+        "types": "./dist/esm/timing.d.ts",
+        "default": "./dist/esm/timing.js"
+      },
+      "require": {
+        "types": "./dist/cjs/timing.d.ts",
+        "default": "./dist/cjs/timing.js"
+      }
+    },
+    "./schema": {
+      "import": {
+        "types": "./dist/esm/schema.d.ts",
+        "default": "./dist/esm/schema.js"
+      },
+      "require": {
+        "types": "./dist/cjs/schema.d.ts",
+        "default": "./dist/cjs/schema.js"
+      }
+    },
+    "./telegram": {
+      "import": {
+        "types": "./dist/esm/telegram.d.ts",
+        "default": "./dist/esm/telegram.js"
+      },
+      "require": {
+        "types": "./dist/cjs/telegram.d.ts",
+        "default": "./dist/cjs/telegram.js"
+      }
+    },
+    "./package.json": "./package.json"
+  },
+  "typesVersions": {
+    "*": {
+      "testing": [
+        "dist/cjs/testing/index.d.ts"
+      ],
+      "testing/server": [
+        "dist/cjs/testing/server.d.ts"
+      ],
+      "testing/api": [
+        "dist/cjs/testing/api.d.ts"
+      ],
+      "errors": [
+        "dist/cjs/errors.d.ts"
+      ],
+      "eslint": [
+        "dist/cjs/eslint.d.ts"
+      ],
+      "unsubscribe": [
+        "dist/cjs/unsubscribe.d.ts"
+      ],
+      "rate-limit": [
+        "dist/cjs/rateLimit.d.ts"
+      ],
+      "seeding": [
+        "dist/cjs/seeding.d.ts"
+      ],
+      "timing": [
+        "dist/cjs/timing.d.ts"
+      ],
+      "schema": [
+        "dist/cjs/schema.d.ts"
+      ],
+      "telegram": [
+        "dist/cjs/telegram.d.ts"
+      ]
+    }
+  },
+  "sideEffects": false,
+  "scripts": {
+    "build": "node -e \"fs.rmSync('dist', { recursive: true, force: true })\" && tsc -p tsconfig.build.json && tsc -p tsconfig.esm.json && node -e \"fs.writeFileSync('dist/esm/package.json', JSON.stringify({ type: 'module' }) + '\\n')\"",
+    "typecheck": "tsc --noEmit && tsc -p tsconfig.build.json --noEmit && tsc -p tsconfig.esm.json --noEmit",
+    "test": "vitest run",
+    "prepublishOnly": "npm run build"
+  },
+  "peerDependencies": {
+    "convex": "^1.48.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.7",
+    "convex": "^1.51.2",
+    "esbuild": "^0.27.7",
+    "eslint": "^10.17.0",
+    "jest": "^30.5.2",
+    "typescript": "^5.0.0",
+    "vitest": "^4.1.12"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "files": [
+    "dist/"
+  ],
+  "license": "MIT",
+  "publishConfig": {
+    "access": "public"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/monkilabs/backbone.git",
+    "directory": "packages/convex-kit"
+  },
+  "author": "MonkiLabs <hello@monkilabs.com>"
+}
