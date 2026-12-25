@@ -45,11 +45,14 @@ It answers `ok`, on purpose, for:
 `malformed` is strict, because a caller can skip your form. A mail service also
 delivers to `Jo <jo@example.com>` or `jo@(work)example.com`, and each has its own
 idea of what else it accepts, so a check that guesses along lets some through. A
-name around the address, a comment, a second address, a quoted local part, an
-invisible character or a domain without a dot are all refused. Spaces around the
-address are not, so trim it before you store it. A domain in another script counts
-in its ASCII form (`bücher.example` is `xn--bcher-kva.example`), for which the
-runtime needs `URL`; without it, such an address is `malformed`.
+name around the address, a comment, a second address, a quoted local part, a
+control character, an IP address or a domain without a dot are all refused. Spaces
+around the address are not, so trim it before you store it.
+
+A domain in another script counts in its ASCII form (`bücher.example` is
+`xn--bcher-kva.example`), for which the runtime needs `URL`; without it, such an
+address is `malformed`. So are the few domains with a character that is no letter,
+such as the Catalan `l·l.example`, unless they are written in the ASCII form.
 
 ## Options
 

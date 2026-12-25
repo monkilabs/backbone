@@ -22,7 +22,9 @@ export function emailDomain(email: string): string | null {
   if (more.length > 0 || !LOCAL_PART.test(local) || !DOMAIN.test(written)) return null;
   const domain = toAscii(written).replace(/\.$/, '');
   const labels = domain.split('.');
-  return labels.length > 1 && labels.every((label) => LABEL.test(label)) ? domain : null;
+  // An IP address has dots and is no domain. `URL` makes one of a lone number, too.
+  if (labels.length < 2 || /^\d+$/.test(labels.at(-1) ?? '')) return null;
+  return labels.every((label) => LABEL.test(label)) ? domain : null;
 }
 
 /** `bücher.example` is `xn--bcher-kva.example` to DNS and on the list. Empty when it has no such form. */

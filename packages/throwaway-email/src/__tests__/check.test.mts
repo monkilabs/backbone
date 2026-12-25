@@ -53,7 +53,7 @@ describe('the list', () => {
     '', 'no-at-here', '@example.com', 'jo@', 'jo@localhost', 'jo@.example.com', 'jo@example..com', 'jo@example.com..',
     'Jo <jo@example.com>', '<jo@example.com>', 'jo@example.com (Jo)', 'jo@(x)example.com', 'jo@example(x).com', 'jo@example .com',
     'jo@example.com;', 'jo@example.com,x@y.com', 'jo@example.com (me@home)', 'jo@@example.com', '"a@b"@example.com', '"a b"@example.com',
-    'mailto:jo@example.com', 'jo@example.com?subject=x', 'jo@example.com/', 'jo@[192.0.2.1]', 'jo@exa_mple.com',
+    'mailto:jo@example.com', 'jo@example.com?subject=x', 'jo@example.com/', 'jo@[192.0.2.1]', 'jo@192.0.2.1', 'jo@\uff11', 'jo@exa_mple.com',
     'jo@example.com\u0000', 'jo@exam\u00adple.com', 'jo@exam\u200bple.com', 'j\u200bo@example.com', 'jo@example.com\r\nBcc: x@y.com',
     `${'a'.repeat(250)}@example.com`, `jo@${'a'.repeat(64)}.com`,
   ])('has no domain for %j, which is not one plain address', async (text) => {
