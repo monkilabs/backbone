@@ -29,7 +29,7 @@ const row: PlaceRecord<Cafe, Field> = {
 
 // An admin says it has 14 seats and no website. Only what differs from the feed is kept.
 const wanted = { name: 'Cafe Alder', lat: 10.5, lng: 20.5, seats: 14, website: null, retired: false };
-const override = overrideOf(row.source, wanted, false, FIELDS); // { seats: 14, website: null }
+const override = overrideOf(row, wanted, FIELDS); // { seats: 14, website: null }
 
 placeOf({ ...row, override });
 // { id: 'cafe-1', name: 'Cafe Alder', lat: 10.5, lng: 20.5, seats: 14, website: null }
@@ -75,17 +75,27 @@ The history has the `null` too, so an admin can see who took a website away.
 
 Only a field whose type has `null` can be corrected to nothing, so your app decides
 which ones: `website?: string | null` above, and not `seats`. The name and the
-position never can. Where the feed has nothing either, `null` is no correction, so
-a form may send it for every field that was left empty.
+position never can.
+
+A form may send `null` for every field that is empty. Where the feed has nothing
+either, a new `null` is no correction. One that is already in the `override` stays,
+also when the feed drops the value it took away, because the feed may bring that
+value back.
+
+So a person needs a way to take a `null` back, such as a "follow the feed" button
+beside the field. It leaves the field out of `wanted`, and `overrideOf` then leaves
+it out of the correction. For one language, leave it out of `wanted.names`. Writing
+a value instead of the `null` replaces it, as with any correction.
 
 ### Names
 
 `name` is what the place is called where it stands. `names` has it in a language,
 where it has a name in that language. Show `names?.[language] ?? name`.
 
-Your app names its languages: `PlaceValues<'en' | 'nl'>`, or `PlaceValues<never>`
-for one that shows only the local name. The rules keep no list. They read the
-languages that a place has, so one more is a change in your app alone.
+Your app names its languages: `PlaceValues<'en' | 'nl'>`. The rules keep no list.
+They read the languages that a place has, so one more is a change in your app
+alone. An app that shows only the local name writes `PlaceValues<never>`, and its
+places have no `names` at all.
 
 Each language is corrected by itself: an admin who fixes the English name leaves
 the Dutch one to the feed, and `{ en: null }` takes a wrong English name away.
@@ -99,7 +109,10 @@ later, and the pin would stand where neither of them put it.
 The same goes for what your app works out from the position, such as a district.
 Name those fields as `ofPosition` wherever a function takes it, and they are
 corrected together with the pin. Where one has no value at the new position, say
-`null`: a field left out is the feed's, which is about the old position.
+`null`: a field left out is the feed's, which is about the old position. So such a
+field either is always there or has `null` in its type. An older correction that
+says nothing of the district, of a place whose feed had none, is completed with
+`null` too: a district the feed learns later is that of its own pin.
 
 ## The import
 
@@ -147,7 +160,8 @@ plan was made. So decide again for each row, by the same rules:
 
 `valuesOf` takes the id off a place from the feed, because the row has it as
 `place` and not in its `source`. With the id left on, every place would read as
-changed on every import, so `upsertOf` and `sourceHash` do not compile with one.
+changed on every import, so neither a `source` nor `upsertOf` takes one: it does not
+compile.
 
 For a place the feed dropped, set `gone` if `canLeave(row)`.
 
@@ -159,7 +173,7 @@ source replaces it. Every other correction comes back as it was.
 
 | Function | What it answers |
 |----------|-----------------|
-| `overrideOf(source, wanted, gone, fields, ofPosition)` | The correction that makes a place read as `wanted`. A field set back to what the feed says is the feed's again |
+| `overrideOf(row, wanted, fields, ofPosition)` | The correction that makes a place read as `wanted`. A field set back to what the feed says, or left out, is the feed's again |
 | `changeOf(before, after, fields, ofPosition)` | What one change did, as `{ from, to }`, for the place's history |
 | `changesNothing(change)` | Whether there is nothing to write |
 | `hiddenChanges(row, source, fields, ofPosition)` | The corrected fields that the feed has since changed |
@@ -191,8 +205,9 @@ Hours are compared as they are written, so there is one way to write each:
 
 - Midnight at the end of a day is `24:00`. `00:00` is only an opening time.
 - A whole day is `00:00` to `24:00`.
-- No stretch closes at the time it opens. A store that has `10:00` to `10:00` does
-  not say whether it means the whole day or no time at all, so leave it out.
+- No stretch closes at the time it opens. A store that has `10:00` to `10:00`, or
+  `00:00` to `00:00`, does not say whether it means the whole day or no time at all,
+  so leave it out.
 
 A missing day is unknown, not closed. Without `timezone` you can show the hours but
 not say whether the place is open now: the server's clock is not the place's.
@@ -289,9 +304,8 @@ function hoursOf({ regular = [], timezone, notes }: VenueHours): OpeningHours {
   for (const { day, isClosed, is24Hours, slots = [] } of regular) {
     if (!WEEKDAYS.includes(day)) continue;
     const read = slots
-      .filter((s) => CLOCK.test(s.open) && CLOCK.test(s.close))
-      .map(({ open, close }) => ({ open, close: close === '00:00' ? '24:00' : close }))
-      .filter((s) => s.open !== s.close);
+      .filter((s) => CLOCK.test(s.open) && CLOCK.test(s.close) && s.open !== s.close)
+      .map(({ open, close }) => ({ open, close: close === '00:00' ? '24:00' : close }));
     if (isClosed) days[day] = [];
     else if (is24Hours) days[day] = [{ open: '00:00', close: '24:00' }];
     else if (read.length > 0) days[day] = read;

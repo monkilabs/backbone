@@ -28,15 +28,20 @@ export type Localized<Language extends string, T> = Partial<Record<Language, T>>
 /**
  * What every place has, whatever else its app keeps of it. `Language` is the
  * languages the app has names in, or `never` for an app that shows only the
- * local one. The rules know no list of them: they read the languages a place
- * has.
+ * local one, whose places then have no `names`. The rules know no list of
+ * languages: they read the ones a place has.
  *
  * A field that can be corrected to nothing says so in its type, as `names`
  * does: `website?: string | null`.
  */
-export interface PlaceValues<Language extends string> extends Position {
+export type PlaceValues<Language extends string> = LocalValues & ([Language] extends [never] ? unknown : NamedValues<Language>);
+
+interface LocalValues extends Position {
   /** As it is called where it stands: what a reader is shown whose language is not in `names`. */
   name: string;
+}
+
+interface NamedValues<Language extends string> {
   /**
    * What it is called in a language, where it has a name in it. The local
    * language needs none, being `name`; and none is made up, as most places
@@ -57,7 +62,11 @@ export type Place<V extends AnyValues> = V & { id: string };
  * for one, but the id among its values makes it another place than the one
  * stored: `valuesOf` takes it off, and this makes the compiler ask for that.
  */
-export type Unkeyed<V> = V & { id?: never };
+export type Unkeyed<V> = V & NoId;
+
+interface NoId {
+  id?: never;
+}
 
 /**
  * An admin's correction: the fields it changes, of the ones (`K`) the app
@@ -78,7 +87,7 @@ export interface PlaceRecord<V extends AnyValues, K extends keyof V = keyof V, O
   /** The stable key: the place's id, given once and never changed. */
   place: string;
   origin: Origin;
-  source: V;
+  source: Unkeyed<V>;
   override?: PlaceOverride<V, K>;
   /**
    * When the import found it gone from the feed. A store that hands over null
@@ -134,8 +143,8 @@ export type PlaceProposal<Where extends Partial<Position> = Position> = Where & 
 };
 
 /** The place an app sees: the source's values, under the admin's corrections. */
-export function placeOf<V extends AnyValues>({ place, source, override }: { place: string; source: V; override?: PlaceOverride<NoInfer<V>> }): Place<V> {
-  const read = { ...source, id: place };
+export function placeOf<V extends AnyValues>({ place, source, override }: { place: string; source: Unkeyed<V>; override?: PlaceOverride<NoInfer<V>> }): Place<V> {
+  const read: Place<V> = { ...(source as V), id: place };
   const { retired: _retired, ...corrected } = override ?? {};
   for (const [field, value] of Object.entries(corrected)) put(read, field, value);
   const names = namesOf(source, override);
@@ -165,23 +174,30 @@ export function valuesOf<P extends { id: string }>({ id: _id, ...values }: P): O
 const positionOf = <K>(ofPosition: readonly K[]): readonly (K | 'lat' | 'lng')[] => ['lat', 'lng', ...ofPosition];
 
 /**
+ * The fields an app works out from where a place is. One that a place can be
+ * without has null in its type, because a corrected position without it says
+ * so: with nothing there, the feed's word for its own position would show.
+ */
+export type OfPosition<V, K extends keyof V> = { [F in K]: Pick<V, F> extends Required<Pick<V, F>> ? F : null extends V[F] ? F : never }[K];
+
+/**
  * A correction with its position whole: with any part of one, it has every
- * part, the ones it left out being its source's. Without that they would
- * follow the feed when it moves the place, and the pin would stand where
- * nobody put it, or in a district it is not in. `overrideOf` keeps a position
- * whole; a correction stored before it did may hold only the parts that
- * differed, so the import completes one from the source it was made on
- * before it writes the next.
+ * part, the ones it left out being its source's, or null where that has none.
+ * Without that they would follow the feed when it moves the place or learns
+ * more of it, and the pin would stand where nobody put it, or in a district it
+ * is not in. `overrideOf` keeps a position whole; a correction stored before it
+ * did may hold only the parts that differed, so the import completes one from
+ * the source it was made on before it writes the next.
  */
 export function wholePosition<V extends AnyValues, K extends keyof V>(
   { source, override }: Pick<PlaceRecord<V, K>, 'source' | 'override'>,
-  ofPosition: readonly NoInfer<K>[] = [],
+  ofPosition: readonly OfPosition<V, NoInfer<K>>[] = [],
 ): PlaceOverride<V, K> | undefined {
   const set = override as Partial<V> | undefined;
   const parts = positionOf(ofPosition);
   if (!override || !parts.some((f) => set?.[f] !== undefined)) return override ?? undefined;
   const whole = { ...override };
-  for (const f of parts) if (set?.[f] === undefined) put(whole, f, source[f]);
+  for (const f of parts) if (set?.[f] === undefined) put(whole, f, source[f] ?? null);
   return whole;
 }
 
@@ -189,31 +205,37 @@ export function wholePosition<V extends AnyValues, K extends keyof V>(
  * The override that makes a place read as `wanted`: only what differs from
  * its source, so a field set back to what the feed says is the feed's again,
  * and a later import's change to it shows. A field `wanted` leaves out is the
- * feed's too. One it has as null is corrected to nothing, unless the feed has
- * nothing there either: an empty field of a form is no correction of an empty
- * one. A position is kept whole or not at all, by whether the pin moved; what
- * is worked out from it and has no value there is null in `wanted`, as left
- * out it would be the feed's. `retired` is kept only where the admin's word
+ * feed's too.
+ *
+ * One it has as null is corrected to nothing, unless the feed has nothing
+ * there either: an empty field of a form is no correction of an empty one.
+ * But one that is null in the row's own correction stays null, whatever the
+ * feed has by now. A person took that value away, and the feed dropping it is
+ * not that person taking it back: the feed may bring it again.
+ *
+ * A position is kept whole or not at all, by whether the pin moved; what is
+ * worked out from it and has no value there is null in `wanted`, as left out
+ * it would be the feed's. `retired` is kept only where the admin's word
  * differs from the feed's: out of use though in it, or kept though `gone`
  * from it. Undefined when the place reads as the feed says.
  */
 export function overrideOf<V extends AnyValues, K extends keyof V>(
-  source: V,
-  wanted: Partial<Pick<V, K>> & { retired: boolean },
-  gone: boolean,
+  { source, override: stored, gone }: Kept<V, K>,
+  wanted: Partial<Pick<V, NoInfer<K>>> & { retired: boolean },
   fields: readonly K[],
-  ofPosition: readonly K[] = [],
+  ofPosition: readonly OfPosition<V, NoInfer<K>>[] = [],
 ): PlaceOverride<V, K> | undefined {
   const override: PlaceOverride<V, K> = {};
+  const emptied = (was: unknown, is: unknown) => was === null && is === null;
   const pin = wanted as Partial<Position>;
   const moved = (pin.lat ?? source.lat) !== source.lat || (pin.lng ?? source.lng) !== source.lng;
   const position: readonly PropertyKey[] = positionOf(ofPosition);
   for (const f of fields) {
-    if (f === 'names') put(override, f, namesWhere(namesIn(wanted), (l, name) => !same(name, source.names?.[l])));
-    else if (position.includes(f)) put(override, f, moved ? firstSaid(wanted[f], source[f]) : undefined);
-    else if (!same(wanted[f], source[f])) put(override, f, wanted[f]);
+    if (f === 'names') put(override, f, namesWhere(namesIn(wanted), (l, name) => !same(name, source.names?.[l]) || emptied(namesIn(stored)?.[l], name)));
+    else if (position.includes(f)) put(override, f, moved ? firstSaid(wanted[f], source[f] ?? null) : undefined);
+    else if (!same(wanted[f], source[f]) || emptied(stored?.[f], wanted[f])) put(override, f, wanted[f]);
   }
-  if (wanted.retired !== gone) override.retired = wanted.retired;
+  if (wanted.retired !== hasTime(gone)) override.retired = wanted.retired;
   return Object.keys(override).length > 0 ? override : undefined;
 }
 
@@ -222,7 +244,7 @@ export function hiddenChanges<V extends AnyValues, K extends keyof V>(
   row: Pick<PlaceRecord<V, K>, 'source' | 'override'>,
   source: V,
   fields: readonly K[],
-  ofPosition: readonly K[] = [],
+  ofPosition: readonly OfPosition<V, NoInfer<K>>[] = [],
 ): K[] {
   const override = wholePosition(row, ofPosition);
   if (override === undefined) return [];
@@ -256,7 +278,7 @@ export function changeOf<V extends AnyValues, K extends keyof V>(
   before: Kept<V, K> | null,
   after: Kept<V, K>,
   fields: readonly K[],
-  ofPosition: readonly K[] = [],
+  ofPosition: readonly OfPosition<V, NoInfer<K>>[] = [],
 ): PlaceChange<V, K> {
   const change: PlaceChange<V, K> = { from: {}, to: {} };
   const was = before && (wholePosition(before, ofPosition) as Partial<V> | undefined);

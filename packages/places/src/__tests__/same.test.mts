@@ -37,6 +37,21 @@ it('is true for a validator that says what the contract says', () => {
   expect(alike).toEqual([true, true, true]);
 });
 
+it('knows an app without translated names, whose rows have no `names`', () => {
+  interface Venue extends PlaceValues<never> {
+    slug: string;
+  }
+  interface Plain {
+    name: string;
+    lat: number;
+    lng: number;
+    slug: string;
+  }
+  type Rows<Values> = { place: string; origin: string; source: Values; override?: Partial<Values> & { retired?: boolean }; gone?: number };
+  const answers: [Same<Plain, Venue>, Same<Rows<Plain>, PlaceRecord<Venue>>, Same<Plain & { names?: { en?: string } }, Venue>] = [true, true, false];
+  expect(answers).toEqual([true, true, false]);
+});
+
 it('is false for one that drifted, also in a field that may be missing', () => {
   const drifted: [
     Same<Omit<Stored, 'gone'>, Row>,
@@ -47,6 +62,7 @@ it('is false for one that drifted, also in a field that may be missing', () => {
     Same<With<{ source: Omit<Source, 'seats'> }>, Row>,
     Same<With<{ source: Omit<Source, 'names'> & { names?: Names & { de?: string | null } } }>, Row>,
     Same<With<{ source: Omit<Source, 'tags'> & { tags: number[] } }>, Row>,
+    Same<With<{ source: Source & { id?: string } }>, Row>,
     Same<With<{ override?: Omit<NonNullable<Stored['override']>, 'retired'> }>, Row>,
     Same<PlaceOverride<Cafe, 'name'>, PlaceOverride<Cafe, 'name' | 'seats'>>,
     // A field that must be there on one side only.
@@ -55,6 +71,6 @@ it('is false for one that drifted, also in a field that may be missing', () => {
     // A validator that takes anything holds nothing to the contract.
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     Same<With<{ source: any }>, Row>,
-  ] = [false, false, false, false, false, false, false, false, false, false, false, false];
+  ] = [false, false, false, false, false, false, false, false, false, false, false, false, false];
   expect(drifted).not.toContain(true);
 });

@@ -79,7 +79,7 @@ it('loads with import, by name', () => {
       'app.mjs',
       `import { ${NAMES.join(', ')} } from '@monkilabs/places';
        const source = { name: 'Old Mill', lat: 10, lng: 20 };
-       const override = overrideOf(source, { name: 'The Mill', retired: false }, false, ['name']);
+       const override = overrideOf({ source }, { name: 'The Mill', retired: false }, ['name']);
        console.log(JSON.stringify([placeOf({ place: 'mill', source, override }), upsertOf({ origin: IMPORTED, source }, source), WEEKDAYS.length]));`,
     ),
   ).toEqual([{ id: 'mill', name: 'The Mill', lat: 10, lng: 20 }, 'same', 7]);
@@ -96,7 +96,7 @@ it.each([
      interface Venue extends PlaceValues<'en' | 'nl'> { photos: Photo[]; openingHours?: OpeningHours }
      const FIELDS = ['name', 'openingHours', 'lat', 'lng'] as const;
      type Row = PlaceRecord<Venue, (typeof FIELDS)[number], 'import' | 'guest'>;
-     export const correct = (row: Row, wanted: Venue): Row => ({ ...row, override: overrideOf(row.source, { ...wanted, retired: false }, row.gone !== undefined, FIELDS) });
+     export const correct = (row: Row, wanted: Venue): Row => ({ ...row, override: overrideOf(row, { ...wanted, retired: false }, FIELDS) });
      export const firstPhoto = (row: Row): string | undefined => placeOf(row).photos[0]?.url;
      export const openOn = (row: Row): number | undefined => placeOf(row).openingHours?.days.friday?.length;
      export const alike: [Same<Row, Row>, Same<Omit<Row, 'gone'>, Row>] = [true, false];
@@ -149,9 +149,9 @@ it('does what the README says, by the README\'s own code', () => {
     { day: 'monday', isClosed: true },
     { day: 'tuesday', is24Hours: true },
     { day: 'wednesday', ...slots('18:00', '00:00') },
-    { day: 'thursday', ...slots('00:00', '00:00') },
     { day: 'friday', ...slots('18:00', '02:00') },
     // Neither says when it is open.
+    { day: 'thursday', ...slots('00:00', '00:00') },
     { day: 'saturday', ...slots('10:00', '10:00') },
     { day: 'sunday', ...slots('08:00', '12:30 13:00') },
   ];
@@ -180,7 +180,6 @@ it('does what the README says, by the README\'s own code', () => {
             monday: [],
             tuesday: [{ open: '00:00', close: '24:00' }],
             wednesday: [{ open: '18:00', close: '24:00' }],
-            thursday: [{ open: '00:00', close: '24:00' }],
             friday: [{ open: '18:00', close: '02:00' }],
           },
         },

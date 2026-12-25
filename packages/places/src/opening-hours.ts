@@ -13,8 +13,9 @@ export type Weekday = (typeof WEEKDAYS)[number];
  *
  * - Midnight at the end is `24:00`, never `00:00`. At the start it is `00:00`.
  * - A whole day is `00:00` to `24:00`.
- * - A stretch never closes at the time it opens. Where a store has that, it does
- *   not say whether it means the whole day or no time at all.
+ * - A stretch never closes at the time it opens. Where a store has that, also
+ *   `00:00` to `00:00`, it does not say whether it means the whole day or no time
+ *   at all, so it is left out.
  */
 export interface OpenStretch {
   open: string;

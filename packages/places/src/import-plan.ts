@@ -1,4 +1,4 @@
-import { canLeave, hasTime, hiddenChanges, isRetired, upsertOf, valuesOf, wholePosition, type Place, type PlaceRecord, type PlaceValues, type Unkeyed } from './place.js';
+import { canLeave, hasTime, hiddenChanges, isRetired, upsertOf, valuesOf, wholePosition, type OfPosition, type Place, type PlaceRecord, type PlaceValues, type Unkeyed } from './place.js';
 
 /*
  * What an import of a feed would do to the places stored, worked out before
@@ -83,7 +83,7 @@ export function planImport<V extends PlaceValues<string>, K extends keyof V, Ori
   { at, fields, ofPosition = [], read = (row) => row, maxDrop = MAX_DROP }: {
     at: number;
     fields: readonly K[];
-    ofPosition?: readonly K[];
+    ofPosition?: readonly OfPosition<V, NoInfer<K>>[];
     read?: (row: Pick<PlaceRecord<V, K>, 'source' | 'override'>) => Pick<PlaceRecord<V, K>, 'source' | 'override'>;
     maxDrop?: number;
   },

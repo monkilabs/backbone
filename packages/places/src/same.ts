@@ -14,8 +14,16 @@ export type Same<A, B> = [Fits<A, B>, Fits<B, A>, Fits<Whole<A>, Whole<B>>, Fits
 
 type Fits<A, B> = [A] extends [B] ? true : false;
 
-/** With no field that may be missing, however deep. */
-type Whole<T> = 0 extends 1 & T ? Anything : T extends Plain ? T : T extends object ? { [K in keyof T]-?: Whole<T[K]> } : T;
+/** With no field that may be missing, however deep, and without the ones that may never be there: a validator has no word for those. */
+type Whole<T> = 0 extends 1 & T
+  ? Anything
+  : T extends Plain
+    ? T
+    : T extends readonly unknown[]
+      ? { [K in keyof T]-?: Whole<T[K]> }
+      : T extends object
+        ? { [K in keyof T as [Exclude<T[K], undefined>] extends [never] ? never : K]-?: Whole<T[K]> }
+        : T;
 
 /** What a string or number is, also one with a brand on it. */
 type Plain = string | number | bigint | boolean | symbol | null | undefined;

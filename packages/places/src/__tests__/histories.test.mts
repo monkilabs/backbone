@@ -29,8 +29,8 @@ interface Stop extends PlaceValues<Language> {
   kind: string;
   /** Null: it has none. */
   note?: string | null;
-  /** Worked out from where it is, by `zoneAt` and nothing else. */
-  zone: string;
+  /** Worked out from where it is, by `zoneAt` and nothing else. Null: it is in none. Missing: the feed does not know zones yet. */
+  zone?: string | null;
 }
 
 const FIELDS = ['name', 'names', 'kind', 'note', 'lat', 'lng', 'zone'] as const;
@@ -39,9 +39,10 @@ type Field = (typeof FIELDS)[number];
 type Row = PlaceRecord<Stop, Field, 'import' | 'guest'>;
 type Override = PlaceOverride<Stop, Field>;
 
-const zoneAt = (lat: number, lng: number) => `${Math.floor(lat)}/${Math.floor(lng)}`;
+const zoneAt = (lat: number, lng: number) => (lat > 2 ? null : `${Math.floor(lat)}/${Math.floor(lng)}`);
 const readOf = (row: Row) => placeOf(row);
-const positionOf = ({ lat, lng, zone }: Stop) => ({ lat, lng, zone });
+/** Where it is, as a reader sees it: no zone and a zone nobody knows look alike. */
+const positionOf = ({ lat, lng, zone }: Stop) => ({ lat, lng, zone: zone ?? null });
 
 /** mulberry32: the same numbers for the same seed, so a history that fails can be run again. */
 function random(seed: number) {
@@ -73,11 +74,14 @@ const noteFrom = (r: Random) => {
   return note === undefined ? {} : { note };
 };
 const at = (lat: number, lng: number) => ({ lat, lng, zone: zoneAt(lat, lng) });
-const stop = (r: Random): Stop => ({ name: r.pick(NAMES), ...namesFrom(r), kind: r.pick(KINDS), ...noteFrom(r), ...at(r.pick(DEGREES), r.pick(DEGREES)) });
+/** As the feed says it, which has not known the zone of every place from the start. */
+const fedAt = (r: Random, lat: number, lng: number) => (r.chance(0.3) ? { lat, lng } : at(lat, lng));
+const stop = (r: Random): Stop => ({ name: r.pick(NAMES), ...namesFrom(r), kind: r.pick(KINDS), ...noteFrom(r), ...fedAt(r, r.pick(DEGREES), r.pick(DEGREES)) });
 
 /** A correction as one was stored before a position was kept whole: each field by itself, where it differs. */
-function inParts(source: Stop, pin: { lat: number; lng: number; zone: string }): Override | undefined {
-  const parts = Object.fromEntries((['lat', 'lng', 'zone'] as const).flatMap((f) => (pin[f] === source[f] ? [] : [[f, pin[f]]])));
+function inParts(source: Stop, pin: { lat: number; lng: number; zone: string | null }): Override | undefined {
+  // Where the feed knew no zones yet, the app knew none either, and stored the pin alone.
+  const parts = Object.fromEntries((['lat', 'lng', 'zone'] as const).flatMap((f) => (pin[f] === source[f] || source[f] === undefined ? [] : [[f, pin[f]]])));
   return Object.keys(parts).length > 0 ? parts : undefined;
 }
 
@@ -123,7 +127,15 @@ class Feeds {
       // Sometimes the feed is cut short, and does not say the place is leaving.
       if (r.chance(0.8)) dropped.add(id);
     } else if (r.chance(0.5)) {
-      listed.set(id, { ...now, ...(r.chance(0.5) ? at(r.pick(DEGREES), now.lng) : at(r.pick(DEGREES), r.pick(DEGREES))) });
+      const { zone: _zone, ...rest } = now;
+      listed.set(id, { ...rest, ...(r.chance(0.5) ? fedAt(r, r.pick(DEGREES), now.lng) : fedAt(r, r.pick(DEGREES), r.pick(DEGREES))) });
+    } else if (r.chance(0.3)) {
+      // It has no note any more, and says nothing else.
+      const { note: _note, ...rest } = now;
+      listed.set(id, rest);
+    } else if (r.chance(0.3)) {
+      // It says the zone now, of a place that is where it was.
+      listed.set(id, { ...now, ...at(now.lat, now.lng) });
     } else {
       const { names: _names, note: _note, ...rest } = now;
       listed.set(id, { ...rest, name: r.pick(NAMES), ...namesFrom(r), kind: r.pick(KINDS), ...noteFrom(r) });
@@ -169,7 +181,7 @@ function imported(feed: Feed<Place<Stop>>, rows: Row[], time: number): Row[] {
   for (const id of listed.keys()) must(after.has(id), `${id} is in the feed, and was not added`);
   for (const row of plan.after) {
     const { lat, lng, zone } = readOf(row);
-    mustEqual(zone, zoneAt(lat, lng), `${row.place} is in a zone its pin is not in`);
+    must(zone === undefined || zone === null || zone === zoneAt(lat, lng), `${row.place} is in a zone its pin is not in`);
   }
 
   const { add, change, back, retire, after: settled } = importOf(feed, plan.after, time + 1);
@@ -180,31 +192,37 @@ function imported(feed: Feed<Place<Stop>>, rows: Row[], time: number): Row[] {
 /** An admin's correction as a form sends it, the whole place as it should read, and what must be true of one. */
 function corrected(r: Random, row: Row): Row {
   const now = readOf(row);
+  const { source } = row;
+  // The app works out the zone of a pin a person moved. Of one they did not, it is the feed's.
+  const pinAt = (lat: number, lng: number) => (lat === source.lat && lng === source.lng ? positionOf(source) : at(lat, lng));
   const pin = r.pick([
-    () => at(now.lat, now.lng),
-    () => at(r.pick(DEGREES), now.lng),
-    () => at(r.pick(DEGREES), r.pick(DEGREES)),
+    () => pinAt(now.lat, now.lng),
+    () => pinAt(r.pick(DEGREES), now.lng),
+    () => pinAt(r.pick(DEGREES), r.pick(DEGREES)),
     // Set back to where the feed has it.
-    () => positionOf(row.source),
+    () => positionOf(source),
   ])();
   const wanted = {
     name: r.chance(0.3) ? r.pick(NAMES) : now.name,
     // A name or a note is written, or taken away.
     names: r.chance(0.3) ? { ...now.names, [r.pick(LANGUAGES)]: r.pick([...NAMES, null]) } : now.names,
     kind: r.chance(0.3) ? r.pick(KINDS) : now.kind,
-    note: r.chance(0.3) ? r.pick(['shade', 'quiet', null]) : now.note,
+    note: r.chance(0.3) ? r.pick(['shade', 'quiet', null, null]) : now.note,
     ...pin,
     retired: r.chance(0.2) ? !isRetired(row) : isRetired(row),
   };
-  const override = overrideOf(row.source, wanted, row.gone !== undefined, FIELDS, OF_POSITION);
+  const override = overrideOf(row, wanted, FIELDS, OF_POSITION);
   const { override: _was, ...rest } = row;
   const after: Row = frozen({ ...rest, ...(override && { override }) });
 
   const { id: _id, ...read } = readOf(after);
   // Nothing said and nothing there read alike, so an empty field of a form pins nothing.
-  const said = ({ names, note, ...rest }: Partial<Stop>) => ({ ...rest, note: note ?? null, names: Object.fromEntries(LANGUAGES.map((l) => [l, names?.[l] ?? null])) });
+  const said = ({ names, note, zone, ...rest }: Partial<Stop>) => ({ ...rest, note: note ?? null, zone: zone ?? null, names: Object.fromEntries(LANGUAGES.map((l) => [l, names?.[l] ?? null])) });
   mustEqual({ ...said(read), retired: isRetired(after) }, { ...said(wanted), retired: wanted.retired }, 'a place does not read as its admin wanted it');
-  if (row.source.note && wanted.note === null) must(override?.note === null, 'a note taken away is not in the correction');
+  if (source.note && wanted.note === null) must(override?.note === null, 'a note taken away is not in the correction');
+  // What a person took away stays away until a person says otherwise, whatever the feed has by now.
+  if (row.override?.note === null && wanted.note === null) must(override?.note === null, 'a note taken away came back to the feed by itself');
+  for (const l of LANGUAGES) if (row.override?.names?.[l] === null && wanted.names?.[l] === null) must(override?.names?.[l] === null, `a name taken away in ${l} came back to the feed by itself`);
 
   // Its history says how each side read, and names every field that reads otherwise now.
   const { from, to } = changeOf(row, after, FIELDS, OF_POSITION);
@@ -212,7 +230,7 @@ function corrected(r: Random, row: Row): Row {
     const reads = { ...readOf(state), retired: isRetired(state) };
     for (const f of [...FIELDS, 'retired'] as const) {
       if (f === 'names') for (const [l, name] of Object.entries(side.names ?? {})) mustEqual(name, reads.names?.[l as Language], `the history has another name in ${l}`);
-      else if (side[f] !== undefined) mustEqual(side[f], reads[f], `the history has another ${f}`);
+      else if (side[f] !== undefined) mustEqual(side[f], reads[f] ?? null, `the history has another ${f}`);
     }
   }
   must('lat' in to === 'lng' in to && 'lat' in from === 'lng' in from, 'the history has half a position');
@@ -223,7 +241,7 @@ function corrected(r: Random, row: Row): Row {
 
 describe(`${HISTORIES} random histories of corrections and imports`, () => {
   it('never undo a correction, never lose a place, and settle after one import', () => {
-    const seen = { imports: 0, corrections: 0, pinned: 0, back: 0, backCorrected: 0, inParts: 0, emptied: 0 };
+    const seen = { imports: 0, corrections: 0, pinned: 0, back: 0, backCorrected: 0, inParts: 0, emptied: 0, keptEmpty: 0, zoned: 0 };
     for (let seed = 1; seed <= HISTORIES; seed++) {
       try {
         const r = random(seed);
@@ -239,8 +257,10 @@ describe(`${HISTORIES} random histories of corrections and imports`, () => {
 
         for (let step = 1; step <= STEPS; step++) {
           if (r.chance(0.4)) {
-            const { place } = r.pick(rows);
+            const { place, source, override } = r.pick(rows);
             rows = rows.map((row) => (row.place === place ? corrected(r, row) : row));
+            // Saved again over a note that was taken away, and that the feed has dropped since.
+            if (override?.note === null && !source.note) seen.keptEmpty += 1;
             seen.corrections += 1;
             continue;
           }
@@ -253,6 +273,8 @@ describe(`${HISTORIES} random histories of corrections and imports`, () => {
             const was = before.get(row.place);
             if (was?.override?.lat !== undefined && row.source !== was.source) seen.pinned += 1;
             if (was?.override?.note === null && row.source !== was.source) seen.emptied += 1;
+            // The feed learnt the zone of a place whose corrected pin had none.
+            if (was?.override?.lat !== undefined && !was.override.zone && was.source.zone === undefined && row.source.zone) seen.zoned += 1;
             if (was?.gone !== undefined && row.gone === undefined) {
               seen.back += 1;
               if (was.override !== undefined) seen.backCorrected += 1;
@@ -267,6 +289,7 @@ describe(`${HISTORIES} random histories of corrections and imports`, () => {
     expect(seen.imports).toBeGreaterThan(HISTORIES * 5);
     expect(seen.corrections).toBeGreaterThan(HISTORIES * 3);
     for (const times of [seen.pinned, seen.back, seen.backCorrected, seen.inParts]) expect(times).toBeGreaterThan(HISTORIES / 4);
-    expect(seen.emptied).toBeGreaterThan(HISTORIES / 8);
+    for (const times of [seen.emptied, seen.zoned]) expect(times).toBeGreaterThan(HISTORIES / 16);
+    expect(seen.keptEmpty).toBeGreaterThan(HISTORIES / 50);
   });
 });
