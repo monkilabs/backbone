@@ -101,9 +101,9 @@ Restyle it with custom properties, on the map or anywhere round it:
 - Markers and the zoom buttons are 40 px or more to tap. A drag, a pinch or a wheel
   that starts on a marker moves the map and opens nothing.
 - There is no map without WebGL 2, when the worker's file is missing, or when MapLibre
-  refuses the style. Then `messages.unavailable` stands in its place, announced to a
-  screen reader, with your `fallback` under it. Give one, or keep the list of places on
-  the page.
+  refuses the style. Then `messages.unavailable` stands in its place, in a
+  `role="status"` that is on the page, empty, from the start, with your `fallback`
+  under it. Give one, or keep the list of places on the page.
 
 ## Your own layers
 

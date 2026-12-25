@@ -229,12 +229,11 @@ export function PoiMap<P extends MapPoi>({
         {text.skip}
       </button>
       <div key={[...Object.values(bbox), maxZoom].join()} ref={setContainer} className="mk-map__canvas" />
-      {error && (
-        <div className="mk-map__unavailable">
-          <p role="status">{text.unavailable}</p>
-          {fallback}
-        </div>
-      )}
+      <div className={error ? 'mk-map__unavailable' : undefined}>
+        {/* Here before it has something to say: a region that comes with its words is often not read out. */}
+        <div role="status">{error && text.unavailable}</div>
+        {error && fallback}
+      </div>
       {map && (
         <>
           <MarkerLayer

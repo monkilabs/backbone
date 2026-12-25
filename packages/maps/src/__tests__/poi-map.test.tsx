@@ -97,12 +97,32 @@ describe('what is on the map', () => {
     fake[missing] = false;
     const { container, again } = await show({ messages: { unavailable: 'No map here' }, fallback: <a href="/places">All places</a> });
     expect(screen.getByRole('status').textContent).toBe('No map here');
+    expect(screen.getByRole('status').closest('.mk-map__unavailable')).toBeTruthy();
     expect(screen.getByRole('link', { name: 'All places' })).toBeTruthy();
     expect(container.querySelector('.mk-map')?.getAttribute('aria-busy')).toBe('false');
     expect(container.querySelector('.mk-map__marker, .mk-map__zoom, .mk-map__credit, canvas')).toBeNull();
     again({ messages: undefined, fallback: undefined });
     expect(screen.queryByRole('link', { name: 'All places' })).toBeNull();
     expect(screen.getByRole('status').textContent).toBe('The map could not be loaded.');
+  });
+
+  it('says so in a region that a screen reader already knows', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const { container, again } = await show();
+    const region = screen.getByRole('status');
+    // Over the map it would take the reader's clicks.
+    expect(region.textContent).toBe('');
+    expect(container.querySelector('.mk-map__unavailable')).toBeNull();
+    fake.webgl = false;
+    again({ basemap: { ...basemap, maxZoom: 17 } });
+    await settle();
+    expect(screen.getByRole('status')).toBe(region);
+    expect(region.textContent).toBe('The map could not be loaded.');
+    fake.webgl = true;
+    again({});
+    await settle();
+    expect(screen.getByRole('status')).toBe(region);
+    expect(region.textContent).toBe('');
   });
 
   it('is busy, and shows no fallback, while there may still be a map', () => {

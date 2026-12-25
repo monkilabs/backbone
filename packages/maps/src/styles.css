@@ -272,8 +272,7 @@
   overflow: auto;
 }
 
-.mk-map__unavailable > p {
-  margin: 0;
+.mk-map__unavailable > [role='status'] {
   text-align: center;
 }
 
