@@ -4,12 +4,13 @@ import { createServer, type IncomingMessage, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { encodeKey, signedHeaders } from '../cli/s3.js';
 import { endpointOf, filesFor, put, run } from '../cli/upload.js';
 import { UsageError } from '../cli/usage.js';
+import { archive } from './helpers/archive.js';
 
-const sha256 = (text: string): string => createHash('sha256').update(text).digest('hex');
+const sha256 = (text: string | Buffer): string => createHash('sha256').update(text).digest('hex');
 
 describe('signedHeaders', () => {
   // The worked examples in Amazon's documentation of Signature Version 4 for S3, with the keys it uses in them.
@@ -44,13 +45,17 @@ describe('signedHeaders', () => {
   });
 });
 
+/** A block of characters as the fonts have them: one stack, whose first field is its name. */
+const FONT = Buffer.from('\n\x0c\n\x04Noto\x12\x040-25', 'latin1');
+const PNG = Buffer.from('\x89PNG\r\n\x1a\n and the picture', 'latin1');
+
 describe('what goes where', () => {
   let dir: string;
   beforeEach(() => {
     dir = mkdtempSync(join(tmpdir(), 'maps-upload-'));
     mkdirSync(join(dir, 'fonts/Noto Sans Regular'), { recursive: true });
-    writeFileSync(join(dir, 'fonts/Noto Sans Regular/0-255.pbf'), 'font');
-    writeFileSync(join(dir, 'basemap.pmtiles'), 'tiles');
+    writeFileSync(join(dir, 'fonts/Noto Sans Regular/0-255.pbf'), FONT);
+    writeFileSync(join(dir, 'basemap.pmtiles'), archive());
     writeFileSync(join(dir, '.DS_Store'), 'not ours');
   });
   afterEach(() => rmSync(dir, { recursive: true, force: true }));
@@ -111,14 +116,14 @@ describe('what goes where', () => {
       await put(join(dir, 'fonts/Noto Sans Regular/0-255.pbf'), 'fonts/Noto Sans Regular/0-255.pbf', bucket(), 'public, max-age=60');
       const [sent, ...others] = got;
       expect(others).toEqual([]);
-      expect(sent?.body).toBe('font');
+      expect(sent?.body).toBe(FONT.toString());
       expect(sent?.request.method).toBe('PUT');
       expect(sent?.request.url).toBe('/tiles/fonts/Noto%20Sans%20Regular/0-255.pbf');
       expect(sent?.request.headers).toMatchObject({
         'cache-control': 'public, max-age=60',
-        'content-length': '4',
+        'content-length': String(FONT.length),
         'content-type': 'application/x-protobuf',
-        'x-amz-content-sha256': sha256('font'),
+        'x-amz-content-sha256': sha256(FONT),
       });
     });
 
@@ -128,6 +133,67 @@ describe('what goes where', () => {
       expect(failure).toContain('403');
       expect(failure).toContain('AccessDenied');
       expect(failure).not.toContain('secret');
+    });
+
+    describe('is looked at before any of it is sent', () => {
+      const page = '<!DOCTYPE html>\n<title>502 Bad Gateway</title>\n';
+      beforeEach(() => {
+        vi.spyOn(console, 'log').mockImplementation(() => {});
+        const { fetch } = globalThis;
+        // `run` knows only real accounts: its requests go to the server here.
+        vi.stubGlobal('fetch', (url: URL, init: RequestInit) => fetch(new URL(url.pathname, bucket().endpoint), init));
+      });
+      afterEach(() => {
+        vi.unstubAllGlobals();
+        vi.restoreAllMocks();
+      });
+      const upload = (at = dir, key = 'north') => run([at, key], { R2_ACCOUNT_ID: '0123abcd', R2_BUCKET: 'tiles', R2_ACCESS_KEY_ID: 'id', R2_SECRET_ACCESS_KEY: 'secret' });
+
+      it('and sent when every file is what its name says', async () => {
+        writeFileSync(join(dir, 'light.png'), PNG);
+        writeFileSync(join(dir, 'light.json'), '{}');
+        writeFileSync(join(dir, 'area.geojson'), '{"type":"FeatureCollection","features":[]}');
+        writeFileSync(join(dir, 'OFL.txt'), 'SIL Open Font License');
+        writeFileSync(join(dir, 'LICENSE.md'), '# MIT');
+        await upload();
+        expect(got.map(({ request }) => request.url)).toEqual(
+          ['LICENSE.md', 'OFL.txt', 'area.geojson', 'basemap.pmtiles', 'fonts/Noto%20Sans%20Regular/0-255.pbf', 'light.json', 'light.png'].map((name) => `/tiles/north/${name}`),
+        );
+      });
+
+      it.each([
+        ['a web page', 'basemap.pmtiles', page, 'is not a PMTiles archive of version 3'],
+        ['nothing', 'basemap.pmtiles', '', 'is not a PMTiles archive of version 3'],
+        ['an archive of version 2', 'basemap.pmtiles', archive({ version: 2 }), 'is not a PMTiles archive of version 3'],
+        ['another binary file', 'basemap.pmtiles', Buffer.concat([Buffer.from('SQLite '), archive().subarray(7)]), 'is not a PMTiles archive of version 3'],
+        ['the start of an archive', 'basemap.pmtiles', archive().subarray(0, 50), 'is not a PMTiles archive of version 3'],
+        ['half an archive', 'basemap.pmtiles', archive().subarray(0, 150), 'is 150 bytes, and its header says 200'],
+        ['what a cut left', 'basemap.pmtiles.part', archive(), 'is of a kind this command does not know'],
+        ['a web page', 'z.png', page, 'is not a PNG picture'],
+        ['a web page', 'z.json', page, 'is not JSON'],
+        ['half a file', 'z.geojson', '{"type":', 'is not JSON'],
+        ['a web page', 'z.pbf', page, 'is not a font'],
+        // A line feed is also how a font begins.
+        ['a web page after an empty line', 'z.pbf', `\n${page}`, 'is not a font'],
+        ['text', 'z.pbf', 'a:\n  b', 'is not a font'],
+        ['a web page after an empty line', 'z.txt', `\n${page}`, 'is a web page'],
+        ['a web page', 'z.md', page.toLowerCase(), 'is a web page'],
+        ['nothing', 'z.txt', '', 'is empty'],
+      ])('and refused whole for %s in %s', async (_, name, content, reason) => {
+        writeFileSync(join(dir, name), content);
+        await expect(upload()).rejects.toThrow(`${join(dir, name)} ${reason}`);
+        expect(got).toEqual([]);
+      });
+
+      it('and refused as one file too, with every reason at once for a folder', async () => {
+        writeFileSync(join(dir, 'basemap.pmtiles'), page);
+        writeFileSync(join(dir, 'z.png'), page);
+        await expect(upload(join(dir, 'basemap.pmtiles'), 'north/basemap.pmtiles')).rejects.toThrow('nothing was uploaded');
+        const reasons = await upload().catch((error: Error) => error.message);
+        expect(reasons).toContain('basemap.pmtiles is not');
+        expect(reasons).toContain('z.png is not');
+        expect(got).toEqual([]);
+      });
     });
   });
 });

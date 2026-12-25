@@ -1,8 +1,9 @@
 import { createHash } from 'node:crypto';
 import { createReadStream } from 'node:fs';
 import { parseArgs } from 'node:util';
-import { bytesToHeader, TileType, type Header } from 'pmtiles';
+import { TileType, type Header } from 'pmtiles';
 import type { Bbox } from '../geo.js';
+import { archiveBytes, HEADER_BYTES, headerOf } from './archive.js';
 import { formatBbox, parseBbox } from './area.js';
 import { megabytes, numberOption, UsageError } from './usage.js';
 
@@ -37,24 +38,8 @@ export interface Report {
   failures: string[];
 }
 
-const HEADER_BYTES = 127;
 /** What Cloudflare's edge says of a file it caches; `DYNAMIC` and `BYPASS` are files it does not. */
 const CACHED = ['HIT', 'MISS', 'EXPIRED', 'REVALIDATED', 'STALE', 'UPDATING'];
-
-/** How long the archive is by its own header: it is these parts and nothing else. */
-function archiveBytes(header: Header): number {
-  return Math.max(
-    header.rootDirectoryOffset + header.rootDirectoryLength,
-    header.jsonMetadataOffset + header.jsonMetadataLength,
-    header.leafDirectoryOffset + (header.leafDirectoryLength ?? 0),
-    header.tileDataOffset + (header.tileDataLength ?? 0),
-  );
-}
-
-function headerOf(bytes: ArrayBuffer): Header | undefined {
-  const magic = new TextDecoder().decode(bytes.slice(0, 7));
-  return magic === 'PMTiles' && bytes.byteLength >= HEADER_BYTES ? bytesToHeader(bytes.slice(0, HEADER_BYTES)) : undefined;
-}
 
 const covers = (header: Header, { west, south, east, north }: Bbox): boolean =>
   header.minLon <= west && header.minLat <= south && header.maxLon >= east && header.maxLat >= north;
@@ -74,7 +59,6 @@ export async function checkExtract(url: string, expected: Expected = {}, load: t
 
   const total = Number(response.headers.get('content-range')?.split('/')[1]);
   const bytes = Number.isFinite(total) ? total : undefined;
-  if (header.specVersion !== 3) failures.push(`is a PMTiles archive of version ${header.specVersion}, not 3`);
   if (header.tileType !== TileType.Mvt) failures.push('holds pictures, not vector tiles');
   if (bytes === undefined) failures.push('Content-Range does not say how long the file is');
   else if (bytes !== archiveBytes(header)) failures.push(`is ${bytes} bytes, and its header says ${archiveBytes(header)}: the upload is not whole`);

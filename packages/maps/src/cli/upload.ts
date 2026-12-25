@@ -1,14 +1,16 @@
 import { createHash } from 'node:crypto';
 import { createReadStream, openAsBlob, readdirSync, statSync } from 'node:fs';
-import { extname, join, sep } from 'node:path';
+import { join, sep } from 'node:path';
 import { parseArgs } from 'node:util';
+import { typeOf, wrongWith } from './kinds.js';
 import { encodeKey, signedHeaders, type S3Credentials } from './s3.js';
 import { megabytes, UsageError } from './usage.js';
 
 export const usage = `monkilabs-basemap upload <file or folder> <key> [options]
 
 Puts a file at <key> in an R2 bucket, or a folder's files under it, over what is
-there. Reads the bucket and an API token from the environment: R2_ACCOUNT_ID,
+there. Looks at every file first, and uploads none when one is not what its name
+says, such as an error page saved as basemap.pmtiles. Reads the bucket and an API token from the environment: R2_ACCOUNT_ID,
 R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY and R2_BUCKET. The token needs
 "Object Read & Write" on that one bucket.
 
@@ -17,14 +19,6 @@ R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY and R2_BUCKET. The token needs
                            the same key is what a reader sees a day later
 
 Then run "monkilabs-basemap check" on its public address.`;
-
-const TYPES: Record<string, string> = {
-  '.json': 'application/json',
-  '.md': 'text/markdown; charset=utf-8',
-  '.pbf': 'application/x-protobuf',
-  '.png': 'image/png',
-  '.txt': 'text/plain; charset=utf-8',
-};
 
 /** What to upload, each file with its key. Hidden files stay: they are the system's. */
 export function filesFor(path: string, key: string): Array<{ file: string; key: string }> {
@@ -60,7 +54,7 @@ export interface Bucket {
 
 export async function put(file: string, key: string, bucket: Bucket, cacheControl: string): Promise<void> {
   const url = new URL(`/${bucket.name}/${encodeKey(key)}`, bucket.endpoint);
-  const headers = { 'content-type': TYPES[extname(file)] ?? 'application/octet-stream', 'cache-control': cacheControl };
+  const headers = { 'content-type': typeOf(file), 'cache-control': cacheControl };
   const bodyHash = await hashOf(file);
   const response = await fetch(url, {
     method: 'PUT',
@@ -91,6 +85,12 @@ export async function run(args: string[], env: NodeJS.ProcessEnv = process.env):
   };
   const files = filesFor(path, key);
   if (files.length === 0) throw new Error(`${path} has no files`);
+  const wrong: string[] = [];
+  for (const { file } of files) {
+    const reason = await wrongWith(file);
+    if (reason) wrong.push(`  - ${file} ${reason}`);
+  }
+  if (wrong.length > 0) throw new Error(`nothing was uploaded:\n${wrong.join('\n')}`);
   for (const entry of files) {
     console.log(`${bucket.name}/${entry.key}  ${megabytes(statSync(entry.file).size)}`);
     await put(entry.file, entry.key, bucket, values['cache-control']);

@@ -83,17 +83,20 @@ export async function run(args: string[]): Promise<void> {
   const source = values.source ?? `${PLANET}/${await resolveBuild(values.build)}`;
   console.log(`from ${source}`);
   mkdirSync(folder, { recursive: true });
-  for (const { file, bbox, minZoom, maxZoom } of cuts) {
-    const path = join(folder, file);
-    // Under another name until it is whole, so that a cut that stops halfway is not taken for a basemap.
-    const part = `${path}.part`;
-    console.log(`${file}: zoom ${minZoom}-${maxZoom}, ${formatBbox(bbox)}`);
-    const { status } = spawnSync(tool, ['extract', source, part, `--bbox=${formatBbox(bbox)}`, `--minzoom=${minZoom}`, `--maxzoom=${maxZoom}`], { stdio: 'inherit' });
-    if (status !== 0) {
-      rmSync(part, { force: true });
-      throw new Error(`pmtiles could not cut ${file}`);
+  // Under another name until every file is whole: a cut that stops halfway is not taken for a basemap, and no new file is left beside an old one.
+  const partOf = (file: string): string => join(folder, `${file}.part`);
+  try {
+    for (const { file, bbox, minZoom, maxZoom } of cuts) {
+      console.log(`${file}: zoom ${minZoom}-${maxZoom}, ${formatBbox(bbox)}`);
+      const { status } = spawnSync(tool, ['extract', source, partOf(file), `--bbox=${formatBbox(bbox)}`, `--minzoom=${minZoom}`, `--maxzoom=${maxZoom}`], { stdio: 'inherit' });
+      if (status !== 0) throw new Error(`pmtiles could not cut ${file}`);
     }
-    renameSync(part, path);
-    console.log(`${path}: ${megabytes(statSync(path).size)}`);
+    for (const { file } of cuts) {
+      const path = join(folder, file);
+      renameSync(partOf(file), path);
+      console.log(`${path}: ${megabytes(statSync(path).size)}`);
+    }
+  } finally {
+    for (const { file } of cuts) rmSync(partOf(file), { force: true });
   }
 }

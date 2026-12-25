@@ -1,10 +1,10 @@
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { bboxOfGeoJson, formatBbox, parseBbox } from '../cli/area.js';
-import { assetFiles, parseRanges } from '../cli/assets.js';
-import { planCuts, resolveBuild } from '../cli/cut.js';
+import { assetFiles, parseRanges, run as assets } from '../cli/assets.js';
+import { planCuts, resolveBuild, run as cut } from '../cli/cut.js';
 import { UsageError } from '../cli/usage.js';
 import { padBbox } from '../geo.js';
 import { basemapStyle, HANDOVER_ZOOM } from '../style.js';
@@ -84,6 +84,42 @@ describe('resolveBuild', () => {
   });
 });
 
+describe('cut', () => {
+  let dir: string;
+  beforeEach(() => {
+    dir = mkdtempSync(join(tmpdir(), 'maps-cut-'));
+    vi.spyOn(console, 'log').mockImplementation(() => {});
+    // Stands in for the pmtiles tool: `extract <source> <file> …` writes the file, and fails halfway through the one named by FAILS.
+    const tool = join(dir, 'pmtiles');
+    writeFileSync(tool, '#!/bin/sh\n[ "$1" = version ] && exit 0\nprintf "cut from $2" > "$3"\ncase "$3" in *"$FAILS"*) exit 1;; esac\n', { mode: 0o755 });
+    vi.stubEnv('PMTILES', tool);
+    vi.stubEnv('FAILS', 'none of them');
+  });
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.restoreAllMocks();
+    rmSync(dir, { recursive: true, force: true });
+  });
+  const folder = () => join(dir, 'north');
+  const both = (source: string) => cut([folder(), '--bbox', '10,50,10.2,50.1', '--far-km', '50', '--source', source]);
+  const contents = () => Object.fromEntries(readdirSync(folder()).map((name) => [name, readFileSync(join(folder(), name), 'utf8')]));
+
+  it('puts both files in the folder, and nothing else', async () => {
+    await both('monday');
+    expect(contents()).toEqual({ 'basemap.pmtiles': 'cut from monday', 'basemap-far.pmtiles': 'cut from monday' });
+    await both('tuesday');
+    expect(contents()).toEqual({ 'basemap.pmtiles': 'cut from tuesday', 'basemap-far.pmtiles': 'cut from tuesday' });
+  });
+
+  // One new and one old would meet at a seam, and nothing would say so.
+  it.each(['basemap.pmtiles', 'basemap-far.pmtiles'])('leaves both files as they were when %s cannot be cut', async (name) => {
+    await both('monday');
+    vi.stubEnv('FAILS', name);
+    await expect(both('tuesday')).rejects.toThrow(`could not cut ${name}`);
+    expect(contents()).toEqual({ 'basemap.pmtiles': 'cut from monday', 'basemap-far.pmtiles': 'cut from monday' });
+  });
+});
+
 describe('assets', () => {
   const paths = assetFiles().map(({ path }) => path);
 
@@ -100,6 +136,34 @@ describe('assets', () => {
   it('comes with the licences, and from fixed versions', () => {
     expect(paths).toEqual(expect.arrayContaining(['fonts/OFL.txt', 'sprites/LICENSE.md']));
     for (const { url } of assetFiles()) expect(url).toMatch(/^https:\/\/raw\.githubusercontent\.com\/[\w-]+\/[\w-]+\/[0-9a-f]{40}\//);
+  });
+
+  describe('as they are fetched', () => {
+    let dir: string;
+    beforeEach(() => {
+      dir = mkdtempSync(join(tmpdir(), 'maps-assets-'));
+      vi.spyOn(console, 'log').mockImplementation(() => {});
+    });
+    afterEach(() => {
+      vi.unstubAllGlobals();
+      vi.restoreAllMocks();
+      rmSync(dir, { recursive: true, force: true });
+    });
+
+    it('are written with their licences', async () => {
+      vi.stubGlobal('fetch', async (url: string) => new Response(`from ${url}`));
+      await assets([dir]);
+      const written = readdirSync(dir, { recursive: true, encoding: 'utf8' });
+      expect(written).toEqual(expect.arrayContaining(paths));
+      expect(readFileSync(join(dir, 'fonts/OFL.txt'), 'utf8')).toMatch(/^from https:.*OFL\.txt$/);
+      expect(readFileSync(join(dir, 'sprites/LICENSE.md'), 'utf8')).toMatch(/^from https:.*LICENSE\.md$/);
+    });
+
+    it('stop at an answer that is not the file, and do not write it', async () => {
+      vi.stubGlobal('fetch', async (url: string) => (url.endsWith('OFL.txt') ? new Response('Not here', { status: 404 }) : new Response('a file')));
+      await expect(assets([dir])).rejects.toThrow(/OFL\.txt answered 404/);
+      expect(existsSync(join(dir, 'fonts/OFL.txt'))).toBe(false);
+    });
   });
 
   it('adds the alphabets asked for to every font, once', () => {
