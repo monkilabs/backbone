@@ -8,6 +8,9 @@ your files.
 |--------|-------------------|
 | [`@monkilabs/convex-kit/testing`](#testing) | A strict in-memory backend: tests run your real functions against your real schema |
 | [`…/errors`](#errors-and-eslint) and `…/eslint` | Refusals with a code a client can translate, and the lint rule that asks for one |
+| [`…/rate-limit`](#rate-limit) | The arithmetic of a fixed-window rate limit |
+| [`…/seeding`](#seeding) | The guard that keeps a seed on a local backend |
+| [`…/timing`](#timing) | Constant-time comparison, and an answer that takes as long either way |
 
 ```bash
 npm install @monkilabs/convex-kit
@@ -178,6 +181,54 @@ import { codedErrorSyntax } from '@monkilabs/convex-kit/eslint';
 
 ESLint replaces a rule's whole list when a later block sets it again. Spread this
 into the list you have.
+
+## rate-limit
+
+```ts
+import { evaluateRateLimit } from '@monkilabs/convex-kit/rate-limit';
+
+const row = await ctx.db.query('rateLimits').withIndex('by_key', (q) => q.eq('key', key)).unique();
+const { allowed, next } = evaluateRateLimit(row, Date.now(), { windowMs: 60 * 60 * 1000, max: 5 });
+if (!allowed) throw new ConvexError({ code: 'RateLimited' });
+await (row ? ctx.db.patch(row._id, next) : ctx.db.insert('rateLimits', { key, ...next }));
+```
+
+- `max: 0` refuses every attempt. To count without a limit, pass
+  `Number.MAX_SAFE_INTEGER`.
+- Both functions throw for a time, a window, a `max` or a stored counter that is
+  not a finite number, and for a window of 0 ms or less. A limit that went on with
+  `NaN` would let everybody in.
+- `rateLimitWaitMs(row, now, limit)`: how long until the next attempt is allowed.
+  `Infinity` with a `max` of 0, so check for that before you show it.
+- `assertWindowKept(windowMs, longestWindowMs)` throws for a window longer than
+  your sweep keeps a counter, which would hand the attempts out again.
+
+A mutation that counts and then throws rolls its own count back. Count in a
+mutation of its own when the attempt can fail. `@monkilabs/backbone/specs/rate-limit`
+has tests for the whole, with your table and your sweep.
+
+## seeding
+
+```ts
+import { assertSeedingAllowed } from '@monkilabs/convex-kit/seeding';
+
+assertSeedingAllowed({ flagName: 'SEED_ALLOWED', flag: process.env.SEED_ALLOWED, deploymentUrl: process.env.CONVEX_CLOUD_URL });
+```
+
+It throws `ConvexError({ code: 'SeedingNotAllowed' })` unless the flag is `"true"`
+**and** the deployment is on this machine. Neither is enough alone: a flag is
+easily set on the wrong deployment, and a self-hosted backend started without
+`CONVEX_CLOUD_ORIGIN` reports a loopback address too. `isLoopbackUrl(address)` is
+the second half.
+
+## timing
+
+- `constantTimeEqual(a, b)` compares two signatures or digests. How long it takes
+  says nothing about how much of them matched.
+- `noSoonerThan(ms, work)` settles as `work` does, but not before `ms` have
+  passed, also when it throws. For a password reset that must not tell which
+  addresses have an account. Pick an `ms` the slow path stays under. In actions
+  only: queries and mutations have no timers.
 
 ## Where it runs
 
