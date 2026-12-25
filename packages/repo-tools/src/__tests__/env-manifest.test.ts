@@ -184,6 +184,27 @@ describe('nothing is lost', () => {
     expect(problems.map((problem) => problem.split('\n')[0])).toEqual(['app/api/route.ts: import ./gone', 'app/api/route.ts: import @/lib/b', 'app/api/route.ts: import @demo/workspace-package']);
   });
 
+  it('a package of the repository that is not installed yet, though package.json asks for it', () => {
+    const files = {
+      'package.json': '{ "dependencies": { "@demo/own": "*", "@demo/other": "*" } }',
+      'packages/own/package.json': '{ "name": "@demo/own" }',
+      'packages/own/index.ts': 'export const get = () => process.env.HIDDEN;',
+    };
+    expect(problemsOf("import { get } from '@demo/own';\nimport { x } from '@demo/other';\nexport const GET = () => [get(), x];", files)).toEqual([
+      'app/api/route.ts: import @demo/own\n    it is a package of this repository, and it is not installed (web, runtime)',
+    ]);
+  });
+
+  it('an import by address, of which only the host is shown', () => {
+    const code = "export const GET = () => import('https://user:secret@code.example/a.js?token=secret');";
+    expect(problemsOf(code)).toEqual(['app/api/route.ts: import https://code.example\n    it is no file here, and no package that is installed or that a package.json asks for (web, runtime)']);
+    const { manifest, problems } = build({ ...NEXT, 'app/api/route.ts': code }, { ...EMPTY, unresolved: [{ file: 'app/api/route.ts', import: 'https://code.example', reason: 'a widget' }] });
+    expect(problems).toEqual([]);
+    expect(manifest.apps.web!.unresolved).toEqual({ 'app/api/route.ts: import https://code.example': 'a widget' });
+    // What follows the colon in the second one is a name.
+    expect(problemsOf("import 'data:text/javascript,secret';\nimport 'plugin:pages';").map((problem) => problem.split('\n')[0])).toEqual(['app/api/route.ts: import data:', 'app/api/route.ts: import plugin:pages']);
+  });
+
   it('an import with only types behind it', () => {
     expect(problemsOf("import { make } from './made';\nexport const GET = () => make();", { 'app/api/made.d.ts': 'export declare const make: () => string;' })).toEqual(['app/api/route.ts: import ./made\n    there are only its types (web, runtime)']);
   });

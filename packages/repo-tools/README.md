@@ -181,7 +181,8 @@ nothing, lists what is different and exits 1.
 **It holds names, never a value or a default from the code.** Only text made of
 `A` to `Z`, digits and `_` counts as a name. All else it shows, in the file and in
 an error, is where something is: the file, the function's name, the path of an
-import. CI keeps its logs, so no other text of the code gets there.
+import, or its host when it is an address. CI keeps its logs, so no other text
+of the code gets there.
 
 **It loses nothing in silence.** Wherever the code it follows gets hold of
 `process`, `import.meta` or their `env`, that ends in names or in an error, and
@@ -236,7 +237,9 @@ What it does not see:
 - an app of any other kind, one deeper in the repository, and files that are not
   JavaScript or TypeScript: MDX pages, inline scripts in `index.html`;
 - the environment reached through `window[name]`, or through `window` once it is
-  handed to a package.
+  handed to a package;
+- code loaded by a loader of your own: `createRequire` under a name other than
+  `require`, or `jiti.import()`. Add the file to `entries`.
 
 A variable the build needs because a page is rendered as it is built is under
 `runtime`, like every other. Left out are the names a framework sets: `NODE_ENV`,

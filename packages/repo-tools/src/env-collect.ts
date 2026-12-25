@@ -47,6 +47,13 @@ const SET_BY_FRAMEWORK: Record<Kind, RegExp> = {
   vite: /^(NODE_ENV|MODE|DEV|PROD|SSR|BASE_URL)$/,
 };
 
+/** How an import goes into the manifest and into CI's log. An address can hold a password or a token: only its host is shown. */
+function shown(specifier: string): string {
+  const [scheme] = /^([a-z][a-z\d+.-]*:\/\/|data:)/i.exec(specifier) ?? [];
+  if (!scheme) return specifier;
+  return scheme + (URL.canParse(specifier) ? new URL(specifier).host : '');
+}
+
 type Collected = Record<Tier, Map<string, Set<string>>>;
 type Accepted = EnvConfig['unresolved'][number];
 
@@ -60,7 +67,7 @@ export function buildManifest(root: string, config: EnvConfig): Result {
   const source = loadSource(
     root,
     apps.flatMap((app) => [...app.build, ...app.runtime]).map((file) => path.join(root, file)),
-    (file, specifier) => accepts(file, { import: specifier }) !== undefined,
+    (file, specifier) => accepts(file, { import: shown(specifier) }) !== undefined,
   );
   const manifest: Manifest = { apps: {} };
   const problems = new Set<string>();
@@ -94,7 +101,7 @@ export function buildManifest(root: string, config: EnvConfig): Result {
         add(app.kind === 'next' && literal && name.startsWith('NEXT_PUBLIC_') ? 'build' : tier, name, source.nameOf(file));
       }
       for (const { file, in: place, why } of unresolved) unfollowed(source.nameOf(file), { in: place }, `${why} (${app.name}, ${tier})`);
-      for (const { file, specifier, lost } of live.imports) unfollowed(source.nameOf(file), { import: specifier }, `${lost ?? ''} (${app.name}, ${tier})`);
+      for (const { file, specifier, lost } of live.imports) unfollowed(source.nameOf(file), { import: shown(specifier) }, `${lost ?? ''} (${app.name}, ${tier})`);
       if (tier === 'build' && app.kind === 'next') baked = bakedIn(live);
     }
     for (const { file, names } of app.pages) for (const name of names) add('build', name, file);

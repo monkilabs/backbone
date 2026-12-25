@@ -4,7 +4,7 @@
  * place that declares it, through imports, re-exports and aliases; no type is
  * ever checked, so it needs no build and no types of the packages in use.
  */
-import { existsSync, lstatSync, realpathSync } from 'node:fs';
+import { existsSync, lstatSync, readdirSync, realpathSync } from 'node:fs';
 import { isBuiltin } from 'node:module';
 import path from 'node:path';
 import ts from 'typescript';
@@ -108,6 +108,8 @@ export function loadSource(root: string, entries: readonly string[], accepted: (
       const real = found && ts.sys.realpath ? ts.sys.realpath(found) : found;
       return real && inside(real) ? unconditional(specifier, from, real, OPTIONS, ts.sys) : { lost: 'the package has no such code before it is built' };
     }
+    // It is asked for, and its code is in reach: to call it a stranger's would lose what it reads.
+    if (linked === undefined && ownPackages(root).includes(name)) return { lost: 'it is a package of this repository, and it is not installed' };
     return isPackage(name, path.dirname(from)) ? {} : { lost: 'it is no file here, and no package that is installed or that a package.json asks for' };
   });
 
@@ -223,6 +225,20 @@ function linkedPackage(dir: string, name: string): string | undefined {
     if (path.dirname(at) === at) return undefined;
   }
 }
+
+/** The names of the packages in a repository, wherever its workspaces are: three levels down is `packages/group/name`. */
+const ownPackages = memo((root: string): string[] => {
+  const below = (dir: string, levels: number): string[] =>
+    readdirSync(dir, { withFileTypes: true })
+      .filter((entry) => entry.isDirectory() && entry.name !== 'node_modules' && !entry.name.startsWith('.'))
+      .flatMap(({ name }) => {
+        const at = path.join(dir, name);
+        const file = path.join(at, 'package.json');
+        const own = existsSync(file) ? (readJson(file) as { name?: unknown }).name : undefined;
+        return [...(typeof own === 'string' ? [own] : []), ...(levels > 1 ? below(at, levels - 1) : [])];
+      });
+  return below(root, 3);
+});
 
 function matches(pattern: string, specifier: string): boolean {
   const [before, after] = pattern.split('*');
