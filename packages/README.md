@@ -7,6 +7,7 @@ backbone's npm package does not ship them.
 | Package | What it is for |
 |---------|----------------|
 | [`@monkilabs/convex-kit`](convex-kit/README.md) | A strict in-memory Convex backend for tests, and helpers for errors, rate limits, unsubscribe links and alerts |
+| [`@monkilabs/e2e-kit`](e2e-kit/README.md) | Local stand-ins for Stripe, Resend, RevenueCat and Unleash, as strict as the real ones, for end-to-end tests |
 | [`@monkilabs/email-kit`](email-kit/README.md) | An email's layout, parts, plain text, unsubscribe headers and preview page, with every value escaped |
 | [`@monkilabs/eslint-config`](eslint-config/README.md) | Parts of an ESLint flat config: TypeScript, the rules of hooks, accessibility and tests, with their plugins |
 | [`@monkilabs/flags`](flags/README.md) | Unleash feature flags for Next.js that a slow or missing flag server cannot take down |
