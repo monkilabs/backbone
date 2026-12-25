@@ -79,6 +79,7 @@ describe('a no from Cloudflare', () => {
 describe('no verdict from Cloudflare', () => {
   it.each([
     ['the network is down', async () => { throw new TypeError('fetch failed'); }, 'fetch failed'],
+    ["the caller's fetch throws before it answers a promise", () => { throw new Error('no network here'); }, 'no network here'],
     ['the answer is a web page', async () => new Response('<html>', { status: 502 }), 'HTTP 502: '],
     ['the answer is empty', async () => new Response(null, { status: 200 }), 'HTTP 200: '],
     ['the answer is null', async () => Response.json(null), 'HTTP 200: '],
