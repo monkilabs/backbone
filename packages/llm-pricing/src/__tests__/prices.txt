@@ -1,0 +1,92 @@
+# Every rate of src/models.ts a second time, in the order of the table. Kept by
+# hand, from the vendors' pages: README.md, "Change a price, or add a model".
+# A new price adds lines. A line that changes or goes says that calls of the past
+# were priced wrong.
+anthropic claude-opus-5-6, from the start: input $4 per 1,000,000
+anthropic claude-opus-5-6, from the start: cachedInput $0.2 per 1,000,000
+anthropic claude-opus-5-6, from the start: cacheWrite5m $5 per 1,000,000
+anthropic claude-opus-5-6, from the start: cacheWrite1h $8 per 1,000,000
+anthropic claude-opus-5-6, from the start: output $20 per 1,000,000
+anthropic claude-opus-5-5, from the start: input $4 per 1,000,000
+anthropic claude-opus-5-5, from the start: cachedInput $0.2 per 1,000,000
+anthropic claude-opus-5-5, from the start: cacheWrite5m $5 per 1,000,000
+anthropic claude-opus-5-5, from the start: cacheWrite1h $8 per 1,000,000
+anthropic claude-opus-5-5, from the start: output $20 per 1,000,000
+anthropic claude-sonnet-5-6, from the start: input $2 per 1,000,000
+anthropic claude-sonnet-5-6, from the start: cachedInput $0.1 per 1,000,000
+anthropic claude-sonnet-5-6, from the start: cacheWrite5m $2.5 per 1,000,000
+anthropic claude-sonnet-5-6, from the start: cacheWrite1h $4 per 1,000,000
+anthropic claude-sonnet-5-6, from the start: output $10 per 1,000,000
+anthropic claude-sonnet-5-5, from the start: input $2 per 1,000,000
+anthropic claude-sonnet-5-5, from the start: cachedInput $0.1 per 1,000,000
+anthropic claude-sonnet-5-5, from the start: cacheWrite5m $2.5 per 1,000,000
+anthropic claude-sonnet-5-5, from the start: cacheWrite1h $4 per 1,000,000
+anthropic claude-sonnet-5-5, from the start: output $10 per 1,000,000
+anthropic claude-haiku-5-5, from the start: input $0.1 per 1,000,000
+anthropic claude-haiku-5-5, from the start: cachedInput $0.01 per 1,000,000
+anthropic claude-haiku-5-5, from the start: cacheWrite5m $0.125 per 1,000,000
+anthropic claude-haiku-5-5, from the start: cacheWrite1h $0.2 per 1,000,000
+anthropic claude-haiku-5-5, from the start: output $0.5 per 1,000,000
+anthropic claude-haiku-5-5, from the start, past 100,000 prompt tokens: input $0.5 per 1,000,000
+anthropic claude-haiku-5-5, from the start, past 100,000 prompt tokens: cachedInput $0.05 per 1,000,000
+anthropic claude-haiku-5-5, from the start, past 100,000 prompt tokens: cacheWrite5m $0.625 per 1,000,000
+anthropic claude-haiku-5-5, from the start, past 100,000 prompt tokens: cacheWrite1h $1 per 1,000,000
+anthropic claude-haiku-5-5, from the start, past 100,000 prompt tokens: output $2.5 per 1,000,000
+anthropic claude-haiku-4-5-20251001, from the start: input $1 per 1,000,000
+anthropic claude-haiku-4-5-20251001, from the start: cachedInput $0.1 per 1,000,000
+anthropic claude-haiku-4-5-20251001, from the start: cacheWrite5m $1.25 per 1,000,000
+anthropic claude-haiku-4-5-20251001, from the start: cacheWrite1h $2 per 1,000,000
+anthropic claude-haiku-4-5-20251001, from the start: output $5 per 1,000,000
+openai gpt-6-luna, from the start: input $0.1 per 1,000,000
+openai gpt-6-luna, from the start: cachedInput $0.01 per 1,000,000
+openai gpt-6-luna, from the start: cacheWrite30m $0.125 per 1,000,000
+openai gpt-6-luna, from the start: cacheWrite12h $0.25 per 1,000,000
+openai gpt-6-luna, from the start: output $0.5 per 1,000,000
+openai gpt-6-luna, from the start, past 272,000 prompt tokens: input $0.2 per 1,000,000
+openai gpt-6-luna, from the start, past 272,000 prompt tokens: cachedInput $0.02 per 1,000,000
+openai gpt-6-luna, from the start, past 272,000 prompt tokens: cacheWrite30m $0.25 per 1,000,000
+openai gpt-6-luna, from the start, past 272,000 prompt tokens: cacheWrite12h $0.5 per 1,000,000
+openai gpt-6-luna, from the start, past 272,000 prompt tokens: output $0.75 per 1,000,000
+openai gpt-4.1, from the start: input $2 per 1,000,000
+openai gpt-4.1, from the start: cachedInput $0.5 per 1,000,000
+openai gpt-4.1, from the start: output $8 per 1,000,000
+openai gpt-4.1-mini, from the start: input $0.4 per 1,000,000
+openai gpt-4.1-mini, from the start: cachedInput $0.1 per 1,000,000
+openai gpt-4.1-mini, from the start: output $1.6 per 1,000,000
+openai gpt-4.1-nano, from the start: input $0.1 per 1,000,000
+openai gpt-4.1-nano, from the start: cachedInput $0.025 per 1,000,000
+openai gpt-4.1-nano, from the start: output $0.4 per 1,000,000
+openai gpt-4o, from the start: input $2.5 per 1,000,000
+openai gpt-4o, from the start: cachedInput $1.25 per 1,000,000
+openai gpt-4o, from the start: output $10 per 1,000,000
+openai gpt-4o-mini, from the start: input $0.15 per 1,000,000
+openai gpt-4o-mini, from the start: cachedInput $0.075 per 1,000,000
+openai gpt-4o-mini, from the start: output $0.6 per 1,000,000
+google gemini-3.8-flash-tts, from the start: input $0.5 per 1,000,000
+google gemini-3.8-flash-tts, from the start: output $9 per 1,000,000
+google gemini-3.8-flash-tts, from 2027-01-01: input $1 per 1,000,000
+google gemini-3.8-flash-tts, from 2027-01-01: output $18 per 1,000,000
+replicate openai/gpt-5.6-luna, from the start: input $1 per 1,000,000
+replicate openai/gpt-5.6-luna, from the start: output $6 per 1,000,000
+replicate openai/gpt-4.1, from the start: input $2 per 1,000,000
+replicate openai/gpt-4.1, from the start: output $8 per 1,000,000
+replicate openai/gpt-4.1-mini, from the start: input $0.4 per 1,000,000
+replicate openai/gpt-4.1-mini, from the start: output $1.6 per 1,000,000
+replicate openai/gpt-5-nano, from the start: input $0.05 per 1,000,000
+replicate openai/gpt-5-nano, from the start: output $0.4 per 1,000,000
+replicate google/gemini-3-flash, from the start: input $0.5 per 1,000,000
+replicate google/gemini-3-flash, from the start: output $3 per 1,000,000
+replicate openai/gpt-image-2 (auto), from the start: images $0.128 per 1
+replicate openai/gpt-image-2 (low), from the start: images $0.012 per 1
+replicate openai/gpt-image-2 (medium), from the start: images $0.047 per 1
+replicate openai/gpt-image-2 (high), from the start: images $0.128 per 1
+replicate openai/gpt-image-2.5-flare (auto), from the start: images $0.25 per 1
+replicate openai/gpt-image-2.5-flare (low), from the start: images $0.012 per 1
+replicate openai/gpt-image-2.5-flare (medium), from the start: images $0.047 per 1
+replicate openai/gpt-image-2.5-flare (high), from the start: images $0.128 per 1
+replicate openai/gpt-image-2.5-flare (xhigh), from the start: images $0.25 per 1
+replicate openai/gpt-image-2.5-flare (max), from the start: images $0.5 per 1
+replicate elevenlabs/flash-v2.5, from the start: characters $0.05 per 1,000
+replicate elevenlabs/v3, from the start: characters $0.1 per 1,000
+replicate thomasmol/whisper-diarization, from the start: computeSeconds $0.000975 per 1
+replicate google/lyria-3-pro, from the start: audioFiles $0.08 per 1
