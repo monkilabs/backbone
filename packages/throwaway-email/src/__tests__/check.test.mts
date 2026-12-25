@@ -118,6 +118,26 @@ describe('checkSignUpEmail', () => {
     expect(JSON.stringify(warn.mock.calls)).not.toContain('parent@');
   });
 
+  it.each([
+    ['throws', () => { throw new Error('the log is full'); }],
+    ['rejects', async () => { throw new Error('the log is full'); }],
+  ])("lets the address through when the caller's warn %s, and tells the console", async (_what, warn) => {
+    const console_ = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const fetch = () => { throw new Error('network down'); };
+    await expect(checkSignUpEmail('parent@family-example.cz', { fetch, warn })).resolves.toBe('ok');
+    await vi.waitFor(() => expect(console_).toHaveBeenCalledTimes(1));
+    expect(console_).toHaveBeenCalledWith(
+      expect.stringContaining('lookup failed'),
+      { domain: 'family-example.cz', error: 'network down' },
+      new Error('the log is full'),
+    );
+  });
+
+  it("does not wait for the caller's warn", async () => {
+    const warn = () => new Promise<void>(() => undefined);
+    await expect(checkSignUpEmail('parent@family-example.cz', { fetch: async () => new Response('busy', { status: 503 }), warn })).resolves.toBe('ok');
+  });
+
   it('uses the global fetch and warns on the console when the caller brings neither', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
     const fetch = vi.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('network down'));

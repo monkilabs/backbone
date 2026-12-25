@@ -99,10 +99,11 @@ export async function checkMailServers(email: string, options: CheckOptions = {}
     }
     return 'noMail';
   } catch (error) {
-    warn('[throwaway-email] The mail server lookup failed; letting the address through', {
-      domain,
-      error: error instanceof Error ? error.message : String(error),
-    });
+    const message = '[throwaway-email] The mail server lookup failed; letting the address through';
+    const details = { domain, error: error instanceof Error ? error.message : String(error) };
+    // A logger that throws or rejects must not refuse the address either. It is
+    // not waited for, because one that never answers would hold up the sign-up.
+    new Promise<void>((resolve) => resolve(warn(message, details))).catch((cause: unknown) => console.warn(message, details, cause));
     return 'ok';
   }
 }

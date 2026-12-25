@@ -46,7 +46,7 @@ It answers `ok`, on purpose, for:
 
 ```ts
 await checkSignUpEmail(email, {
-  // Called when a lookup failed. console.warn by default.
+  // Called when a lookup failed. console.warn by default, and when this one throws.
   warn: (message, { domain, error }) => logger.warn(message, { domain, error }),
   // In place of the global fetch, for tests.
   fetch: fakeFetch,
