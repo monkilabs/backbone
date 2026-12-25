@@ -190,6 +190,25 @@ describe('templates/nx/.githooks/prepare-commit-msg', () => {
     expect(git({}, 'log', '-1', '--format=%B')).not.toContain('diff --git');
   });
 
+  // An agent that never wants an editor sets GIT_EDITOR=: itself, and the hook cannot tell that from git.
+  it('writes above the diff when the caller set the editor to nothing', () => {
+    commit({}, 'feat: one');
+    git({}, 'config', 'commit.verbose', 'true');
+    git({ ...CLAUDE, GIT_EDITOR: ':' }, 'commit', '-q', '--amend');
+
+    expect(trailers('AI-Session')).toHaveLength(1);
+    expect(git({}, 'log', '-1', '--format=%B')).not.toContain('diff --git');
+  });
+
+  it.each(['strip', 'whitespace'])('leaves a subject under a comment line whole with --cleanup=%s', (mode) => {
+    writeFileSync(join(repo, 'message'), '# hint\n\nfeat: x\n');
+    writeFileSync(join(repo, 'a.txt'), 'a');
+    git({}, 'add', 'a.txt');
+    git(CLAUDE, 'commit', '-q', `--cleanup=${mode}`, '-F', 'message');
+
+    expect(git({}, 'log', '-1', '--format=%B').trim()).toBe(mode === 'strip' ? 'feat: x' : '# hint\n\nfeat: x');
+  });
+
   it.each(['amend', 'reword'])('leaves the subject of a --fixup=%s: whole', (kind) => {
     commit({}, 'feat: base');
     commit({}, 'feat: person', 'b.txt');
@@ -227,6 +246,16 @@ describe('templates/nx/.githooks/prepare-commit-msg', () => {
       cwd: repo, encoding: 'utf8',
       env: { PATH: process.env['PATH'] ?? '', HOME: scratch, LC_ALL: 'en_US.UTF-8', CLAUDE_CODE_SESSION_ID: 'x', GIT_AUTHOR_NAME: 'A', GIT_AUTHOR_EMAIL: 'a@example.com', GIT_COMMITTER_NAME: 'A', GIT_COMMITTER_EMAIL: 'a@example.com' },
     });
+
+    expect(r.status, r.stderr).toBe(0);
+    expect(trailers('AI-Session')).toHaveLength(1);
+  });
+
+  it('names the session in a message that is not UTF-8', () => {
+    writeFileSync(join(repo, 'message'), Buffer.from('feat: caf\xe9\n\nWhy.\n', 'latin1'));
+    writeFileSync(join(repo, 'a.txt'), 'a');
+    git({}, 'add', 'a.txt');
+    const r = run({ ...CLAUDE, LC_ALL: 'en_US.UTF-8' }, ['commit', '-q', '-F', 'message']);
 
     expect(r.status, r.stderr).toBe(0);
     expect(trailers('AI-Session')).toHaveLength(1);

@@ -30,7 +30,16 @@ session="${AI_SESSION:-${CLAUDE_CODE_SESSION_ID:-}}"
 # as something written.
 case "$source" in '' | template) exit 0 ;; esac
 scissors=' ------------------------ >8 ------------------------$'
-[ -n "$(sed "/$scissors/,\$d" "$message" | git stripspace --strip-comments)" ] || exit 0
+written="$(LC_ALL=C sed "/$scissors/,\$d" "$message" | git stripspace --strip-comments)"
+[ -n "$written" ] || exit 0
+
+# A comment line above a subject alone. Whether git keeps the comment depends on
+# `--cleanup`, which this hook cannot see, and with it which line is the subject.
+# Taken for the body, `type: text` reads as a trailer, and ours would join it.
+newline=$'\n'
+if [[ "$written" != *"$newline$newline"* ]]; then
+  [ "$(head -n 1 "$message")" = "${written%%"$newline"*}" ] || exit 0
+fi
 
 # `--fixup=amend:` and `reword:` write the new message under the line `amend! …`,
 # where a subject of the form `type: text` reads as a trailer, and ours would
@@ -62,8 +71,12 @@ add_trailers() {
 
   # git sets GIT_EDITOR to `:` for this hook when no editor will open. Then a
   # line that starts with `#` is part of the message, and the trailers belong
-  # below it, so no line may read as a comment.
-  if [ "${GIT_EDITOR:-}" = ':' ]; then git_options=(-c $'core.commentChar=\001'); fi
+  # below it, so no line may read as a comment. An agent may set the same value
+  # itself, and git's own comments are there then: with the diff of `commit -v`
+  # under them, the trailers belong above.
+  if [ "${GIT_EDITOR:-}" = ':' ] && ! LC_ALL=C grep -q "$scissors" "$message"; then
+    git_options=(-c $'core.commentChar=\001')
+  fi
 
   # addIfDifferent: amending a commit of another session adds a second line, for
   # both wrote it, and amending one's own changes nothing. --no-divider: a line
