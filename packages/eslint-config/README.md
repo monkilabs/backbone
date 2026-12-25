@@ -81,11 +81,21 @@ Some cases that come up:
 - **ESLint's own recommended rules.** Put `js.configs.recommended` before
   `typescript`. `typescript` turns off about twenty of them for TypeScript, where
   the compiler checks the same or the rule is wrong: `no-undef` does not know
-  `JSX`, and `no-redeclare` reports an overload. If your app has some of them on
-  for TypeScript today, name those in a part of your own after `typescript`.
+  `JSX`, and `no-redeclare` reports an overload. If your app has them on for
+  TypeScript today, keep them with a part of your own after `typescript`:
+
+  ```js
+  {
+    files: typescript.files,
+    rules: Object.fromEntries(Object.entries(js.configs.recommended.rules).filter(([name]) => typescript.rules[name] === 'off')),
+  },
+  ```
+
 - **`eslint-config-next`.** It registers jsx-a11y in a wrapper of its own, so
   ESLint stops with `Cannot redefine plugin "jsx-a11y"`. Put Next's config first
-  and use its copy: `{ ...accessibility, plugins: {} }`.
+  and use its copy: `{ ...accessibility, plugins: {} }`. Next's options for
+  `alt-text` stay, so it checks images and not `<area>`, `<object>` or
+  `<input type="image">`. Set the rule's options yourself to have those too.
 
 ## Versions
 
@@ -120,10 +130,10 @@ works after `typescript`.
    `eslint-plugin-jsx-a11y`. `@nx/eslint-plugin` wants `@typescript-eslint/parser`
    itself, so an Nx app keeps that one.
 4. Print the same files again and compare. No rule may have gone, or gone from
-   `2` to `1`. Look at `tests` twice: leave it out if `require()` is an error in
+   `2` to `1` or `0`. Look at `tests` twice: leave it out if `require()` is an error in
    your tests today. A folder that is no longer read does not show here: `ignores`
-   leaves out every `build`, `out` and `coverage`, so check that none of them
-   holds source, with `git ls-files | grep -E '(^|/)(build|out|coverage)/'`.
+   leaves out every `dist`, `build`, `out` and `coverage`, so check that none of
+   them holds source: `git ls-files | grep -E '(^|/)(dist|build|out|coverage)/'`.
 5. Run the lint and fix what is new.
 
 [packages/README.md](https://github.com/monkilabs/backbone/blob/main/packages/README.md)
