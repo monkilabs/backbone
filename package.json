@@ -1,6 +1,6 @@
 {
   "name": "@monkilabs/backbone",
-  "version": "1.12.5",
+  "version": "1.12.6",
   "description": "Scaffold a production-ready monorepo, and units whose code can be rebuilt from their specs",
   "type": "module",
   "bin": {
