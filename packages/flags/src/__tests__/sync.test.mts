@@ -1,4 +1,4 @@
-import { closeSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { closeSync, lstatSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -59,6 +59,16 @@ describe('syncUnleashFlags', () => {
     expect(readFileSync(file, 'utf8')).toBe(`${JSON.stringify(snapshot, null, 2)}\n`);
   });
 
+  it('writes through a link, to the file it points to', async () => {
+    const target = path.join(dir, 'target.json');
+    writeFileSync(target, OLD);
+    symlinkSync(target, file);
+    await sync((await flagServer(json({ features: FEATURES }))).url);
+    expect(lstatSync(file).isSymbolicLink()).toBe(true);
+    expect(JSON.parse(readFileSync(target, 'utf8'))).toEqual({ version: 2, features: FEATURES });
+    expect(readdirSync(dir).sort()).toEqual(['snapshot.json', 'target.json']);
+  });
+
   it('writes version 2 and no segments or query when the server sent none', async () => {
     writeFileSync(file, OLD);
     const { url } = await flagServer(json({ features: FEATURES }));
@@ -89,10 +99,10 @@ describe('syncUnleashFlags', () => {
     ['features that are no array', json({ features: 'a detail' }), 'the answer has no features array; '],
     ['null', json(null), 'the answer has no features array; '],
     ['a string', json('a detail'), 'the answer has no features array; '],
-    ['a web page', ((_request, response) => response.end('a detail')) as ReturnType<typeof json>, 'SyntaxError: the answer is not JSON; '],
-  ])('refuses %s', async (_what, answer, message) => {
+    ['a web page', ((_request, response) => response.end('a detail')) as ReturnType<typeof json>, 'SyntaxError: the answer is not JSON; ', ', and that no proxy in front of it answers with a page of its own'],
+  ])('refuses %s', async (_what, answer, message, more = '') => {
     const error = await failure((await flagServer(answer)).url);
-    expect(error.message).toBe(`${message}check that the address is the one of the server API, which ends in /api`);
+    expect(error.message).toBe(`${message}check that the address is the one of the server API, which ends in /api${more}`);
     expect(error.tokenRejected).toBe(false);
   });
 

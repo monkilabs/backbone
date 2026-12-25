@@ -328,14 +328,27 @@ describe('a Next.js app', () => {
     // Next.js takes the signal off this request. fetch by itself waits for 5 minutes.
     const first = await visitLate();
     await first.ended;
-    expect(performance.now() - first.asked).toBeLessThan(15_000);
+    // 8 seconds, and room for a busy machine.
+    expect(performance.now() - first.asked).toBeLessThan(20_000);
 
     // Nor does it hold up the end of the server, which waits for such requests.
     const second = await visitLate();
     const exited = new Promise((resolve) => web.process.once('exit', resolve));
     web.process.kill('SIGTERM');
     await exited;
-    expect(performance.now() - second.asked).toBeLessThan(15_000);
+    expect(performance.now() - second.asked).toBeLessThan(20_000);
+  });
+
+  it('renews a cached answer from a flag server that takes longer than a page waits', async () => {
+    let answer: RequestListener = ANSWER;
+    const web = await start((await flagServer((request, response) => answer(request, response))).url);
+    running.push(web);
+    const cached = `${web.url}/cached`;
+    expect(await visit(cached)).toMatchObject({ status: 200, on: ['on-the-server'] });
+
+    const next = json(definitions('changed-since'));
+    answer = (request, response) => void setTimeout(() => next(request, response), 4_500);
+    await expect.poll(async () => (await visit(cached)).on, { timeout: 30_000, interval: 500 }).toEqual(['changed-since']);
   });
 
   it("sends the browser the provider with the build's address, and nothing of the server's half", () => {

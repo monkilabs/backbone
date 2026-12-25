@@ -58,11 +58,15 @@ one that hangs. So does every page without `revalidate`.
 | the same, and there is no snapshot | `null`: decide what your flags are then | a warning with the reason |
 | has no address (`UNLEASH_SERVER_API_URL` is not set) | the snapshot, or `null`. Nobody is asked | |
 
-- **The 3 seconds always hold.** A `signal` in `fetchOptions` can end the wait
-  sooner, not later. The request behind the page ends about as soon, though
-  Next.js takes the signal off it: it does not pile up on a flag server that
-  hangs, or hold up the end of `next start`. Next.js logs that failure itself.
-  In the edge runtime this request has no limit.
+- **A page never waits longer than 3 seconds.** A `signal` in `fetchOptions` can
+  end the wait sooner, not later. In the edge runtime, which cannot join two
+  signals, only the 3 seconds count.
+- **The request behind the page has a limit of its own.** Next.js takes the
+  signal off it. It ends once the flag server has sent nothing for 8 seconds, so
+  a slow server can still renew the answer, and one that hangs does not collect
+  open requests or hold up the end of `next start`. Next.js logs that failure
+  itself. Two cases have no limit: a server that keeps sending a byte now and
+  then, and the edge runtime.
 - **It never throws.**
 - **A missing snapshot is not remembered.** The next call looks again. One that
   was found is kept.

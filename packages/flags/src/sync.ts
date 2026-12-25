@@ -1,4 +1,4 @@
-import { mkdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { reasonOf, reasonOfStatus, reasonOfWrite } from './reason.js';
 
@@ -85,15 +85,18 @@ export async function syncUnleashFlags({
  * the build fails on that.
  */
 function replaceFile(file: string, content: string): void {
-  // In the same directory, since a rename does not cross file systems.
-  const temporary = `${file}.${process.pid}.tmp`;
+  let temporary: string | undefined;
   try {
     mkdirSync(path.dirname(file), { recursive: true });
+    // A rename would put a file in the place of a link, and leave what it points to old.
+    const target = existsSync(file) ? realpathSync(file) : file;
+    // In the same directory, since a rename does not cross file systems.
+    temporary = `${target}.${process.pid}.tmp`;
     writeFileSync(temporary, content);
-    renameSync(temporary, file);
+    renameSync(temporary, target);
   } catch (error) {
     try {
-      rmSync(temporary, { force: true });
+      if (temporary) rmSync(temporary, { force: true });
     } catch {
       // What went wrong first is what to report.
     }

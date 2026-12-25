@@ -11,11 +11,12 @@
 export const UNKNOWN = 'unknown error; its text is left out, since it can hold the token';
 const LATE = 'no full answer in time; check that the flag server is up, and that it can be reached from here';
 const NOT_THE_API = 'check that the address is the one of the server API, which ends in /api';
+const A_PAGE = `${NOT_THE_API}, and that no proxy in front of it answers with a page of its own`;
 
 const NAMES: Record<string, string> = {
   TimeoutError: LATE,
   AbortError: 'the request was called off before there was an answer',
-  SyntaxError: `the answer is not JSON; ${NOT_THE_API}`,
+  SyntaxError: `the answer is not JSON; ${A_PAGE}`,
 };
 
 /** What fetch keeps in the cause of its "fetch failed". */

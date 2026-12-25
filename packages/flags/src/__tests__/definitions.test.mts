@@ -108,6 +108,26 @@ describe('a flag server that hangs', () => {
     expect(result).toEqual(SNAPSHOT);
     expect(ms).toBeLessThan(UNLEASH_DEFINITIONS_TIMEOUT_MS - 500);
   });
+
+  it('is given up as well where signals cannot be joined, as in the edge runtime of Next.js', async () => {
+    const any = Object.getOwnPropertyDescriptor(AbortSignal, 'any')!;
+    Object.defineProperty(AbortSignal, 'any', { ...any, value: undefined });
+    try {
+      const own = { fetchOptions: { signal: new AbortController().signal } };
+      await expect(using((await flagServer(json(LIVE))).url)(own)).resolves.toEqual(LIVE);
+      const hangs = using((await silentFlagServer()).url);
+      const { result, ms } = await timed(() => hangs(own));
+      expect(result).toEqual(SNAPSHOT);
+      expect(ms).toBeLessThan(LATE);
+    } finally {
+      Object.defineProperty(AbortSignal, 'any', any);
+    }
+  });
+});
+
+it('does not throw at a signal that is none', async () => {
+  const ask = using((await flagServer(json(LIVE))).url);
+  await expect(ask({ fetchOptions: { signal: 'none' as unknown as AbortSignal } })).resolves.toEqual(SNAPSHOT);
 });
 
 describe('the time limit when the signal gets lost', () => {
@@ -127,7 +147,8 @@ describe('the time limit when the signal gets lost', () => {
     const started = performance.now();
     const answers = await Promise.all([using(silent.url)(), using((await flagServer(halfAnAnswer)).url)()]);
     expect(answers).toEqual([SNAPSHOT, SNAPSHOT]);
-    expect(performance.now() - started).toBeLessThan(10_000);
+    // 8 seconds, and room for a busy machine.
+    expect(performance.now() - started).toBeLessThan(20_000);
     expect(logged()).toContain('(TypeError, UND_ERR_HEADERS_TIMEOUT: no full answer in time; ');
     await silent.gone;
   });
@@ -139,7 +160,7 @@ describe('the time limit when the signal gets lost', () => {
     const dispatch = vi.fn((...args: unknown[]) => usual.dispatch(...args));
     await expect(using(url)({ fetchOptions: { dispatcher: { dispatch } } as object })).resolves.toEqual(LIVE);
     expect(dispatch).toHaveBeenCalledTimes(1);
-    expect(dispatch.mock.calls[0]![0]).toMatchObject({ headersTimeout: 3_000, bodyTimeout: 3_000 });
+    expect(dispatch.mock.calls[0]![0]).toMatchObject({ headersTimeout: 8_000, bodyTimeout: 8_000 });
   });
 
   it('adds nothing to the request where fetch shows no dispatcher, as in Jest', async () => {
