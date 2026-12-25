@@ -18,7 +18,7 @@ cpSync(join(root, 'src/styles.css'), join(dist, 'styles.css'));
 const modules = readdirSync(join(root, 'src'), { recursive: true })
   .filter((file) => /\.tsx?$/.test(file) && !/^(__tests__|cli)\b/.test(file))
   .map((file) => join('src', file));
-await build({
+const { metafile } = await build({
   absWorkingDir: root,
   entryPoints: modules,
   outdir: 'dist/cjs',
@@ -52,7 +52,9 @@ await build({
     },
   ],
   logLevel: 'warning',
+  metafile: true,
 });
+writeFileSync(join(dist, 'THIRD-PARTY-NOTICES.txt'), notices(metafile));
 
 writeFileSync(join(dist, 'cjs/package.json'), '{ "type": "commonjs" }\n');
 for (const file of readdirSync(dist, { recursive: true }).filter((file) => file.endsWith('.d.ts') && !/^(cjs|cli)\b/.test(file))) {
@@ -61,3 +63,17 @@ for (const file of readdirSync(dist, { recursive: true }).filter((file) => file.
   cpSync(join(dist, file), copy);
 }
 console.log(`built ${relative(process.cwd(), dist) || dist}`);
+
+/** The licence of every package whose code is in the bundles, which each asks to go with it. Throws for one that has none. */
+function notices({ outputs }) {
+  const inputs = new Set(Object.values(outputs).flatMap((output) => Object.keys(output.inputs)));
+  const folders = new Set([...inputs].flatMap((input) => input.match(/^.*node_modules\/(?:@[^/]+\/)?[^/]+/)?.[0] ?? []));
+  const each = [...folders].sort().map((folder) => {
+    const { name, version, license } = JSON.parse(readFileSync(join(root, folder, 'package.json'), 'utf8'));
+    const files = readdirSync(join(root, folder)).filter((entry) => /^(licen[cs]e|copying|notice)/i.test(entry));
+    if (files.length === 0) throw new Error(`${name} is bundled into dist/cjs and has no licence file to ship with it`);
+    const texts = files.map((file) => readFileSync(join(root, folder, file), 'utf8').trim());
+    return `${'-'.repeat(72)}\n${name} ${version}\n${license}\n\n${texts.join('\n\n')}\n`;
+  });
+  return `The CommonJS build (dist/cjs) of @monkilabs/maps has code of these packages in it.\n\n${each.join('\n')}`;
+}

@@ -9,6 +9,17 @@
   "bin": {
     "monkilabs-basemap": "dist/cli/main.js"
   },
+  "types": "./dist/index.d.ts",
+  "typesVersions": {
+    "*": {
+      "react": [
+        "./dist/react/index.d.ts"
+      ],
+      "test": [
+        "./dist/test/index.d.ts"
+      ]
+    }
+  },
   "exports": {
     ".": {
       "require": {

@@ -64,6 +64,21 @@ describe('the packed tarball', () => {
     const next = files().filter((name) => /\.js$/.test(name) && /(from|import|require)\s*\(?\s*['"]next(\/|['"])/.test(source(name)));
     expect(next).toEqual([]);
   });
+
+  // Their licences ask for it wherever the code goes. esbuild names each file it takes in, and that is what is read here, not the build's own list.
+  it('has the notice of every package whose code is in it', () => {
+    const inside = new Set(files().flatMap((name) => [...source(name).matchAll(/^\s*\/\/ (?:\S*\/)?node_modules\/((?:@[^/\s]+\/)?[^/\s]+)\//gm)].map((match) => match[1] ?? '')));
+    expect([...inside]).toEqual(expect.arrayContaining(['kdbush', 'supercluster']));
+    const notices = source('dist/THIRD-PARTY-NOTICES.txt');
+    for (const name of inside) {
+      expect(notices).toContain(`\n${name} ${JSON.parse(readFileSync(path.join(PACKAGE, 'node_modules', name, 'package.json'), 'utf8')).version}\n`);
+      expect(notices).toContain(readFileSync(path.join(PACKAGE, 'node_modules', name, 'LICENSE'), 'utf8').trim());
+    }
+  });
+
+  it('has no fonts, icons or pictures, which would need theirs', () => {
+    expect([...new Set(files().map((name) => path.extname(name)))].sort()).toEqual(['.css', '.js', '.json', '.md', '.ts', '.txt']);
+  });
 });
 
 // Before React is installed.
@@ -118,6 +133,38 @@ describe('the React part', () => {
     const script = `const { registerMapRuntime } = require('@monkilabs/maps'); const { fake } = require('@monkilabs/maps/test');
       registerMapRuntime({ workerUrl: '/worker.mjs' }); require('@monkilabs/maps/react'); console.log(fake.workerUrl);`;
     expect(ok('node', ['-r', './stand-in.cjs', '-e', script]).trim()).toBe('/worker.mjs');
+  });
+});
+
+describe('its types', () => {
+  beforeAll(() => ['@types/react', '@types/react-dom', '@types/geojson', 'csstype'].forEach(link));
+
+  // Every entry, and every way TypeScript has of finding one.
+  it.each([
+    ['node10', 'commonjs'],
+    ['node10', 'esnext'],
+    ['nodenext', 'nodenext'],
+    ['bundler', 'esnext'],
+  ])('are found with moduleResolution %s, module %s', (moduleResolution, module) => {
+    const probe = path.join(app, `probe-${moduleResolution}-${module}.ts`);
+    writeFileSync(
+      probe,
+      `import { basemapStyle, type MapPoi } from '@monkilabs/maps';
+       import { PoiMap, useMapLibre } from '@monkilabs/maps/react';
+       import { fake } from '@monkilabs/maps/test';
+       const poi: MapPoi = { id: 'a', name: 'A', lat: 50, lng: 10 };
+       // Of the types, not of \`any\`: each of these is an error only when they were found.
+       // @ts-expect-error
+       basemapStyle(1);
+       // @ts-expect-error
+       useMapLibre(1);
+       // @ts-expect-error
+       fake.webgl = 1;
+       export { poi, PoiMap };`,
+    );
+    const tsc = path.join(PACKAGE, 'node_modules/typescript/bin/tsc');
+    const { out } = run('node', [tsc, '--noEmit', '--strict', '--skipLibCheck', '--jsx', 'react-jsx', '--target', 'es2022', '--moduleResolution', moduleResolution, '--module', module, probe]);
+    expect(out).toBe('');
   });
 });
 
