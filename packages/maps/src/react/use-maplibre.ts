@@ -32,8 +32,10 @@ export interface UseMapLibreOptions {
   /**
    * Adds the app's sources, images and layers over the basemap. Called when
    * the map has its style, whether or not its tiles have come, and again after
-   * every restyle, which takes them all away. When it fails, the map stays
-   * without them and the error is logged.
+   * every restyle, which takes the sources and layers away but leaves the
+   * images (`map.hasImage`). When it fails, the map stays without them and the
+   * error is logged. Calls never overlap: while one still waits for something,
+   * the next is held back, and then starts without the layers of the last.
    */
   install?: (map: MlMap, restyled: boolean) => void | Promise<void>;
   /** Hears what MapLibre could not do, such as load a tile. Default: the console. */
@@ -48,7 +50,7 @@ export interface UseMapLibreOptions {
 export interface MapLibre {
   /** The map, as soon as it has its style: its tiles, fonts and icons may still be on their way, or never come. */
   map: MlMap | null;
-  /** Whether `install` is done with the style the map has. */
+  /** Whether `install` is done with the style given now. False from the very render that brings a new one. */
   ready: boolean;
   /** Why there is no map: the device has no WebGL 2, the worker's file is missing, or MapLibre refused the style. */
   error: Error | null;
@@ -74,19 +76,31 @@ function reloadBasemap(map: MlMap): void {
   }
 }
 
+interface State {
+  map: MlMap | null;
+  /** The style that has all of the app's layers, null while they are missing. */
+  finished: StyleSpecification | null;
+  error: Error | null;
+}
+
+const NO_MAP: State = { map: null, finished: null, error: null };
+
 interface Live {
   map: MlMap;
   /** The style it has, or is changing into. */
   style: StyleSpecification;
-  /** The last style that got the app's layers. */
+  /** The last style the app's layers were asked for. */
   dressed: StyleSpecification | null;
-  dressing: Promise<void>;
+  /** How many times they were. */
+  calls: number;
+  /** The last call of `install`, and those it waits for, until they are over. */
+  dressing: Promise<void> | null;
 }
 
 /** A MapLibre map in a React component: built with its element, restyled in place, taken down with it. */
 export function useMapLibre(options: UseMapLibreOptions): MapLibre {
   const { container, style } = options;
-  const [state, setState] = useState<MapLibre>({ map: null, ready: false, error: null });
+  const [{ map, finished, error }, setState] = useState(NO_MAP);
   const latest = useRef(options);
   useLayoutEffect(() => {
     latest.current = options;
@@ -101,11 +115,11 @@ export function useMapLibre(options: UseMapLibreOptions): MapLibre {
     registerMapRuntime();
 
     const giveUp = (cause: unknown) => {
-      const error = cause instanceof Error ? cause : new Error(String(cause));
-      console.error('[maps] there is no map', error);
+      const reason = cause instanceof Error ? cause : new Error(String(cause));
+      console.error('[maps] there is no map', reason);
       // MapLibre leaves the canvas it could not draw on, and it takes the keyboard's focus.
       container.replaceChildren();
-      setState({ map: null, ready: false, error });
+      setState({ ...NO_MAP, error: reason });
     };
 
     let map: MlMap;
@@ -117,7 +131,7 @@ export function useMapLibre(options: UseMapLibreOptions): MapLibre {
     }
     if (bbox) map.setTransformConstrain(constrainToBbox(map, bbox));
     if (northUp) holdNorthUp(map);
-    const current: Live = { map, style: first, dressed: null, dressing: Promise.resolve() };
+    const current: Live = { map, style: first, dressed: null, calls: 0, dressing: null };
     live.current = current;
 
     const stopReconnect = onReconnect(() => reloadBasemap(map));
@@ -151,7 +165,7 @@ export function useMapLibre(options: UseMapLibreOptions): MapLibre {
 
     return () => {
       takeDown();
-      setState({ map: null, ready: false, error: null });
+      setState(NO_MAP);
     };
   }, [container, drawable]);
 
@@ -159,7 +173,7 @@ export function useMapLibre(options: UseMapLibreOptions): MapLibre {
     const current = live.current;
     if (!current || !style || current.style === style) return;
     current.style = style;
-    setState((was) => ({ ...was, ready: false }));
+    setState((was) => ({ ...was, finished: null }));
     current.map.setStyle(style);
     // MapLibre changes what differs at once, and says so by `style.load`. Without any style yet, it is still loading this one.
     if (current.dressed === style || !current.map.getStyle()) return;
@@ -170,27 +184,38 @@ export function useMapLibre(options: UseMapLibreOptions): MapLibre {
 
   /** Puts the app's layers on the style the map has now. */
   function dress(current: Live): void {
-    const { map, style } = current;
+    const { map, style, dressing: earlier } = current;
     const restyled = current.dressed !== null;
+    const call = (current.calls += 1);
+    const isLast = () => live.current === current && current.calls === call && current.dressed === current.style;
     current.dressed = style;
-    setState({ map, ready: false, error: null });
+    setState({ map, finished: null, error: null });
     current.dressing = (async () => {
+      if (earlier) {
+        // Two at once would add the same sources, and the layers that stay could be those of the style before.
+        await earlier;
+        if (!isLast()) return;
+        // It went on after its own style was gone. What it added to this one goes too.
+        map.setStyle(style);
+      }
       try {
         await latest.current.install?.(map, restyled);
-      } catch (error) {
-        console.error('[maps] the layers over the basemap could not be added', error);
+      } catch (cause) {
+        // One that fails for a style or a map that is gone took no layers from anybody.
+        if (isLast()) console.error('[maps] the layers over the basemap could not be added', cause);
       }
-    })();
-    finish(current);
-  }
-
-  /** Says the map is ready once the layers are on, unless it has been given another style or taken down since. */
-  function finish(current: Live): void {
-    const { map, style, dressing } = current;
-    void dressing.then(() => {
-      if (live.current === current && current.style === style) setState({ map, ready: true, error: null });
+    })().then(() => {
+      if (current.calls === call) current.dressing = null;
+      finish(current);
     });
   }
 
-  return state;
+  /** Says the map is ready once the layers are on, unless it is changing into another style or was taken down. */
+  function finish(current: Live): void {
+    const { map, style, dressed, dressing } = current;
+    if (live.current === current && dressed === style && !dressing) setState({ map, finished: style, error: null });
+  }
+
+  // Not kept as a flag: the effects of the commit that brings a new style run when the layers are gone, before any state can say so.
+  return { map, ready: finished !== null && finished === style, error };
 }

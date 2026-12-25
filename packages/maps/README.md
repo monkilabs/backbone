@@ -128,8 +128,12 @@ return <div className="map"><div ref={setContainer} /><MapAttribution /></div>;
 ```
 
 - `map` is there as soon as it has its style, whether or not its tiles have come.
-  `ready` says that `install` is done, and is false again while the style changes.
-  `error` says why there is no map: no WebGL 2, no worker, or a style MapLibre refused.
+  `ready` says that `install` is done with the `style` you pass now: it is false from
+  the render that brings a new one until your layers are on that. `error` says why
+  there is no map: no WebGL 2, no worker, or a style MapLibre refused.
+- `install` may wait for something, such as an icon. When the style changes meanwhile,
+  it is called again once it has ended, and only the last call's layers stay. An icon
+  stays on the map through a change of style: add it only if `!map.hasImage(id)`.
 - `options`, `bbox` and `northUp` are read as the map is built. To change one, give
   the element a new `key`.
 - The map stays north up and flat; `northUp: false` lets it turn and tilt.

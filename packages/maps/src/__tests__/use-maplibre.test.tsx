@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act, cleanup, render } from '@testing-library/react';
-import type { StyleSpecification } from 'maplibre-gl';
-import { StrictMode, useState } from 'react';
+import type { Map as MlMap, StyleSpecification } from 'maplibre-gl';
+import { StrictMode, useEffect, useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useMapLibre, type MapLibre, type UseMapLibreOptions } from '../react/use-maplibre.js';
 import { fake, resetMapLibre } from '../test/index.js';
@@ -12,9 +12,13 @@ const night = styleOf('night');
 const bbox = { west: 10, south: 50, east: 10.2, north: 50.1 };
 
 let seen: MapLibre;
+/** What the app's own effects are given, one entry for each commit. */
+let commits: Array<{ style?: string; ready: boolean }> = [];
 function Host(props: Omit<UseMapLibreOptions, 'container'> & { elementKey?: string }) {
   const [container, setContainer] = useState<HTMLDivElement | null>(null);
   seen = useMapLibre({ ...props, container });
+  const { ready } = seen;
+  useEffect(() => void commits.push({ style: props.style?.name, ready }));
   return <div key={props.elementKey} ref={setContainer} />;
 }
 const settle = () => act(async () => {});
@@ -24,7 +28,10 @@ const theMap = () => {
   return map;
 };
 
-beforeEach(() => resetMapLibre());
+beforeEach(() => {
+  resetMapLibre();
+  commits = [];
+});
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
@@ -79,6 +86,141 @@ describe('useMapLibre', () => {
     expect(seen).toMatchObject({ map, ready: true });
     expect(install.mock.calls.map(([, restyled]) => restyled)).toEqual([false, true]);
     expect(map.getStyle()?.layers).toMatchObject([{ id: 'own' }]);
+  });
+
+  it('is not ready for the effects of the commit that brings a new style, which find the layers gone', async () => {
+    const { rerender } = render(<Host style={day} install={() => {}} />);
+    await settle();
+    for (const style of [night, day]) {
+      commits = [];
+      rerender(<Host style={style} install={() => new Promise((done) => setTimeout(done, 5))} />);
+      expect(commits[0]).toEqual({ style: style.name, ready: false });
+      await act(() => new Promise((done) => setTimeout(done, 20)));
+      expect(commits.at(-1)).toEqual({ style: style.name, ready: true });
+      expect(commits.filter(({ ready }) => ready)).toHaveLength(1);
+    }
+  });
+
+  describe('with an install that waits for something', () => {
+    /** Loads an icon, then adds the layers in the colour the theme had when it was called. */
+    function slow() {
+      const calls: Array<{ colour: string; restyled: boolean; loaded: () => void; failed: (error: Error) => void }> = [];
+      const install = (colour: string) => async (map: MlMap, restyled: boolean) => {
+        await new Promise<void>((loaded, failed) => calls.push({ colour, restyled, loaded, failed }));
+        if (map.getSource('own')) throw new Error('Source "own" already exists.');
+        map.addSource('own', { type: 'geojson', data: '/own.json' });
+        map.addLayer({ id: `own in ${colour}`, type: 'circle', source: 'own' });
+      };
+      return { calls, install };
+    }
+    const layers = () => theMap().getStyle()?.layers.map(({ id }) => id);
+
+    it('ends with the layers of the last style, however many came while it waited', async () => {
+      const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+      const { calls, install } = slow();
+      const { rerender } = render(<Host style={day} install={install('day')} />);
+      await settle();
+      rerender(<Host style={night} install={install('night')} />);
+      await settle();
+      rerender(<Host style={styleOf('dusk')} install={install('dusk')} />);
+      await settle();
+      // One at a time, and none for a style that is already gone.
+      expect(calls).toMatchObject([{ colour: 'day', restyled: false }]);
+      await act(async () => calls[0]?.loaded());
+      expect(seen.ready).toBe(false);
+      expect(calls.slice(1)).toMatchObject([{ colour: 'dusk', restyled: true }]);
+      expect(layers()).toEqual([]);
+      await act(async () => calls[1]?.loaded());
+      expect(layers()).toEqual(['own in dusk']);
+      expect(seen).toEqual({ map: theMap(), ready: true, error: null });
+      expect(log).not.toHaveBeenCalled();
+    });
+
+    it('does not count one that fails for a style that is gone', async () => {
+      const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+      const { calls, install } = slow();
+      const { rerender } = render(<Host style={day} install={install('day')} />);
+      await settle();
+      rerender(<Host style={night} install={install('night')} />);
+      await settle();
+      await act(async () => calls[0]?.failed(new Error('no such icon')));
+      await act(async () => calls[1]?.loaded());
+      expect(layers()).toEqual(['own in night']);
+      expect(log).not.toHaveBeenCalled();
+    });
+
+    it('still adds them when the style that comes while it waits is the same one again', async () => {
+      const { calls, install } = slow();
+      const { rerender } = render(<Host style={day} install={install('day')} />);
+      await settle();
+      rerender(<Host style={night} install={install('night')} />);
+      await settle();
+      rerender(<Host style={styleOf('night')} install={install('night')} />);
+      await settle();
+      await act(async () => calls[0]?.loaded());
+      expect(seen.ready).toBe(false);
+      await act(async () => calls[1]?.loaded());
+      expect(calls).toHaveLength(2);
+      expect(layers()).toEqual(['own in night']);
+      expect(seen.ready).toBe(true);
+    });
+
+    it('leaves a style alone that MapLibre is still building, and is not ready before that has its layers', async () => {
+      const { calls, install } = slow();
+      const dusk = styleOf('dusk');
+      const { rerender } = render(<Host style={dusk} install={install('dusk')} />);
+      await settle();
+      await act(async () => calls[0]?.loaded());
+      rerender(<Host style={day} install={install('day')} />);
+      await settle();
+      rerender(<Host style={night} install={install('night')} />);
+      await settle();
+      // It cannot always change what differs. Then it starts over, and has no style meanwhile.
+      const map = theMap();
+      const setStyle = vi.spyOn(map, 'setStyle').mockReturnValue(map);
+      const getStyle = vi.spyOn(map, 'getStyle').mockReturnValue(undefined);
+      rerender(<Host style={dusk} install={install('dusk')} />);
+      await settle();
+      await act(async () => calls[1]?.loaded());
+      expect(setStyle.mock.calls).toEqual([[dusk]]);
+      expect(calls).toHaveLength(2);
+      expect(seen.ready).toBe(false);
+      setStyle.mockRestore();
+      getStyle.mockRestore();
+      map.setStyle(dusk);
+      await settle();
+      await act(async () => calls[2]?.loaded());
+      expect(layers()).toEqual(['own in dusk']);
+      expect(seen.ready).toBe(true);
+    });
+
+    it('is not ready in a style it had before, while MapLibre builds that again', async () => {
+      const { rerender } = render(<Host style={day} />);
+      await settle();
+      const map = theMap();
+      vi.spyOn(map, 'setStyle').mockReturnValue(map);
+      vi.spyOn(map, 'getStyle').mockReturnValue(undefined);
+      rerender(<Host style={night} />);
+      rerender(<Host style={day} />);
+      await settle();
+      expect(seen).toEqual({ map, ready: false, error: null });
+    });
+
+    it('leaves a map alone that is gone by then', async () => {
+      const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+      const { calls, install } = slow();
+      const { rerender } = render(<Host style={day} install={install('day')} elementKey="a" />);
+      await settle();
+      rerender(<Host style={day} install={install('day')} elementKey="b" />);
+      await settle();
+      await act(async () => calls[0]?.failed(new Error('the map is gone')));
+      expect(seen.ready).toBe(false);
+      await act(async () => calls[1]?.loaded());
+      expect(calls.map(({ restyled }) => restyled)).toEqual([false, false]);
+      expect(layers()).toEqual(['own in day']);
+      expect(seen).toEqual({ map: theMap(), ready: true, error: null });
+      expect(log).not.toHaveBeenCalled();
+    });
   });
 
   it('restyles while the tiles of the style before are still on their way', async () => {
