@@ -1,0 +1,62 @@
+{
+  "name": "@monkilabs/throwaway-email",
+  "version": "1.0.0",
+  "description": "Refuse throwaway email addresses at sign-up: an open list of over 10,000 domains, and a DNS check for the new ones no list has yet",
+  "type": "commonjs",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./dns": {
+      "types": "./dist/dns.d.ts",
+      "default": "./dist/dns.js"
+    },
+    "./list": {
+      "types": "./dist/list.d.ts",
+      "default": "./dist/list.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "typesVersions": {
+    "*": {
+      "dns": [
+        "./dist/dns.d.ts"
+      ],
+      "list": [
+        "./dist/list.d.ts"
+      ]
+    }
+  },
+  "sideEffects": false,
+  "scripts": {
+    "build": "node -e \"fs.rmSync('dist', { recursive: true, force: true })\" && tsc -p tsconfig.build.json",
+    "typecheck": "tsc --noEmit && tsc -p tsconfig.build.json --noEmit",
+    "test": "vitest run",
+    "update-list": "node scripts/update-list.mjs",
+    "prepublishOnly": "npm run build"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.7",
+    "typescript": "^5.0.0",
+    "vitest": "^4.1.12"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "files": [
+    "dist/"
+  ],
+  "license": "MIT",
+  "publishConfig": {
+    "access": "public"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/monkilabs/backbone.git",
+    "directory": "packages/throwaway-email"
+  },
+  "author": "MonkiLabs <hello@monkilabs.com>"
+}

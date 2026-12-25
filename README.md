@@ -484,6 +484,6 @@ node <path-to-backbone>/bin/cli.mjs my-app --preset fullstack
 
 `npm run dev` and `npm run test:watch` rebuild and rerun the tests as you edit. Every merge to `main` publishes a new version to npm, with the bump taken from the commit types (`.github/workflows/publish.yml`).
 
-[`packages/repo-tools`](packages/repo-tools/README.md) is a second npm package, `@monkilabs/repo-tools`: the scripts an Nx repository runs in CI and its git hooks. It has its own dependencies, checks and version, and nothing in backbone uses it.
+[`packages/`](packages/README.md) holds other npm packages: scripts and checks several apps share. Each has its own dependencies, checks and version, and nothing in backbone uses them.
 
 CI also runs a **scaffold smoke test** (`.github/workflows/scaffold-smoke.yml`, [docs/scaffold-smoke.md](docs/scaffold-smoke.md)). It scaffolds real projects from the packed CLI and installs, lints, type-checks, tests and builds them, so a template change that breaks generated repos fails the pull request.
