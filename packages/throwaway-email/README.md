@@ -18,7 +18,7 @@ import { checkSignUpEmail } from '@monkilabs/throwaway-email';
 
 const verdict = await checkSignUpEmail(email);
 if (verdict !== 'ok') {
-  // 'throwaway' or 'noMail': ask for another address.
+  // 'throwaway', 'noMail' or 'malformed': ask for another address.
 }
 ```
 
@@ -32,6 +32,7 @@ existing account should sign in as before.
 | `ok` | Everything else, including the cases below |
 | `throwaway` | The domain is on the list, or its mail goes to a throwaway service |
 | `noMail` | The domain does not exist, or cannot receive mail |
+| `malformed` | The text is not one plain address such as `jo@example.com` |
 
 It answers `ok`, on purpose, for:
 
@@ -40,10 +41,15 @@ It answers `ok`, on purpose, for:
 - **Names reserved for testing** (`example.com`, `*.test`, `*.example`, …), so
   end-to-end tests can sign up. No code can reach one, so such an account can
   never be verified.
-- **A malformed address**, which your own validation refuses. That has to happen
-  on the server: a caller can skip the form. Text with two addresses in it, such as
-  `a@x.com (b@y.com)`, counts as the last one here, and a mail service may read it
-  another way.
+
+`malformed` is strict, because a caller can skip your form. A mail service also
+delivers to `Jo <jo@example.com>` or `jo@(work)example.com`, and each has its own
+idea of what else it accepts, so a check that guesses along lets some through. A
+name around the address, a comment, a second address, a quoted local part, an
+invisible character or a domain without a dot are all refused. Spaces around the
+address are not, so trim it before you store it. A domain in another script counts
+in its ASCII form (`bücher.example` is `xn--bcher-kva.example`), for which the
+runtime needs `URL`; without it, such an address is `malformed`.
 
 ## Options
 
@@ -74,8 +80,8 @@ takes one or two milliseconds.
 ```ts
 import { emailDomain, isThrowawayDomain } from '@monkilabs/throwaway-email/list';
 
-const domain = emailDomain(email);
-const listed = domain !== null && isThrowawayDomain(domain);
+const domain = emailDomain(email); // null: malformed, the same rule as above
+const refused = domain === null || isThrowawayDomain(domain);
 ```
 
 ## Where it runs
