@@ -22,8 +22,11 @@ export const THROWAWAY_MAIL_HOSTS: readonly string[] = [
   'mailnesia.com',
 ];
 
-/** `noMail`: the domain cannot receive mail at all, so a sign-up code could never reach it. */
-export type EmailVerdict = 'ok' | 'throwaway' | 'noMail';
+/**
+ * `noMail`: the domain cannot receive mail at all, so a sign-up code could never
+ * reach it. `malformed`: not one plain address (see `emailDomain`).
+ */
+export type EmailVerdict = 'ok' | 'throwaway' | 'noMail' | 'malformed';
 
 export interface CheckOptions {
   /** Told when the lookup failed and the address was let through. Never gets the address, only its domain. */
@@ -83,8 +86,8 @@ async function lookup(domain: string, type: 'MX' | 'A' | 'AAAA', fetchImpl: type
 export async function checkMailServers(email: string, options: CheckOptions = {}): Promise<EmailVerdict> {
   const { fetch: fetchImpl = fetch, warn = (message, details) => console.warn(message, details) } = options;
   const domain = emailDomain(email);
-  // Malformed: the sign-up's own validation refuses it.
-  if (!domain || isReservedForTesting(domain)) return 'ok';
+  if (domain === null) return 'malformed';
+  if (isReservedForTesting(domain)) return 'ok';
   try {
     const mx = await lookup(domain, 'MX', fetchImpl);
     if (mx.Status === NXDOMAIN) return 'noMail';

@@ -50,9 +50,13 @@ describe('basemapStyle', () => {
     expect(ids(['buildings'])).not.toContain('buildings');
   });
 
-  it('credits OpenStreetMap', () => {
-    const source = basemapStyle(base).sources[BASEMAP_SOURCE];
-    expect(source).toMatchObject({ attribution: expect.stringContaining('https://www.openstreetmap.org/copyright') });
+  // MapLibre's control credits only the sources drawn at the current zoom, and far out that is one of the two alone.
+  it('credits OpenStreetMap at every zoom, with one extract and with two', () => {
+    for (const far of [undefined, farTilesUrl]) {
+      const sources = Object.values(basemapStyle({ ...base, farTilesUrl: far }).sources);
+      expect(sources).toHaveLength(far ? 2 : 1);
+      for (const source of sources) expect(source).toMatchObject({ attribution: expect.stringContaining('https://www.openstreetmap.org/copyright') });
+    }
   });
 
   it('draws each of two extracts in its own zooms, and nothing twice', () => {

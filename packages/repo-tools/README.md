@@ -74,7 +74,8 @@ A step where `pipefail` would be wrong says so in its `run:` block:
 verify-npm-audit [--report <file>] [--allowlist <file>] [--today YYYY-MM-DD]
 ```
 
-`npm-audit-allowlist.json`, beside `package-lock.json`:
+`npm-audit-allowlist.json`, beside `package-lock.json`. It has to exist: with
+nothing to accept, it is `{ "advisories": [] }`.
 
 ```json
 {
@@ -135,7 +136,8 @@ env-manifest [--check] [--out <file>] [--config <file>]
 
 It writes `env-manifest.json`, to be committed. Whoever sets the variables, on a
 server or in a secret store, can compare that list with it before a deploy
-misses a key.
+misses a key. Its first line names the script in your `package.json` that runs the
+command, so add the script before you write the file, or `--check` calls it stale.
 
 ```json
 {

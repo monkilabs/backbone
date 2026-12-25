@@ -56,7 +56,9 @@ so that last month's usage is not priced with today's price by accident.
 | `computeSeconds` | Seconds of the vendor's machine |
 
 Each token goes into one of them. Vendors count differently: OpenAI's
-`input_tokens` has the cached ones in it, Anthropic's does not.
+`input_tokens` has the cached ones in it, Anthropic's does not. The examples below
+use the names of OpenAI's Responses API. Its Chat Completions API says
+`prompt_tokens`, `prompt_tokens_details` and `completion_tokens` for the same.
 
 Report all that the model is billed for, a 0 included: `{ input: 900 }` for a model
 with a rate for `output` is `invalid-usage`, not the price of a call without an

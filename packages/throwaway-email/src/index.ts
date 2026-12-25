@@ -7,11 +7,12 @@ export { emailDomain, isThrowawayDomain, THROWAWAY_EMAIL_DOMAINS } from './list.
 
 /**
  * Whether sign-up may use this address: first the list, which needs no
- * network, then the domain's mail servers over DNS. A malformed address is
- * `ok`, because the sign-up's own validation refuses it.
+ * network, then the domain's mail servers over DNS. Text that is not one plain
+ * address is `malformed`: nobody can say where a mail service would take it.
  */
 export async function checkSignUpEmail(email: string, options: CheckOptions = {}): Promise<EmailVerdict> {
   const domain = emailDomain(email);
-  if (domain && isThrowawayDomain(domain)) return 'throwaway';
+  if (domain === null) return 'malformed';
+  if (isThrowawayDomain(domain)) return 'throwaway';
   return checkMailServers(email, options);
 }

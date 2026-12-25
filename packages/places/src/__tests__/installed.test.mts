@@ -155,16 +155,19 @@ it('does what the README says, by the README\'s own code', () => {
     { day: 'saturday', ...slots('10:00', '10:00') },
     { day: 'sunday', ...slots('08:00', '12:30 13:00') },
   ];
+  // A query that names its fields answers null for one the document lacks.
+  const sparse = [{ day: 'monday', slots: null }, { day: 'tuesday', ...slots('08:00', '24:00') }];
   const doc = { _id: 'v1', name: 'Old Mill', slug: { current: 'old-mill' }, location: { geopoint: { lat: 1, lng: 2 } }, openingHours: { regular }, images: [{ _key: 'a', url: 'a.jpg' }], hidden: true };
   expect(
     answers(
       'documents',
       `import type { Weekday } from '@monkilabs/places';
-       interface VenueHours { regular?: { day: Weekday; isClosed?: boolean; is24Hours?: boolean; slots?: { open: string; close: string }[] }[]; timezone?: string; notes?: string }
+       interface VenueHours { regular?: { day: Weekday; isClosed?: boolean; is24Hours?: boolean; slots?: { open: string; close: string }[] | null }[] | null; timezone?: string; notes?: string }
        interface VenueDocument { _id: string; name: string; slug: { current: string }; location?: { geopoint?: { lat: number; lng: number } }; openingHours?: VenueHours; images?: { _key: string; url: string }[]; hidden?: boolean }
        ${documents}
        const doc = ${JSON.stringify(doc)} as VenueDocument;
-       console.log(JSON.stringify([recordOf(doc), recordOf({ ...doc, location: {} })]));`,
+       const hours = (regular: VenueHours['regular']) => recordOf({ ...doc, openingHours: { regular } })?.source?.openingHours;
+       console.log(JSON.stringify([recordOf(doc), recordOf({ ...doc, location: {} }), hours(null), hours(${JSON.stringify(sparse)} as VenueHours['regular'])]));`,
     ),
   ).toEqual([
     {
@@ -188,6 +191,8 @@ it('does what the README says, by the README\'s own code', () => {
       override: { retired: true },
     },
     null,
+    { days: {} },
+    { days: { tuesday: [{ open: '08:00', close: '24:00' }] } },
   ]);
 });
 

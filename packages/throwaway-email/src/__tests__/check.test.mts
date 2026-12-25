@@ -33,11 +33,41 @@ afterEach(() => {
 });
 
 describe('the list', () => {
-  it('reads the domain of an address, or none', () => {
-    expect(emailDomain('Parent@Mail.Example.COM. ')).toBe('mail.example.com');
-    expect(emailDomain('"a@b"@example.com')).toBe('example.com');
-    expect(emailDomain('no-at-here')).toBeNull();
-    expect(emailDomain('nobody@localhost')).toBeNull();
+  it.each([
+    ['jo@example.com', 'example.com'],
+    ['Parent@Mail.Example.COM. ', 'mail.example.com'],
+    ["o'brien+news.letter_1/x=y@my-shop.co.uk", 'my-shop.co.uk'],
+    ['josé@example.com', 'example.com'],
+    ['jo@xn--bcher-kva.example', 'xn--bcher-kva.example'],
+    // DNS and the list know the ASCII form only.
+    ['jo@Bücher.example', 'xn--bcher-kva.example'],
+    ['jo@例え.テスト', 'xn--r8jz45g.xn--zckzah'],
+    ['jo@mailinator\u3002com', 'mailinator.com'],
+    ['jo@ｍａｉｌｉｎａｔｏｒ．com', 'mailinator.com'],
+  ])('reads the domain of %j', (address, domain) => {
+    expect(emailDomain(address)).toBe(domain);
+  });
+
+  // Mail services deliver to most of these, and not all to the same place.
+  it.each([
+    '', 'no-at-here', '@example.com', 'jo@', 'jo@localhost', 'jo@.example.com', 'jo@example..com', 'jo@example.com..',
+    'Jo <jo@example.com>', '<jo@example.com>', 'jo@example.com (Jo)', 'jo@(x)example.com', 'jo@example(x).com', 'jo@example .com',
+    'jo@example.com;', 'jo@example.com,x@y.com', 'jo@example.com (me@home)', 'jo@@example.com', '"a@b"@example.com', '"a b"@example.com',
+    'mailto:jo@example.com', 'jo@example.com?subject=x', 'jo@example.com/', 'jo@[192.0.2.1]', 'jo@192.0.2.1', 'jo@\uff11', 'jo@exa_mple.com',
+    'jo@example.com\u0000', 'jo@exam\u00adple.com', 'jo@exam\u200bple.com', 'j\u200bo@example.com', 'jo@example.com\r\nBcc: x@y.com',
+    `${'a'.repeat(250)}@example.com`, `jo@${'a'.repeat(64)}.com`,
+  ])('has no domain for %j, which is not one plain address', async (text) => {
+    expect(emailDomain(text)).toBeNull();
+    const { fetch } = dns({});
+    await expect(checkSignUpEmail(text, { fetch })).resolves.toBe('malformed');
+    await expect(checkMailServers(text, { fetch })).resolves.toBe('malformed');
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it('answers at once for hostile input', () => {
+    const start = performance.now();
+    for (const text of [`jo@${'.'.repeat(1e6)}a`, `${'@'.repeat(1e6)}`, `jo@${'a-'.repeat(1e6)}`, `${' '.repeat(1e6)}x`]) expect(emailDomain(text)).toBeNull();
+    expect(performance.now() - start).toBeLessThan(500);
   });
 
   it('knows throwaway domains and their subdomains', () => {
@@ -156,10 +186,18 @@ describe('checkSignUpEmail', () => {
     await expect(checkSignUpEmail('parent@notexample.com', { fetch })).resolves.toBe('noMail');
   });
 
-  it("leaves a malformed address to the sign-up's own validation", async () => {
+  it('finds a listed domain however it is written', async () => {
     const { fetch } = dns({});
-    await expect(checkSignUpEmail('not-an-address', { fetch })).resolves.toBe('ok');
+    for (const address of ['jo@MAILINATOR.com', 'jo@x.mailinator\uff61com', 'jo@yah\u00f3o.com']) {
+      await expect(checkSignUpEmail(address, { fetch })).resolves.toBe('throwaway');
+    }
     expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it('asks DNS for the ASCII form of a domain', async () => {
+    const { fetch, asked } = dns({ 'xn--mller-kva.example-shop.de MX': { Answer: [{ type: MX, data: '10 mx.example.net.' }] } });
+    await expect(checkSignUpEmail('jo@müller.example-shop.de', { fetch })).resolves.toBe('ok');
+    expect(asked).toEqual(['xn--mller-kva.example-shop.de MX']);
   });
 });
 
