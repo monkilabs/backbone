@@ -1,0 +1,136 @@
+import { spawnSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import vm from 'node:vm';
+import { afterAll, beforeAll, expect, it } from 'vitest';
+
+// The packed tarball, installed into an app, and loaded the ways an app loads it.
+
+const PACKAGE = fileURLToPath(new URL('../..', import.meta.url));
+const TSC = path.join(PACKAGE, 'node_modules', 'typescript', 'bin', 'tsc');
+const NAMES = [
+  'IMPORTED',
+  'LANGUAGES',
+  'MAX_DROP',
+  'WEEKDAYS',
+  'canLeave',
+  'changeOf',
+  'changesNothing',
+  'hiddenChanges',
+  'isPosition',
+  'isRetired',
+  'overrideOf',
+  'placeOf',
+  'planImport',
+  'sourceHash',
+  'upsertOf',
+  'valuesOf',
+  'wholePosition',
+];
+
+let temp: string;
+let app: string;
+let installed: string;
+
+function run(command: string, args: string[], cwd = app): string {
+  // Without what an npm script or a git hook around this suite sets.
+  const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => !/^(npm_|GIT_|NODE_OPTIONS$)/i.test(name)));
+  const r = spawnSync(command, args, { cwd, encoding: 'utf8', env });
+  if (r.error) throw r.error;
+  if (r.status !== 0) throw new Error(`${command} ${args.join(' ')} exited ${r.status}\n${r.stdout}\n${r.stderr}`);
+  return r.stdout;
+}
+
+function node(file: string, source: string): unknown {
+  writeFileSync(path.join(app, file), source);
+  return JSON.parse(run(process.execPath, [file]));
+}
+
+beforeAll(() => {
+  temp = realpathSync(mkdtempSync(path.join(tmpdir(), 'places ')));
+  app = path.join(temp, 'an app');
+  mkdirSync(app);
+  run('npm', ['run', 'build'], PACKAGE);
+  run('npm', ['pack', '--ignore-scripts', '--pack-destination', temp], PACKAGE);
+  writeFileSync(path.join(app, 'package.json'), '{ "name": "app", "private": true }');
+  const tarball = readdirSync(temp).find((name) => name.endsWith('.tgz'))!;
+  run('npm', ['install', '--no-audit', '--no-fund', '--offline', path.join(temp, tarball)]);
+  installed = path.join(app, 'node_modules', '@monkilabs', 'places');
+}, 120_000);
+
+afterAll(() => {
+  if (temp) rmSync(temp, { recursive: true, force: true });
+});
+
+it('ships compiled code, its types, the README and the licence, and depends on nothing', () => {
+  const files = readdirSync(installed, { recursive: true, encoding: 'utf8' }).filter((file) => path.extname(file) !== '' || file === 'LICENSE');
+  expect(files.filter((file) => !/^dist\/[a-z-]+(\.d\.ts|\.js)$/.test(file)).sort()).toEqual(['LICENSE', 'README.md', 'package.json']);
+  expect(readdirSync(path.join(app, 'node_modules')).filter((name) => !name.startsWith('.'))).toEqual(['@monkilabs']);
+});
+
+it('loads with require, as Jest loads it in a CommonJS app', () => {
+  expect(node('app.cjs', `console.log(JSON.stringify(Object.keys(require('@monkilabs/places')).sort()));`)).toEqual(NAMES);
+});
+
+it('loads with import, by name', () => {
+  expect(
+    node(
+      'app.mjs',
+      `import { ${NAMES.join(', ')} } from '@monkilabs/places';
+       const source = { name: 'Old Mill', lat: 10, lng: 20 };
+       const override = overrideOf(source, { name: 'The Mill', retired: false }, false, ['name']);
+       console.log(JSON.stringify([placeOf({ place: 'mill', source, override }), upsertOf({ origin: IMPORTED, source }, source), LANGUAGES.length, WEEKDAYS.length]));`,
+    ),
+  ).toEqual([{ id: 'mill', name: 'The Mill', lat: 10, lng: 20 }, 'same', 3, 7]);
+});
+
+it.each([
+  ['a bundler', { module: 'esnext', moduleResolution: 'bundler' }, 'consumer.ts'],
+  ['Node ESM', { module: 'nodenext', moduleResolution: 'nodenext' }, 'consumer.mts'],
+  ['CommonJS and the resolution without `exports`', { module: 'commonjs', moduleResolution: 'node10' }, 'consumer.ts'],
+])('has types for %s', (_what, options, file) => {
+  writeFileSync(
+    path.join(app, file),
+    `import { overrideOf, placeOf, type OpeningHours, type Photo, type PlaceProposal, type PlaceRecord, type PlaceValues, type Position } from '@monkilabs/places';
+     interface Venue extends PlaceValues { photos: Photo[]; openingHours?: OpeningHours }
+     const FIELDS = ['name', 'openingHours', 'lat', 'lng'] as const;
+     type Row = PlaceRecord<Venue, (typeof FIELDS)[number], 'import' | 'guest'>;
+     export const correct = (row: Row, wanted: Venue): Row => ({ ...row, override: overrideOf(row.source, { ...wanted, retired: false }, row.gone !== undefined, FIELDS) });
+     export const firstPhoto = (row: Row): string | undefined => placeOf(row).photos[0]?.url;
+     export const openOn = (row: Row): number | undefined => placeOf(row).openingHours?.days.friday?.length;
+     // An app adds its own fields to a proposal, and one that has no pin yet is said to have none.
+     export interface Find extends PlaceProposal { photo: string }
+     export const pin = (find: Find): Position => find;
+     export const looked = (proposal: PlaceProposal<Partial<Position>>): number | undefined => proposal.lat;
+     // @ts-expect-error -- such a proposal is not a position
+     export const unknown = (proposal: PlaceProposal<Partial<Position>>): Position => proposal;
+     // @ts-expect-error -- a photograph says whose it is, or that nobody knows
+     export const photo: Photo = { id: 'a', url: 'https://photos.example/a.jpg' };
+     // @ts-expect-error -- photographs are not among the fields this app corrects
+     export const row: Row['override'] = { photos: [] };\n`,
+  );
+  const compilerOptions = { ...options, target: 'es2022', lib: ['es2022'], strict: true, noEmit: true, types: [], skipLibCheck: false };
+  writeFileSync(path.join(app, 'tsconfig.json'), JSON.stringify({ compilerOptions, files: [file] }));
+  run(process.execPath, [TSC, '-p', '.']);
+});
+
+it('needs the language alone, as in Convex, a browser or an edge function', () => {
+  // An empty realm: no Node module, no `process`, no Web API.
+  const context = vm.createContext({});
+  const load = (file: string): Record<string, unknown> => {
+    const module = { exports: {} as Record<string, unknown> };
+    const require = (id: string) => {
+      if (!id.startsWith('./')) throw new Error(`${file} needs ${id}`);
+      return load(path.join(path.dirname(file), id));
+    };
+    vm.runInContext(`(function (exports, require, module) {${readFileSync(file, 'utf8')}\n})`, context)(module.exports, require, module);
+    return module.exports;
+  };
+  const planImport = load(path.join(installed, 'dist', 'index.js'))['planImport'] as (...args: unknown[]) => { change: unknown[]; after: unknown[] };
+  const mill = { name: 'Old Mill', lat: 10, lng: 20 };
+  const rows = [{ place: 'mill', origin: 'import', source: mill, override: { lat: 10.5 } }];
+  const plan = planImport({ places: [{ ...mill, id: 'mill', lng: 21 }], retired: [] }, rows, { at: 1, fields: ['lat', 'lng'] });
+  expect(JSON.parse(JSON.stringify(plan.after))).toEqual([{ place: 'mill', origin: 'import', source: { ...mill, lng: 21 }, override: { lat: 10.5, lng: 20 } }]);
+});
