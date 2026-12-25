@@ -401,10 +401,12 @@ async function addCiScripts(outDir: string): Promise<void> {
  * to a commit —
  * `ci.yml` (read-only: nx affected lint/typecheck/coverage/build, coverage
  * held to main's baseline by the shared coverage-ratchet, each unit's spec
- * held to its acceptance tests by the shared spec-check, the
+ * held to its acceptance tests by the shared spec-check, its record looked over
+ * by unit-record, the
  * production-dependency audit, then `e2e.yml`), `e2e.yml` (the Playwright job
  * as a reusable workflow, gated by the shared e2e-gate), `coverage-baseline.yml`
- * (the ratchet, committed on main after the merge), `cache-maintenance.yml`
+ * (the ratchet, committed on main after the merge, then the unit records),
+ * `cache-maintenance.yml`
  * (deletes a closed PR's caches, prunes superseded ones, keeps the Playwright
  * browsers warm on main), `pin-check.yml` (every action pinned to a commit),
  * `tag.yml` (semver + draft release), `pr-title.yml` (the conventional

@@ -96,6 +96,7 @@ export async function generateNxWorkspace(
     // that is not executable).
     await chmod(join(outDir, '.githooks', 'pre-commit'), 0o755).catch(() => undefined);
     await chmod(join(outDir, '.githooks', 'pre-push'), 0o755).catch(() => undefined);
+    await chmod(join(outDir, '.githooks', 'prepare-commit-msg'), 0o755).catch(() => undefined);
     await chmod(join(outDir, 'scripts', 'sync-env-local.sh'), 0o755).catch(() => undefined);
   }
 
