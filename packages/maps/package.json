@@ -1,6 +1,6 @@
 {
   "name": "@monkilabs/maps",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "One map for web apps: MapLibre GL over your own Protomaps extract, day and night, with an accessible React map of places and a CLI that cuts, uploads and checks the extract",
   "type": "module",
   "sideEffects": [

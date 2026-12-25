@@ -74,7 +74,8 @@ A step where `pipefail` would be wrong says so in its `run:` block:
 verify-npm-audit [--report <file>] [--allowlist <file>] [--today YYYY-MM-DD]
 ```
 
-`npm-audit-allowlist.json`, beside `package-lock.json`:
+`npm-audit-allowlist.json`, beside `package-lock.json`. It has to exist: with
+nothing to accept, it is `{ "advisories": [] }`.
 
 ```json
 {

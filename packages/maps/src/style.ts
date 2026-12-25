@@ -79,7 +79,8 @@ export function basemapStyle({
   };
   let stack = basemap();
   if (farTilesUrl) {
-    sources[BASEMAP_FAR_SOURCE] = { type: 'vector', url: `pmtiles://${farTilesUrl}` };
+    // The same credit: MapLibre's control shows it for the sources in use only, and once.
+    sources[BASEMAP_FAR_SOURCE] = { type: 'vector', url: `pmtiles://${farTilesUrl}`, attribution };
     const far = basemap().map((layer) => ({
       ...layer,
       id: `far-${layer.id}`,
