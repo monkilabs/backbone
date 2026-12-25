@@ -72,9 +72,10 @@ function npmPackage(name: string, version = '1.0.0', extra: object = {}): Files 
 
 /**
  * An npm that answers `npm view` from this table: the versions, or an error
- * code. `refusals` are what it says to `npm publish`, by directory.
+ * code. `refusals` are what it says to `npm publish`, by directory, and `later`
+ * is the table once somebody has tried to publish.
  */
-function registry(versions: Record<string, string[] | string>, log = '/dev/null', refusals: Record<string, string> = {}): string {
+function registry(versions: Record<string, string[] | string>, log = '/dev/null', refusals: Record<string, string> = {}, later = versions): string {
   return `#!${process.execPath}
 const [command, name] = process.argv.slice(2);
 require('fs').appendFileSync(${JSON.stringify(log)}, process.argv.slice(2).join(' ') + ' in ' + require('path').basename(process.cwd()) + '\\n');
@@ -82,7 +83,8 @@ if (command === 'whoami') console.log('someone');
 const refusal = command === 'publish' && ${JSON.stringify(refusals)}[require('path').basename(process.cwd())];
 if (refusal) { console.error(refusal); process.exit(1); }
 if (command !== 'view') process.exit(0);
-const known = ${JSON.stringify(versions)}[name] ?? 'E404';
+const tried = require('fs').readFileSync(${JSON.stringify(log)}, 'utf8').includes('publish ');
+const known = (tried ? ${JSON.stringify(later)} : ${JSON.stringify(versions)})[name] ?? 'E404';
 // One version is a string, not a list.
 if (Array.isArray(known)) console.log(JSON.stringify(known.length === 1 ? known[0] : known));
 else { console.log(known && JSON.stringify({ error: { code: known } })); process.exit(1); }
@@ -166,12 +168,12 @@ describe('Choose the packages', () => {
 describe('Publish', () => {
   const step = findStep(workflow, 'Publish');
 
-  function publish(npm: Record<string, string[] | string>, refusal?: string) {
+  function publish(npm: Record<string, string[] | string>, refusal?: string, later = npm) {
     const { dir } = repository(npmPackage('alpha'));
     const log = path.join(scratchDir('packages-log-'), 'log');
     const r = runStep(step, {
       cwd: path.join(dir, 'packages', 'alpha'),
-      fakes: { npm: registry(npm, log, refusal === undefined ? {} : { alpha: refusal }) },
+      fakes: { npm: registry(npm, log, refusal === undefined ? {} : { alpha: refusal }, later) },
       env: { PACKAGE: 'alpha', GITHUB_ACTIONS: 'true' },
     });
     return { ...r, published: readFileSync(log, 'utf8').includes('publish --ignore-scripts --access public in alpha') };
@@ -190,11 +192,19 @@ describe('Publish', () => {
   });
 
   // What npm 11 says, when `npm view` still gave an older answer.
+  const OVER = 'npm error 403 Forbidden - PUT https://registry.npmjs.org/@demo%2falpha - You cannot publish over the previously published versions: 1.0.0.';
   it.each([
-    'npm error 403 Forbidden - PUT https://registry.npmjs.org/@demo%2falpha - You cannot publish over the previously published versions: 1.0.0.',
-    'npm error Cannot implicitly apply the "latest" tag because previously published version 1.0.1 is higher than the new version 1.0.0.',
-  ])('ends well when npm finds out only at the publish: %s', (refusal) => {
-    expect(publish({ '@demo/alpha': ['0.9.0'] }, refusal)).toMatchObject({ code: 0, published: true, out: expect.stringContaining('::notice::') });
+    [OVER, ['0.9.0', '1.0.0']],
+    ['npm error Cannot implicitly apply the "latest" tag because previously published version 1.0.1 is higher than the new version 1.0.0.', ['0.9.0', '1.0.1']],
+  ])('ends well when npm finds out only at the publish: %s', (refusal, later) => {
+    const r = publish({ '@demo/alpha': ['0.9.0'] }, refusal, { '@demo/alpha': later });
+    expect(r).toMatchObject({ code: 0, published: true, out: expect.stringContaining('::notice::') });
+  });
+
+  it('warns when npm refuses a version as published before and does not list it, as after an unpublish', () => {
+    const r = publish({ '@demo/alpha': ['0.9.0'] }, OVER);
+    expect(r).toMatchObject({ code: 0, published: true, out: expect.stringContaining('::warning::npm refused @demo/alpha@1.0.0 as published before') });
+    expect(r.out).not.toContain('::notice::');
   });
 
   it('fails on any other refusal, and says what npm must trust', () => {

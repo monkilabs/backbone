@@ -174,8 +174,9 @@ function publish(name) {
   const pkg = manifest(dir);
   // Runs on main overlap, so another one may have published this version, or a
   // higher one that holds this change too, since `plan` asked.
+  const there = () => ['published', 'superseded'].includes(npmState(pkg));
   const done = () => console.log(`::notice::npm has ${pkg.name}@${pkg.version} or a higher version by now; nothing to publish.`);
-  if (['published', 'superseded'].includes(npmState(pkg))) return done();
+  if (there()) return done();
 
   const { status, stdout, stderr, error } = spawnSync('npm', ['publish', '--ignore-scripts', '--access', 'public'], { cwd: dir, encoding: 'utf8' });
   if (error) throw error;
@@ -184,8 +185,14 @@ function publish(name) {
   if (status === 0) return;
   // npm's answer above can be a few minutes old. Its refusals of a version it
   // has, and of one below the highest, both speak of the "previously published
-  // version".
-  if (/previously published version/i.test(stdout + stderr)) return done();
+  // version". It also refuses for good a version that somebody unpublished.
+  if (/previously published version/i.test(stdout + stderr)) {
+    if (there()) return done();
+    return console.log(
+      `::warning::npm refused ${pkg.name}@${pkg.version} as published before, but does not list it. If it was published a moment ago, all is well. ` +
+        `If it was unpublished, npm never takes that version again, so this change reaches no app until the version is raised.`,
+    );
+  }
   // npm checks a trusted publisher only at publish time, and refuses a mismatch
   // as a 404 or an authentication error.
   throw new Problem(
