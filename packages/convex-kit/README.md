@@ -8,6 +8,7 @@ your files.
 |--------|-------------------|
 | [`@monkilabs/convex-kit/testing`](#testing) | A strict in-memory backend: tests run your real functions against your real schema |
 | [`…/errors`](#errors-and-eslint) and `…/eslint` | Refusals with a code a client can translate, and the lint rule that asks for one |
+| [`…/unsubscribe`](#unsubscribe) | Signed tokens for the unsubscribe link of an email |
 | [`…/rate-limit`](#rate-limit) | The arithmetic of a fixed-window rate limit |
 | [`…/seeding`](#seeding) | The guard that keeps a seed on a local backend |
 | [`…/timing`](#timing) | Constant-time comparison, and an answer that takes as long either way |
@@ -181,6 +182,31 @@ import { codedErrorSyntax } from '@monkilabs/convex-kit/eslint';
 
 ESLint replaces a rule's whole list when a later block sets it again. Spread this
 into the list you have.
+
+## unsubscribe
+
+An unsubscribe link has to work for as long as the email exists, without a
+sign-in. So no token expires, and a format you have mailed can never be dropped.
+There are two:
+
+| Format | Carries | Sign | Read |
+|--------|---------|------|------|
+| `<JSON>.<signature>`, both base64url | Any payload | `signToken(secret, payload)` | `readToken(secrets, token, read)` |
+| `<kind>.<id>.<16 hex digits>` | A kind of recipient and an id | `signShortToken(secret, kind, id)` | `readShortToken(secrets, token, kinds)` |
+
+```ts
+import { readToken, signToken } from '@monkilabs/convex-kit/unsubscribe';
+
+const token = await signToken(secret, { v: 1, id: userId, list: 'news' });
+const payload = await readToken(secret, token, (json) => payloadSchema.safeParse(json).data ?? null);
+```
+
+Reading answers null for a token that is malformed or not yours. `read` gets the
+JSON of a token with a good signature and turns it into your payload, or null. It
+must go on accepting what older versions of your app signed.
+
+The secret is always an argument. To replace one, sign with the new and read with
+`[newSecret, oldSecret]`. An empty secret throws.
 
 ## rate-limit
 

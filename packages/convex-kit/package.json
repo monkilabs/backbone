@@ -54,6 +54,16 @@
         "default": "./dist/cjs/eslint.js"
       }
     },
+    "./unsubscribe": {
+      "import": {
+        "types": "./dist/esm/unsubscribe.d.ts",
+        "default": "./dist/esm/unsubscribe.js"
+      },
+      "require": {
+        "types": "./dist/cjs/unsubscribe.d.ts",
+        "default": "./dist/cjs/unsubscribe.js"
+      }
+    },
     "./rate-limit": {
       "import": {
         "types": "./dist/esm/rateLimit.d.ts",
@@ -102,6 +112,9 @@
       ],
       "eslint": [
         "dist/cjs/eslint.d.ts"
+      ],
+      "unsubscribe": [
+        "dist/cjs/unsubscribe.d.ts"
       ],
       "rate-limit": [
         "dist/cjs/rateLimit.d.ts"
