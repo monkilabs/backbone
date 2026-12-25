@@ -1,0 +1,185 @@
+# @monkilabs/convex-kit
+
+Helpers for apps on [Convex](https://www.convex.dev). None of them registers a
+function or defines a table: those stay in your app, because Convex names them by
+your files.
+
+| Import | What it gives you |
+|--------|-------------------|
+| [`@monkilabs/convex-kit/testing`](#testing) | A strict in-memory backend: tests run your real functions against your real schema |
+
+```bash
+npm install @monkilabs/convex-kit
+```
+
+There is no import without a path, so a function never bundles the test backend.
+
+## testing
+
+```ts
+// convex/__tests__/fakeConvex.ts
+import { createFakeConvex } from '@monkilabs/convex-kit/testing';
+import schema from '../schema';
+
+export const fakeConvex = createFakeConvex({ schema });
+```
+
+```ts
+// convex/__tests__/orders.test.ts
+import * as orders from '../orders';
+import { fakeConvex } from './fakeConvex';
+
+it('lists only the orders of the signed-in user', async () => {
+  const t = fakeConvex({ functions: { orders } });
+  const ada = t.insert('users', { name: 'Ada' });
+  t.insert('orders', { user: t.insert('users', { name: 'Bob' }), cents: 500 });
+  await t.run(orders.place, { cents: 100 }, { userId: ada });
+  expect(await t.run(orders.mine, {}, { userId: ada })).toMatchObject([{ user: ada, cents: 100 }]);
+});
+```
+
+Your functions import `./_generated/server` and `./_generated/api`. Map both to
+their stand-ins, in Jest:
+
+```ts
+moduleNameMapper: {
+  '/_generated/server$': '@monkilabs/convex-kit/testing/server',
+  '/_generated/api$': '@monkilabs/convex-kit/testing/api',
+},
+```
+
+### What you get
+
+| `t.` | |
+|------|---|
+| `run(fn, args, { userId, sessionId })` | Runs a query, mutation or action. Signed out without a `userId` |
+| `actionContext({ userId })` | The context for code that is no function definition, such as an `httpAction` handler |
+| `insert(table, row)`, `upload(file)` | Seeds a row, or a stored file: a `Blob`, or only `{ size, contentType }` |
+| `patch(id, fields)`, `delete(id)` | Changes a row between two calls. A field given as `undefined` is removed |
+| `rows(table)`, `doc(id)` | Copies of what is stored |
+| `scheduled` | Every `runAfter` and `runAt` that was not cancelled: `{ id, name, args, delayMs or runAt }`. Nothing runs by itself |
+| `transactions` | What each query and mutation read |
+| `register(name, value)` | Adds a function, a module or a stub after the start |
+
+`functions` names what `ctx.runQuery` and its siblings can call:
+`{ orders, 'mail/send': jest.fn() }`. A call to anything else fails, and says so.
+
+`isPublic(fn)` and `kindOf(fn)` tell what a definition is, for a suite that goes
+through every function of the app.
+
+### What it refuses, as Convex does
+
+- a document, an argument or a result that does not match its validator;
+- a value that is no Convex value (a `Date`, a `Map`, `undefined` in an array),
+  also as an index bound or in a `filter`. `undefined` itself may be a bound: it
+  stands for a missing field;
+- an index the schema does not have, and index fields out of order;
+- a query object or an index range builder used twice (`q.eq(…); return q;`),
+  `withIndex` anywhere but first, and `order` twice;
+- a page cursor from another query, a time computed anew among its bounds
+  included;
+- a write in a query, a write to a system table, and a user table read through
+  `db.system`;
+- a new value for `_id` or `_creationTime`;
+- an id of another table, or one that was never issued;
+- a transaction that reads more than 32,000 documents, 16 MiB or 4,096 index
+  ranges. Documents a `filter` rejects count too.
+
+A mutation that throws leaves nothing behind: no row, no file, no scheduled call.
+What an action did beside it stays, such as a file it stored. When a mutation has
+ended, thrown or returned, a write or a schedule it did not wait for is refused.
+Mutations that run at once take turns. `undefined` fields are dropped wherever a
+value crosses from one function to another. An error crosses as Convex delivers
+it: a `ConvexError` with its `data`, anything else with its message alone.
+
+`paginate` answers `isDone: false` as long as rows are left in the index range,
+also when the `filter` will reject them all. So the last page can be empty, as in
+Convex.
+
+It is stricter than Convex in four more things. The first two hide a test that
+proves nothing:
+
+- `undefined` inside an argument of `t.run`. Convex would drop it, so
+  `t.run(patchRow, { id, fields: { paidAt: undefined } })` changes nothing. Use
+  `t.patch`.
+- Reading `db.query(table)` after a step whose result nothing used:
+  `if (mine) q.filter(…); return q.collect();` reads the whole table.
+- A write to a row that a running mutation wrote and may still take back, from the
+  test or from an action beside it. Convex would run one of the two again. The
+  mutation that called the running one is refused such a write too, until that one
+  has ended.
+- A patch with `_id` or `_creationTime` as `undefined`, which `convex-test` ignores.
+
+`readLimits: false` and `convexErrors: false` switch the read limits and the
+delivery of errors off, for the app or for one backend.
+
+### What it does not check
+
+So a green suite says nothing about these:
+
+- a missing `await` in front of a write or a schedule that is made before the
+  function ends: here it is done, in Convex it may not be;
+- `setTimeout` and `fetch` in a query or a mutation, which Convex refuses;
+- `Date.now()` in a query or a mutation. In Convex it stands still while the
+  function runs;
+- the limits on writes, on the files a mutation stores or reads, on scheduled
+  calls, on a document's size, depth and number of fields, and on time;
+- `transactionLimits` and `useStaleSnapshot` in a call of `ctx.runQuery` or
+  `ctx.runMutation`, which it ignores;
+- a second `paginate` in one function, which Convex refuses;
+- a query handed to the scheduler, which Convex refuses;
+- the content of a file: its `sha256` is made up, and different for each file.
+
+Text and vector search, arithmetic in `filter` (`q.add` and the like), and
+`endCursor`, `maximumRowsRead` and `maximumBytesRead` of `paginate` throw
+"not supported yet". `ctx.meta`, `ctx.auth.signJwt`, `ctx.db.table()` and
+`ctx.db.vars` are missing.
+
+### With `@convex-dev/auth`
+
+The library ships ES modules only, so a CommonJS Jest cannot load it, and apps
+mock it. Hand the mocks over, and each backend gives them the library's
+behaviour on its own rows:
+
+```ts
+import { getAuthSessionId, getAuthUserId, invalidateSessions } from '@convex-dev/auth/server';
+
+export const fakeConvex = createFakeConvex({ schema, auth: { getAuthUserId, getAuthSessionId, invalidateSessions } });
+```
+
+## Where it runs
+
+In Convex's own runtime, Node.js 22 or newer, and browsers. `testing` is for Jest
+and Vitest. `import` and `require` both work, and each gets the matching build of
+`convex`, so `instanceof ConvexError` holds. The only peer dependency is `convex`
+1.48 or newer.
+
+## Move an app to it
+
+Take one area at a time. Each is a change of its own.
+
+### The test backend
+
+For an app with its own `fakeConvex` and mocks of `_generated`:
+
+1. Replace the body of your `fakeConvex` file with the six lines from
+   [testing](#testing), and delete the mocks of `_generated/server` and
+   `_generated/api`. Point `moduleNameMapper` at the stand-ins. The suites keep
+   their imports.
+2. Run them. What fails is one of these:
+   - **`args.fields.x is undefined`**: a helper that patches a row through
+     arguments. Use `t.patch(id, fields)`.
+   - **`system tables are read-only`**: a helper that deletes a stored file with
+     `ctx.db.delete`. Use `t.delete(id)`.
+   - **`is not a supported Convex type`**: a wrapper around a helper of yours that
+     returns a `Map`. Return its entries.
+   - **`expects a Blob`**: a `{ size: 1 }` that stands for a file. Store a real one.
+   - **`read too much in one transaction`**: a function that reads past Convex's
+     limits, which it would in production.
+   - **An error without its class or its own properties**: a test that expects
+     more of an error than crosses a call. Expect what the caller really gets.
+   - **An exact list of `scheduled`**: each call now has an `id`. File addresses
+     start with `https://storage.test/`.
+
+[packages/README.md](https://github.com/monkilabs/backbone/blob/main/packages/README.md)
+says how the package is checked and released.

@@ -1,0 +1,87 @@
+{
+  "name": "@monkilabs/convex-kit",
+  "version": "1.0.0",
+  "description": "Helpers for Convex apps: a strict in-memory backend for tests, error codes, unsubscribe tokens, rate-limit arithmetic, and guards for seeds, files and personal data",
+  "type": "commonjs",
+  "exports": {
+    "./testing": {
+      "import": {
+        "types": "./dist/esm/testing/index.d.ts",
+        "default": "./dist/esm/testing/index.js"
+      },
+      "require": {
+        "types": "./dist/cjs/testing/index.d.ts",
+        "default": "./dist/cjs/testing/index.js"
+      }
+    },
+    "./testing/server": {
+      "import": {
+        "types": "./dist/esm/testing/server.d.ts",
+        "default": "./dist/esm/testing/server.js"
+      },
+      "require": {
+        "types": "./dist/cjs/testing/server.d.ts",
+        "default": "./dist/cjs/testing/server.js"
+      }
+    },
+    "./testing/api": {
+      "import": {
+        "types": "./dist/esm/testing/api.d.ts",
+        "default": "./dist/esm/testing/api.js"
+      },
+      "require": {
+        "types": "./dist/cjs/testing/api.d.ts",
+        "default": "./dist/cjs/testing/api.js"
+      }
+    },
+    "./package.json": "./package.json"
+  },
+  "typesVersions": {
+    "*": {
+      "testing": [
+        "dist/cjs/testing/index.d.ts"
+      ],
+      "testing/server": [
+        "dist/cjs/testing/server.d.ts"
+      ],
+      "testing/api": [
+        "dist/cjs/testing/api.d.ts"
+      ]
+    }
+  },
+  "sideEffects": false,
+  "scripts": {
+    "build": "node -e \"fs.rmSync('dist', { recursive: true, force: true })\" && tsc -p tsconfig.build.json && tsc -p tsconfig.esm.json && node -e \"fs.writeFileSync('dist/esm/package.json', JSON.stringify({ type: 'module' }) + '\\n')\"",
+    "typecheck": "tsc --noEmit && tsc -p tsconfig.build.json --noEmit && tsc -p tsconfig.esm.json --noEmit",
+    "test": "vitest run",
+    "prepublishOnly": "npm run build"
+  },
+  "peerDependencies": {
+    "convex": "^1.48.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.7",
+    "convex": "^1.51.2",
+    "esbuild": "^0.27.7",
+    "eslint": "^10.17.0",
+    "jest": "^30.5.2",
+    "typescript": "^5.0.0",
+    "vitest": "^4.1.12"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "files": [
+    "dist/"
+  ],
+  "license": "MIT",
+  "publishConfig": {
+    "access": "public"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/monkilabs/backbone.git",
+    "directory": "packages/convex-kit"
+  },
+  "author": "MonkiLabs <hello@monkilabs.com>"
+}

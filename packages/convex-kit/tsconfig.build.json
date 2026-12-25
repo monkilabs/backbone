@@ -1,0 +1,14 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "rootDir": "src",
+    "outDir": "dist/cjs",
+    "declaration": true,
+    "noEmit": false,
+    // Web APIs only: with Node's types left out, `process`, `Buffer` or a
+    // `node:` import is an error here.
+    "types": []
+  },
+  "include": ["src/**/*"],
+  "exclude": ["src/__tests__"]
+}

@@ -1,0 +1,11 @@
+{
+  // The same source as ES modules. Both are needed: `convex/values` has an ESM
+  // and a CommonJS build with a ConvexError of its own in each, so this package
+  // must load the one the app loads.
+  "extends": "./tsconfig.build.json",
+  "compilerOptions": {
+    "module": "ES2022",
+    "moduleResolution": "bundler",
+    "outDir": "dist/esm"
+  }
+}
