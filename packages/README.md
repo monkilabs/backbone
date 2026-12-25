@@ -6,6 +6,7 @@ backbone's npm package does not ship them.
 
 | Package | What it is for |
 |---------|----------------|
+| [`@monkilabs/convex-kit`](convex-kit/README.md) | A strict in-memory Convex backend for tests, and helpers for errors, rate limits, unsubscribe links and alerts |
 | [`@monkilabs/places`](places/README.md) | One model of a place, and the rules of an import that never undoes a correction |
 | [`@monkilabs/repo-tools`](repo-tools/README.md) | The scripts an Nx repository runs in CI and its git hooks |
 | [`@monkilabs/throwaway-email`](throwaway-email/README.md) | Refuse throwaway email addresses at sign-up |
