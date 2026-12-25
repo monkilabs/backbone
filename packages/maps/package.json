@@ -1,0 +1,96 @@
+{
+  "name": "@monkilabs/maps",
+  "version": "1.0.0",
+  "description": "One map for web apps: MapLibre GL over your own Protomaps extract, day and night, with an accessible React map of places and a CLI that cuts, uploads and checks the extract",
+  "type": "module",
+  "sideEffects": [
+    "**/*.css"
+  ],
+  "bin": {
+    "monkilabs-basemap": "dist/cli/main.js"
+  },
+  "exports": {
+    ".": {
+      "require": {
+        "types": "./dist/cjs/index.d.ts",
+        "default": "./dist/cjs/index.js"
+      },
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./react": {
+      "require": {
+        "types": "./dist/cjs/react/index.d.ts",
+        "default": "./dist/cjs/react/index.js"
+      },
+      "types": "./dist/react/index.d.ts",
+      "default": "./dist/react/index.js"
+    },
+    "./test": {
+      "require": {
+        "types": "./dist/cjs/test/index.d.ts",
+        "default": "./dist/cjs/test/index.js"
+      },
+      "types": "./dist/test/index.d.ts",
+      "default": "./dist/test/index.js"
+    },
+    "./styles.css": "./dist/styles.css",
+    "./package.json": "./package.json"
+  },
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "prepublishOnly": "npm run build"
+  },
+  "dependencies": {
+    "@protomaps/basemaps": "^5.7.2",
+    "@types/geojson": "^7946.0.16",
+    "supercluster": "^9.1.0"
+  },
+  "peerDependencies": {
+    "maplibre-gl": "^6.19.0",
+    "pmtiles": "^4.5.0",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0"
+  },
+  "peerDependenciesMeta": {
+    "react": {
+      "optional": true
+    },
+    "react-dom": {
+      "optional": true
+    }
+  },
+  "devDependencies": {
+    "@maplibre/maplibre-gl-style-spec": "^27.0.0",
+    "@testing-library/react": "^16.3.3",
+    "@types/node": "^22.20.7",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "esbuild": "^0.28.2",
+    "jsdom": "^29.1.1",
+    "maplibre-gl": "^6.23.1",
+    "pmtiles": "^4.5.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "typescript": "^5.0.0",
+    "vitest": "^4.1.12"
+  },
+  "engines": {
+    "node": ">=22.5.0"
+  },
+  "files": [
+    "dist/"
+  ],
+  "license": "MIT",
+  "publishConfig": {
+    "access": "public"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/monkilabs/backbone.git",
+    "directory": "packages/maps"
+  },
+  "author": "MonkiLabs <hello@monkilabs.com>"
+}
