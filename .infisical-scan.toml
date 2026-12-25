@@ -37,4 +37,10 @@ regexes = [
   '''SECRET = 'c2VjcmV0LXZhbHVl''',
   # src/__tests__/db-setup.test.ts: the pattern a generated key must match.
   '''toMatch\(/\^-----BEGIN PRIVATE KEY----- \.\+''',
+  # packages/convex-kit/src/__tests__/unsubscribe.test.mts: three unsubscribe
+  # tokens for made-up ids, signed with that test's own phrase, "a-secret-only-
+  # for-this-test". They pin the format, so they cannot be made at run time.
+  '''token: 'eyJ2IjoxLCJraW5kIjoidXNlciIsImlkIjoiazU3YWJjIiwiY2F0IjoiYWxsIiwibG9jIjoiY3MifQ\.''',
+  '''token: 'eyJ2IjoxLCJraW5kIjoid2FpdGxpc3QiLCJpZCI6IsW-bHXFpW91xI1rw70_Pn4iLCJjYXQiOiJtYXJrZXRpbmcifQ\.''',
+  '''token: 'lead\.k57abc\.6ff5d586afb02b45''',
 ]
