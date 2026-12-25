@@ -44,7 +44,7 @@ export const TEMPLATE_VERSIONS = {
   // status supabase-js reports, whose error classes changed within 2.x
   // (2.110 reports a 5xx as AuthRetryableFetchError). backbone's devDependency
   // matches, so its tests run the version generated apps install.
-  supabaseJs: '^2.120.0',
+  supabaseJs: '^2.120.1',
   next: '^16.0.0',
   react: '^19.0.0',
   tailwindcss: '^4.0.0',
