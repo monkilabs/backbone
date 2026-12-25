@@ -77,7 +77,7 @@ export function code(value: string, label?: string): Part {
     <tr>
       <td align="center">
         <div class="ek-box" style="display: inline-block; background-color: ${box}; border: 2px dashed ${boxLine}; border-radius: 10px; padding: 20px 16px; text-align: center;">${label && html`
-          <p class="ek-muted" style="margin: 0 0 4px; font-size: 12px; font-weight: 600; color: ${text}; text-transform: uppercase; letter-spacing: 0.08em;">${label}</p>`}
+          <p class="ek-muted" style="margin: 0 0 4px; font-size: 12px; font-weight: 600; color: ${text}; text-transform: uppercase; letter-spacing: 0.08em; word-break: break-word;">${label}</p>`}
           <p style="margin: 0; font-size: ${size}px; letter-spacing: ${spacing}em; font-weight: 700; color: ${color}; font-family: monospace; white-space: ${wrap}; word-break: break-word; -webkit-user-select: all; user-select: all;">${shown}</p>
         </div>
       </td>

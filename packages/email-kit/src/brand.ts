@@ -75,4 +75,8 @@ export function defineBrand({ name, logo, colors, darkColors, font = FONT, width
   };
 }
 
-export const lookOf = (brand: Brand): Look => brand[LOOK];
+export function lookOf(brand: Brand): Look {
+  // The types say so too, but not to a caller in JavaScript.
+  if (!brand?.[LOOK]) throw new TypeError('The brand of an email comes from defineBrand');
+  return brand[LOOK];
+}

@@ -76,6 +76,18 @@ describe('a template', () => {
     expect(template).toThrow(/^html: /);
   });
 
+  // A browser reads this character as part of a name, so what looks like the
+  // start of a quoted value would be the end of an unquoted one.
+  it.each([
+    ['after the name of the tag', '<p\u00a0title="'],
+    ['before the =', '<p title\u00a0="'],
+    ['after the =', '<p title=\u00a0"'],
+    ['between two attributes', '<p class="a"\u00a0title="'],
+  ])('throws for a no-break space %s', (_where, start) => {
+    const source = [start, '">x</p>'];
+    expect(() => html(Object.assign(source, { raw: source }) as unknown as TemplateStringsArray, 'x onclick=alert(1) ')).toThrow(/^html: /);
+  });
+
   it('is shown in the error, without the values', () => {
     expect(() => html`<b>x</b> <p title=${'SECRET'}>`).toThrow(/quotes: <p title=\$\{…\}>$/);
     expect(() => html`<a href=`).toThrow(/^html: a tag ends in the template it starts in, .*: <a href=$/);

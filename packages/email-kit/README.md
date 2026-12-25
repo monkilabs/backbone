@@ -47,7 +47,11 @@ The answer is `{ subject, html, text, headers }`. Give all four to your sender.
 **Call `defineBrand` where a module is loaded, not where an email is made.** It checks
 the logo, the colours, the font and the footer, and throws with the name of what is
 wrong. That stops the first test and the start of the app. After it, no email is lost
-over a link in its footer.
+over a link in its footer. Build the addresses of the logo or the footer from the same
+base address as your buttons, and a missing one shows at the start too.
+
+What is made once also stays: a year in the footer is the year the app started. Leave
+it out, or make the brand again when the year changes.
 
 An email itself throws only for what is in it: a button, a link or an image without a
 full address, or a value that is no text, such as a `Date`. The error names it:
@@ -183,8 +187,9 @@ writeFileSync('emails.html', previewPage({ verification: verificationEmail('Eva'
 390 and 700 px, light and dark. It was not looked at in Gmail, Apple Mail or Outlook.
 What keeps a long address from widening the email works in Gmail, Apple Mail, Yahoo and
 Outlook.com, according to [caniemail.com](https://www.caniemail.com). Outlook for Windows
-honours none of it, nor `max-width`, so it gets a table of a fixed width. Send yourself
-one email of each kind before you trust a new brand.
+and for Android do not know `word-wrap`, so a very long word can widen the email there.
+Most versions for Windows do not know `max-width` either, so they get a table of a fixed
+width. Send yourself one email of each kind before you trust a new brand.
 
 ## The brand
 

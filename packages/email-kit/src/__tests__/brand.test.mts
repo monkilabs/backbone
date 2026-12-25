@@ -50,3 +50,8 @@ it('does not change with the options it was made from', () => {
   links.push({ label: 'Two', url: '/two' });
   expect(email({ brand, lang: 'en', subject: 'Hi', parts: [] }).text).toBe('Settings: https://example.com/settings\n');
 });
+
+it('has to be made by defineBrand', () => {
+  // @ts-expect-error -- the types refuse it as well
+  expect(() => email({ brand: { name: 'Example' }, lang: 'en', subject: 'Hi', parts: [] })).toThrow('comes from defineBrand');
+});

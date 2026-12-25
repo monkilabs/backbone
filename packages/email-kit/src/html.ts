@@ -64,11 +64,13 @@ const HOLE = '\0';
 const TEXT = /[^<]+/y;
 const COMMENT = /<!--(?:-?>|[^]*?--!?>)/y;
 const DOCTYPE = /<!doctype html>/iy;
-const CLOSING = /<\/[a-z][a-z\d]*\s*>/iy;
-const OPENING = /<([a-z][^\s/>\0]*)/iy;
+// HTML's own five spaces, not \s: a browser reads a no-break space as part of a
+// name, and would then find other attributes in the tag than were checked here.
+const CLOSING = /<\/[a-z][a-z\d]*[ \t\n\f\r]*>/iy;
+const OPENING = /<([a-z][^ \t\n\f\r/>\0]*)/iy;
 // A name alone is an attribute too, but not when a = follows without quotes.
-const ATTRIBUTE = /(\s+([^\s"'<>/=\0]+))(?:(\s*=\s*(["']))([^]*?)\4|(?![^\s/>\0]|\s*=))/y;
-const ENDING = /\s*\/?>/y;
+const ATTRIBUTE = /([ \t\n\f\r]+([^ \t\n\f\r"'<>/=\0]+))(?:([ \t\n\f\r]*=[ \t\n\f\r]*(["']))([^]*?)\4|(?![^ \t\n\f\r/>\0]|[ \t\n\f\r]*=))/y;
+const ENDING = /[ \t\n\f\r]*\/?>/y;
 
 /**
  * Reads the template before it takes a value, so what a value holds can never
