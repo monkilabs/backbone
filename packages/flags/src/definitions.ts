@@ -1,5 +1,5 @@
 import { getDefinitions } from '@unleash/nextjs';
-import { describeError } from './redact.js';
+import { reasonOf } from './reason.js';
 
 export type GetDefinitionsConfig = NonNullable<Parameters<typeof getDefinitions>[0]>;
 /** What `evaluateFlags` of `@unleash/nextjs` takes. */
@@ -61,20 +61,23 @@ export function createGetDefinitions({
     // sooner, and none can bring the endless wait back.
     const limit = AbortSignal.timeout(UNLEASH_DEFINITIONS_TIMEOUT_MS);
     const caller = config.fetchOptions?.signal;
-    let failure: unknown;
+    let reason: string;
     try {
       const live = await getDefinitions({
         ...config,
         fetchOptions: { ...config.fetchOptions, signal: caller ? AbortSignal.any([caller, limit]) : limit },
       });
       if (isUsable(live)) return live;
-      // The body of an error status, such as a refused token, arrives here.
-      failure = new Error('upstream returned non-conformant ClientFeaturesResponse');
+      // @unleash/nextjs hands over the body of a 401 or a 500 as if it were an answer.
+      reason = 'non-conformant answer, without a features array; check that the token is still accepted, and that the address ends in /api';
     } catch (error) {
-      failure = error;
+      reason = reasonOf(error, {
+        url: config.url ?? (process.env.UNLEASH_SERVER_API_URL || process.env.NEXT_PUBLIC_UNLEASH_SERVER_API_URL),
+        token: config.token ?? process.env.UNLEASH_SERVER_API_TOKEN,
+        appName: config.appName ?? process.env.UNLEASH_APP_NAME,
+      });
     }
 
-    const reason = describeError(failure, [config.token, process.env.UNLEASH_SERVER_API_TOKEN]);
     const fallback = await snapshot();
     console.warn(
       fallback

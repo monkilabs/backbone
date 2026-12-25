@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 import { parseArgs } from 'node:util';
+import { UNKNOWN } from './reason.js';
 import { syncUnleashFlags, UnleashSyncError } from './sync.js';
 
 const USAGE = `Usage: sync-unleash-flags <file>
@@ -16,16 +17,14 @@ Exits 1 when there is no new snapshot. A file from before is left as it was.`;
 
 /** Puts it on the summary page of a GitHub Actions run, where a step that may fail still gets seen. */
 function annotate(level: 'error' | 'warning', title: string, message: string): void {
-  if (!process.env.GITHUB_ACTIONS) return;
-  const text = message.replaceAll('%', '%25').replaceAll('\r', '%0D').replaceAll('\n', '%0A');
-  console.log(`::${level} title=${title}::${text}`);
+  if (process.env.GITHUB_ACTIONS) console.log(`::${level} title=${title}::${message}`);
 }
 
 function readFileArgument(): string | null {
   const { positionals, values } = parseArgs({ allowPositionals: true, options: { help: { type: 'boolean', short: 'h' } } });
   if (values.help) return null;
   const [file, ...more] = positionals;
-  if (!file || more.length > 0) throw new Error('Name one file to write the snapshot to.');
+  if (!file || more.length > 0) throw new Error();
   return file;
 }
 
@@ -33,8 +32,9 @@ async function main(): Promise<void> {
   let file: string | null;
   try {
     file = readFileArgument();
-  } catch (error) {
-    console.error(`${error instanceof Error ? error.message : String(error)}\n\n${USAGE}`);
+  } catch {
+    // Without the arguments, which parseArgs quotes. One can be a token that is in the wrong place.
+    console.error(`Name one file to write the snapshot to, and no option.\n\n${USAGE}`);
     process.exitCode = 2;
     return;
   }
@@ -50,9 +50,14 @@ async function main(): Promise<void> {
       token: process.env.UNLEASH_SERVER_API_TOKEN,
       appName: process.env.UNLEASH_APP_NAME || undefined,
     });
-    console.log(`Wrote ${features} feature definition(s)${segments ? ` and ${segments} segment(s)` : ''} to ${file}`);
+    console.log(`Wrote ${features} feature definition(s)${segments ? ` and ${segments} segment(s)` : ''}.`);
+    if (features === 0) {
+      const warning = 'The flag server has no features for this token. If it should have some, check that the token is for the right project and environment.';
+      console.error(warning);
+      annotate('warning', 'The Unleash flag snapshot is empty', warning);
+    }
   } catch (error) {
-    const reason = error instanceof Error ? error.message : String(error);
+    const reason = error instanceof UnleashSyncError ? error.message : UNKNOWN;
     console.error(`Unleash flag sync failed: ${reason}`);
     if (error instanceof UnleashSyncError && error.tokenRejected) {
       annotate(

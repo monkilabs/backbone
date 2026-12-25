@@ -1,4 +1,4 @@
-import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { closeSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -73,31 +73,31 @@ describe('syncUnleashFlags', () => {
   });
 
   it.each([
-    [401, true],
-    [403, true],
-    [404, false],
-    [503, false],
-  ])('refuses the answer to a %i, and tells a rejected token from the rest', async (status, tokenRejected) => {
-    const error = await failure((await flagServer(json({ message: 'token a-tok... is wrong', features: [] }, status))).url);
-    expect(error.message).toMatch(new RegExp(`^the Unleash API responded ${status} [A-Z][A-Za-z ]+$`));
+    [401, true, 'the Unleash API responded 401, the token was refused'],
+    [403, true, 'the Unleash API responded 403, the token was refused'],
+    [404, false, 'the Unleash API responded 404; check that the address is the one of the server API, which ends in /api'],
+    [400, false, 'the Unleash API responded 400; check the address and the token'],
+    [503, false, 'the Unleash API responded 503; check the flag server, the fault is on its side'],
+  ])('refuses the answer to a %i, and tells a rejected token from the rest', async (status, tokenRejected, message) => {
+    const error = await failure((await flagServer(json({ message: 'a detail', features: [] }, status))).url);
+    expect(error.message).toBe(message);
     expect(error.tokenRejected).toBe(tokenRejected);
   });
 
   it.each([
-    ['another object', json({ error: 'a detail', hint: 'another' }), 'the answer has no features array, only these keys: ["error","hint"]'],
-    ['an empty object', json({}), 'the answer has no features array, only these keys: []'],
-    ['features that are no array', json({ features: 'a detail' }), 'the answer has no features array, only these keys: ["features"]'],
-    ['null', json(null), 'the answer has no features array, only these keys: []'],
-    ['a string', json('a detail'), 'the answer has no features array, only these keys: []'],
-    ['a web page', ((_request, response) => response.end('a detail')) as ReturnType<typeof json>, 'the Unleash API answered with something that is not JSON'],
-  ])('refuses %s, and does not repeat what is in it', async (_what, answer, message) => {
+    ['another object', json({ error: 'a detail' }), 'the answer has no features array; '],
+    ['features that are no array', json({ features: 'a detail' }), 'the answer has no features array; '],
+    ['null', json(null), 'the answer has no features array; '],
+    ['a string', json('a detail'), 'the answer has no features array; '],
+    ['a web page', ((_request, response) => response.end('a detail')) as ReturnType<typeof json>, 'SyntaxError: the answer is not JSON; '],
+  ])('refuses %s', async (_what, answer, message) => {
     const error = await failure((await flagServer(answer)).url);
-    expect(error.message).toBe(message);
+    expect(error.message).toBe(`${message}check that the address is the one of the server API, which ends in /api`);
     expect(error.tokenRejected).toBe(false);
   });
 
   it('says why a server was not reached', async () => {
-    expect((await failure('http://127.0.0.1:2/api')).message).toBe('TypeError: fetch failed (ECONNREFUSED)');
+    expect((await failure('http://127.0.0.1:2/api')).message).toMatch(/^TypeError, ECONNREFUSED: nothing listens at the address; /);
   });
 
   it('gives a server that hangs 15 seconds', async () => {
@@ -107,9 +107,34 @@ describe('syncUnleashFlags', () => {
     expect(timeout).toHaveBeenLastCalledWith(15_000);
   });
 
-  it('does not repeat a token that fetch cannot send', async () => {
-    const { message } = await failure('http://127.0.0.1:2/api', { token: 'my secret\ntoken' });
-    expect(message).toContain('[REDACTED]');
-    expect(message).not.toContain('my secret');
+  describe('that cannot write the file', () => {
+    const answering = async () => (await flagServer(json({ features: FEATURES }))).url;
+
+    it.each([
+      ['a directory', () => mkdirSync(file), 'EISDIR'],
+      ['in a directory that is a file', () => (writeFileSync(file, OLD), (file = path.join(file, 'snapshot.json'))), '(EEXIST|ENOTDIR)'],
+    ])('since it is %s, says so without its path, and leaves nothing behind', async (_what, prepare, code) => {
+      prepare();
+      const before = readdirSync(dir);
+      const error: unknown = await sync(await answering()).catch((reason: unknown) => reason);
+      expect(error).toBeInstanceOf(UnleashSyncError);
+      expect((error as Error).message).toMatch(new RegExp(`^the snapshot could not be written, ${code}; check its directory`));
+      expect((error as Error).message).not.toContain('snapshot.json');
+      expect(readdirSync(dir)).toEqual(before);
+    });
+
+    it('keeps the old one until the new one is complete', async () => {
+      // The old file goes in one step: whoever has it open still reads all of it.
+      writeFileSync(file, OLD);
+      const old = openSync(file, 'r');
+      try {
+        await sync(await answering());
+        expect(readFileSync(old, 'utf8')).toBe(OLD);
+      } finally {
+        closeSync(old);
+      }
+      expect(JSON.parse(readFileSync(file, 'utf8'))).toEqual({ version: 2, features: FEATURES });
+      expect(readdirSync(dir)).toEqual([path.basename(file)]);
+    });
   });
 });

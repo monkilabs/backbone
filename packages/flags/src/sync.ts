@@ -1,6 +1,6 @@
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import { describeError } from './redact.js';
+import { reasonOf, reasonOfStatus, reasonOfWrite } from './reason.js';
 
 /** For a flag server that is only slow. A build has more time than a page. */
 const TIMEOUT_MS = 15_000;
@@ -16,7 +16,11 @@ export interface SyncUnleashFlagsOptions {
   appName?: string | undefined;
 }
 
-/** Why there is no new snapshot. The message is safe to print. */
+/**
+ * Why there is no new snapshot. It is safe to print: the message is this
+ * package's own, and the error behind it is not in `cause`, since fetch quotes
+ * tokens and addresses.
+ */
 export class UnleashSyncError extends Error {
   override name = 'UnleashSyncError';
   constructor(
@@ -54,31 +58,45 @@ export async function syncUnleashFlags({
       signal: AbortSignal.timeout(TIMEOUT_MS),
     });
     if (!response.ok) {
-      // Not the body, here or below: the one of a 401 or 403 can hold a part of the token.
       await response.body?.cancel();
       const tokenRejected = response.status === 401 || response.status === 403;
-      throw new UnleashSyncError(`the Unleash API responded ${response.status} ${response.statusText}`.trimEnd(), tokenRejected);
+      throw new UnleashSyncError(`the Unleash API responded ${reasonOfStatus(response.status)}`, tokenRejected);
     }
-    const body = await response.text();
-    try {
-      answer = JSON.parse(body);
-    } catch {
-      // The parser's own message quotes the text it stopped at.
-      throw new UnleashSyncError('the Unleash API answered with something that is not JSON');
-    }
+    answer = await response.json();
   } catch (error) {
     if (error instanceof UnleashSyncError) throw error;
-    throw new UnleashSyncError(describeError(error, [token]));
+    throw new UnleashSyncError(reasonOf(error, { url, token, appName }));
   }
 
   const payload = (typeof answer === 'object' && answer !== null ? answer : {}) as Record<string, unknown>;
   const { version = 2, features, segments, query } = payload;
   if (!Array.isArray(features)) {
-    throw new UnleashSyncError(`the answer has no features array, only these keys: ${JSON.stringify(Object.keys(payload))}`);
+    throw new UnleashSyncError('the answer has no features array; check that the address is the one of the server API, which ends in /api');
   }
 
-  mkdirSync(path.dirname(file), { recursive: true });
   const snapshot = { version, features, ...(segments ? { segments } : {}), ...(query ? { query } : {}) };
-  writeFileSync(file, `${JSON.stringify(snapshot, null, 2)}\n`);
+  replaceFile(file, `${JSON.stringify(snapshot, null, 2)}\n`);
   return { features: features.length, segments: Array.isArray(segments) ? segments.length : 0 };
+}
+
+/**
+ * Writes next to the file, then renames. A write that stops halfway, on a full
+ * disk or a killed job, must not leave half a snapshot in the old one's place:
+ * the build fails on that.
+ */
+function replaceFile(file: string, content: string): void {
+  // In the same directory, since a rename does not cross file systems.
+  const temporary = `${file}.${process.pid}.tmp`;
+  try {
+    mkdirSync(path.dirname(file), { recursive: true });
+    writeFileSync(temporary, content);
+    renameSync(temporary, file);
+  } catch (error) {
+    try {
+      rmSync(temporary, { force: true });
+    } catch {
+      // What went wrong first is what to report.
+    }
+    throw new UnleashSyncError(reasonOfWrite(error));
+  }
 }

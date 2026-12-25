@@ -112,12 +112,12 @@ describe('a flag server that hangs', () => {
 
 describe('a flag server without a usable answer', () => {
   it.each([
-    ['cannot be reached', () => NOBODY, /TypeError: fetch failed \(ECONNREFUSED\)/],
+    ['cannot be reached', () => NOBODY, /\(TypeError, ECONNREFUSED: nothing listens at the address; /],
     ['refuses the token', async () => (await flagServer(json({ name: 'AuthError', message: 'Token abc is wrong' }, 401))).url, /non-conformant/],
     ['has no features array', async () => (await flagServer(json({ version: 2 }))).url, /non-conformant/],
     ['answers null', async () => (await flagServer(json(null))).url, /non-conformant/],
-    ['answers with a web page', async () => (await flagServer((_request, response) => response.end('<html>'))).url, /SyntaxError/],
-    ['has no real address', () => 'flags', /TypeError/],
+    ['answers with a web page', async () => (await flagServer((_request, response) => response.end('<html>'))).url, /SyntaxError: the answer is not JSON; /],
+    ['has no real address', () => 'flags', /TypeError: the address is not one; /],
   ])('that %s: the snapshot answers, and the log says why', async (_what, url, reason) => {
     await expect(using(await url())()).resolves.toEqual(SNAPSHOT);
     expect(logged()).toMatch(reason);
@@ -187,43 +187,5 @@ describe('an app without a flag server', () => {
     vi.stubEnv('NEXT_PUBLIC_UNLEASH_SERVER_API_URL', url);
     await expect(using(undefined)()).resolves.toEqual(LIVE);
     expect(requests).toHaveLength(2);
-  });
-});
-
-describe('the log', () => {
-  const HASH = '0123456789abcdef0123456789abcdef';
-
-  it.each([
-    ['a token in a URL', 'fetch failed: https://flags.example.com/?token=SECRET-1&x=1'],
-    ['a header written as an assignment', 'fetch failed: Authorization=SECRET-1'],
-    ['a Bearer header', 'fetch failed: Bearer SECRET-1'],
-    ['a personal access key', 'fetch failed: tgpak_SECRET-1'],
-    ['a token of one project', `fetch failed: a-project:production.${HASH}`],
-    ['a token of every project', `fetch failed: *:production.${HASH}`],
-    ['a token of several projects', `fetch failed: []:production.${HASH}`],
-    ['a project and an environment with a dot', `fetch failed: a.project:eu.production.${HASH}`],
-  ])('does not repeat %s', async (_what, message) => {
-    vi.spyOn(globalThis, 'fetch').mockRejectedValue(new TypeError(message));
-    await using(NOBODY)();
-    expect(logged()).toContain('TypeError: fetch failed: ');
-    expect(logged()).toContain('[REDACTED]');
-    expect(logged()).not.toMatch(/SECRET|a-project|a\.project|0123456789/);
-  });
-
-  it('does not repeat the token itself, whatever it looks like', async () => {
-    // fetch quotes a header it cannot send, here for the line break that came along with a pasted token.
-    vi.stubEnv('UNLEASH_SERVER_API_TOKEN', 'my secret\nfrom-the-environment');
-    await using(NOBODY)();
-    await using(NOBODY)({ token: 'my secret\nfrom-the-call' });
-    expect(warn).toHaveBeenCalledTimes(2);
-    expect(logged()).toContain('[REDACTED]');
-    expect(logged()).not.toMatch(/my secret|from-the/);
-  });
-
-  it('does not write out what is thrown and is not an error', async () => {
-    vi.spyOn(globalThis, 'fetch').mockRejectedValue({ url: 'https://flags.example.com/?token=SECRET-1' });
-    await using(NOBODY)();
-    expect(logged()).toContain('live API unavailable (unknown)');
-    expect(logged()).not.toContain('SECRET');
   });
 });

@@ -1,10 +1,11 @@
 import { execFile, spawn, type ChildProcess } from 'node:child_process';
-import { cpSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import type { RequestListener } from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { closeFlagServers, flagServer, json, silentFlagServer } from './flag-server.mjs';
+import { HOSTILE, leaked, NOBODY } from './hostile.mjs';
 
 // The packed tarball, installed into an app, and used the ways an app uses it.
 
@@ -138,7 +139,7 @@ describe('sync-unleash-flags', () => {
 
   it('writes the snapshot to the file it is given, seen from where it runs', async () => {
     const { url, requests } = await flagServer(json({ features: [{ name: 'a' }], segments: [{ id: 1 }] }));
-    expect(await sync(url)).toEqual({ code: 0, out: `Wrote 1 feature definition(s) and 1 segment(s) to ${FILE}\n`, err: '' });
+    expect(await sync(url)).toEqual({ code: 0, out: 'Wrote 1 feature definition(s) and 1 segment(s).\n', err: '' });
     expect(JSON.parse(readFileSync(path.join(app, FILE), 'utf8'))).toEqual({ version: 2, features: [{ name: 'a' }], segments: [{ id: 1 }] });
     await sync(url, { UNLEASH_APP_NAME: 'an-app-build' });
     expect(requests.map(({ headers }) => headers['unleash-appname'])).toEqual(['bootstrap-sync', 'an-app-build']);
@@ -146,32 +147,69 @@ describe('sync-unleash-flags', () => {
 
   it('exits 1 and says why, once more for the summary page of a GitHub Actions run', async () => {
     const { url } = await flagServer(json({ message: 'a detail' }, 503));
-    const plain = { code: 1, out: '', err: 'Unleash flag sync failed: the Unleash API responded 503 Service Unavailable\n' };
+    const reason = 'the Unleash API responded 503; check the flag server, the fault is on its side';
+    const plain = { code: 1, out: '', err: `Unleash flag sync failed: ${reason}\n` };
     expect(await sync(url)).toEqual(plain);
     expect(await sync(url, { GITHUB_ACTIONS: 'true' })).toEqual({
       ...plain,
-      out: '::warning title=Unleash flag sync failed::the Unleash API responded 503 Service Unavailable. This build has no new flag snapshot.\n',
+      out: `::warning title=Unleash flag sync failed::${reason}. This build has no new flag snapshot.\n`,
     });
   });
 
   it('makes an error of a rejected token, which only a person can replace', async () => {
-    const { url } = await flagServer(json({ message: 'token a-tok... is wrong' }, 401));
-    const { code, out, err } = await sync(url, { GITHUB_ACTIONS: 'true' });
+    const { url } = await flagServer(json({ message: 'a detail' }, 401));
+    const { code, out } = await sync(url, { GITHUB_ACTIONS: 'true' });
     expect(code).toBe(1);
-    expect(out).toMatch(/^::error title=Unleash token rejected::the Unleash API responded 401 Unauthorized\. .+\n$/);
-    expect(out + err).not.toContain('a-tok');
+    expect(out).toMatch(/^::error title=Unleash token rejected::the Unleash API responded 401, the token was refused\. .+\n$/);
   });
 
-  it('keeps what a server sends on one line, where it is no command to GitHub', async () => {
-    const { url } = await flagServer(json({ '100%\n::add-mask::x': 1 }));
-    const { out, err } = await sync(url, { GITHUB_ACTIONS: 'true' });
-    expect((out + err).split('\n').filter((line) => line.startsWith('::'))).toEqual([expect.stringContaining('100%25')]);
+  it('writes a snapshot without a feature, and warns that the token may be the wrong one', async () => {
+    const { url } = await flagServer(json({ features: [] }));
+    const warning = expect.stringMatching(/^The flag server has no features for this token\. .+ environment\.\n$/);
+    const plain = { code: 0, out: 'Wrote 0 feature definition(s).\n', err: warning };
+    expect(await sync(url)).toEqual(plain);
+    expect(JSON.parse(readFileSync(path.join(app, FILE), 'utf8'))).toEqual({ version: 2, features: [] });
+    const { code, out, err } = await sync(url, { GITHUB_ACTIONS: 'true' });
+    expect({ code, err }).toEqual({ code: 0, err: warning });
+    expect(out).toBe(`${plain.out}::warning title=The Unleash flag snapshot is empty::${err}`);
+  });
+
+  it('leaves the old snapshot whole when there is no room for the new one', async () => {
+    const { url } = await flagServer(json({ features: Array.from({ length: 2_000 }, (_, at) => ({ name: `flag-${at}`, enabled: true })) }));
+    const dir = path.join(app, 'no room');
+    const file = path.join(dir, 'snapshot.json');
+    mkdirSync(dir);
+    writeFileSync(file, 'from the last build');
+    // A file may have 8 blocks, a few KB. The answer has some 100.
+    const command = `ulimit -f 8; exec '${path.join(app, 'node_modules/.bin/sync-unleash-flags')}' '${file}'`;
+    const ended = await run('/bin/sh', ['-c', command], { env: { UNLEASH_SERVER_API_URL: url, UNLEASH_SERVER_API_TOKEN: 'a-token' } });
+    expect(ended).toEqual({ code: 1, out: '', err: expect.stringMatching(/^Unleash flag sync failed: the snapshot could not be written, EFBIG; /) });
+    expect(readFileSync(file, 'utf8')).toBe('from the last build');
+    expect(readdirSync(dir)).toEqual(['snapshot.json']);
+  });
+
+  it.each(HOSTILE)('writes nothing secret about %s', async (_what, make) => {
+    const { token, url, secrets } = await make();
+    const { code, out, err } = await sync(url, { UNLEASH_SERVER_API_TOKEN: token, GITHUB_ACTIONS: 'true' });
+    expect(code).toBe(1);
+    expect(err).toMatch(/^Unleash flag sync failed: .+\n$/);
+    expect(out).toMatch(/^::(error|warning) title=.+::.+\n$/);
+    expect(leaked(out + err, secrets)).toEqual([]);
   });
 
   it.each([[[]], [['one.json', 'two.json']], [['--file', 'one.json']]])('exits 2 and explains itself for %j', async (args) => {
-    const { code, out, err } = await sync('http://127.0.0.1:2/api', {}, args);
+    const { code, out, err } = await sync(NOBODY, {}, args);
     expect([code, out]).toEqual([2, '']);
     expect(err).toContain('Usage: sync-unleash-flags <file>');
+  });
+
+  it('does not repeat an argument it cannot use, since that can be a misplaced token', async () => {
+    const secret = 'PASSWORD1-and-more';
+    for (const args of [[`--token=${secret}`], ['one.json', secret], [`-${secret}`]]) {
+      const { code, out, err } = await sync(NOBODY, {}, args);
+      expect(code).toBe(2);
+      expect(leaked(out + err, [secret])).toEqual([]);
+    }
   });
 
   it('explains itself when asked', async () => {
