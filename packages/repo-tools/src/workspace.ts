@@ -1,3 +1,4 @@
+import { existsSync, readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 
@@ -9,4 +10,11 @@ import path from 'node:path';
  */
 export function workspaceRequire(): NodeJS.Require {
   return createRequire(path.join(process.cwd(), 'package.json'));
+}
+
+/** What a reader should run to have `tool` write its files: the package.json script that calls it, whatever it is named. */
+export function commandFor(tool: string): string {
+  const scripts: Record<string, string> = existsSync('package.json') ? (JSON.parse(readFileSync('package.json', 'utf8')).scripts ?? {}) : {};
+  const script = Object.entries(scripts).find(([, run]) => new RegExp(`(^|\\s)${tool}(\\s|$)`).test(run) && !run.includes('--check'));
+  return script ? `npm run ${script[0]}` : tool;
 }

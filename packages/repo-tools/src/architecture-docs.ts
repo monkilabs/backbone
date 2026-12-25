@@ -21,15 +21,9 @@ import path from 'node:path';
 import { parseArgs } from 'node:util';
 import { callGraph, convexModules, entityRelationships, functionMap } from './architecture-convex.js';
 import { loadWorkspace, moduleDependencies, type ModulesConfig } from './architecture-modules.js';
+import { commandFor } from './workspace.js';
 
 const DEFAULT_CONFIG = 'architecture-docs.json';
-
-/** The command a reader should run: the package.json script that calls this, whatever it is named. */
-function command(): string {
-  const scripts: Record<string, string> = existsSync('package.json') ? (JSON.parse(readFileSync('package.json', 'utf8')).scripts ?? {}) : {};
-  const script = Object.entries(scripts).find(([, run]) => /(^|\s)architecture-docs(\s|$)/.test(run) && !run.includes('--check'));
-  return script ? `npm run ${script[0]}` : 'architecture-docs';
-}
 
 function readConfig(file: string | undefined): ModulesConfig {
   if (file === undefined && !existsSync(DEFAULT_CONFIG)) return { modules: {}, exclude: [] };
@@ -66,7 +60,7 @@ async function main(args: string[]): Promise<number> {
   const hasConvex = existsSync(convexDir);
   if (values.convex !== undefined && !hasConvex) throw new Error(`--convex: there is no ${convexDir} here`);
 
-  const run = command();
+  const run = commandFor('architecture-docs');
   const docs = new Map<string, string>();
   const add = (file: string, title: string, mermaid: string) =>
     docs.set(

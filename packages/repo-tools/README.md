@@ -11,14 +11,15 @@ reached the other four.
 | `verify-workflow-yaml` | Fails on duplicate keys in workflows and actions, and on calls to local actions and reusable workflows that pass the wrong inputs or secrets |
 | `verify-npm-audit` | Fails on a high or critical advisory in a production dependency, unless `npm-audit-allowlist.json` accepts it until a date |
 | `architecture-docs` | Writes Mermaid diagrams of the modules and the Convex backend, and with `--check` fails when the committed ones are stale |
+| `env-manifest` | Writes the environment variables each Next.js, Convex and Vite app reads, found in the code, and with `--check` fails when the committed list is stale |
 
 ```bash
 npm install --save-dev @monkilabs/repo-tools
 ```
 
 It needs Node.js 22.5 or newer. `nx-affected` and `architecture-docs` use the
-Nx of your workspace (24.1 or newer); the three `verify-` commands work without
-Nx.
+Nx of your workspace (24.1 or newer); `env-manifest` and the three `verify-`
+commands work without Nx.
 
 ## Run them safely
 
@@ -125,6 +126,100 @@ What it does not see: the Convex documents read the source as text. A field
 whose validator is a named constant (`role: roleValidator`) is missing from the
 ERD, the fields of an object written over several lines are listed as the
 table's own, and a function made with a wrapper (`customQuery`) is not listed.
+
+## env-manifest
+
+```bash
+env-manifest [--check] [--out <file>] [--config <file>]
+```
+
+It writes `env-manifest.json`, to be committed. Whoever sets the variables, on a
+server or in a secret store, can compare that list with it before a deploy
+misses a key.
+
+```json
+{
+  "apps": {
+    "convex": {
+      "runtime": {
+        "MAIL_API_KEY": { "required": true, "in": ["packages/mail/src/send.ts"] }
+      }
+    },
+    "web": {
+      "build": { "NEXT_PUBLIC_URL": { "in": ["apps/web/src/app/page.tsx"] } },
+      "runtime": {
+        "SESSION_SECRET": { "required": true, "in": ["apps/web/src/lib/session.ts"] },
+        "TRACES_TOKEN": { "declared": "the exporter reads it by itself" }
+      },
+      "except": { "SEED_ALLOWED": "local development" }
+    }
+  }
+}
+```
+
+An app is a directory with a `next.config` file, the Convex directory, or a
+directory with a `vite.config` file and an `index.html`. It goes by its
+directory's name, or `web` when it is the whole repository. From its entry files
+the command follows the code: a variable of a shared package belongs to the app
+that calls the function reading it, not to every app that imports the package.
+
+- **`build`**: what the build must have. That is what `next.config` reads,
+  every `process.env.NEXT_PUBLIC_X`, which Next.js replaces with its value, and
+  all a Vite app reads.
+- **`runtime`**: what the running server or Convex deployment must have. A
+  `NEXT_PUBLIC_` variable read any other way, such as
+  `const { NEXT_PUBLIC_X } = process.env`, is here, because Next.js leaves that
+  as it is.
+- **`required`**: `true` when some code throws without the variable, or takes for
+  granted that it is set (`process.env.X!`). `false` when every read has an answer
+  of its own: a default, a feature that stays off, a request that is refused.
+  Absent when neither can be told.
+- **`in`**: the files that name it. With a wrapper, `read('X')`, that is the
+  caller.
+
+It holds names, never a value or a default from the code, and neither a date nor
+a line number, so `env-manifest --check` can compare. `--check` writes nothing,
+lists what is different and exits 1.
+
+A name the command cannot work out, such as `process.env[name]` with a name from
+a request, is an error and nothing is written. An optional
+`env-manifest.config.json` in the root says what the code cannot:
+
+```json
+{
+  "declare": [
+    { "app": "web", "names": ["TRACES_TOKEN"], "reason": "the exporter reads it by itself" }
+  ],
+  "except": [
+    { "app": "web", "names": ["SEED_ALLOWED"], "reason": "local development" }
+  ],
+  "entries": { "web": ["apps/web/src/sw.ts"] },
+  "unresolved": [
+    { "file": "apps/web/src/settings.ts", "code": "process.env[name]", "reason": "an admin page shows any of them" }
+  ]
+}
+```
+
+- `declare` adds what a package reads by itself. `tier` is `runtime` unless it
+  says `build`, and `required` can be given.
+- `except` moves a variable that no deployment should set out of the two lists.
+- `entries` names a file the app starts from and nothing imports, such as a
+  service worker. The command prints which files of an app read variables and are
+  never reached.
+- `unresolved` accepts a read the command cannot follow, with the code as the
+  error shows it. Its names, if they are known, go into `declare`.
+
+An entry that no longer matches the code is an error, so the file cannot go stale
+unseen.
+
+What it does not see: what a package reads by itself, until you declare it; an
+app of any other kind; and a variable the build needs because a page is rendered
+as it is built, which is listed under `runtime` like every other. Left out are
+the names a framework sets: `NODE_ENV`, `NEXT_RUNTIME`, `NEXT_PHASE`,
+`CONVEX_CLOUD_URL`, `CONVEX_SITE_URL`, Vite's own (`MODE`, `DEV`, `PROD`, `SSR`,
+`BASE_URL`), and what `env` in `next.config` gives a value. Where it cannot tell
+whether code runs, it lists the variable. In a Vite app `process.env.X` is listed
+under `build`, though Vite replaces it only when `define` says so.
 
 ## Move a repository to it
 

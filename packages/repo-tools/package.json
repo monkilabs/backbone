@@ -1,10 +1,11 @@
 {
   "name": "@monkilabs/repo-tools",
-  "version": "1.0.0",
-  "description": "Repository scripts for Nx monorepos: nx affected that is safe with dependency changes, guards for GitHub workflows and npm advisories, and generated architecture docs",
+  "version": "1.1.0",
+  "description": "Repository scripts for Nx monorepos: nx affected that is safe with dependency changes, guards for GitHub workflows and npm advisories, generated architecture docs, and a manifest of the environment variables the code reads",
   "type": "module",
   "bin": {
     "architecture-docs": "dist/architecture-docs.js",
+    "env-manifest": "dist/env-manifest.js",
     "nx-affected": "dist/nx-affected.js",
     "verify-npm-audit": "bin/verify-npm-audit.mjs",
     "verify-workflow-shells": "bin/verify-workflow-shells.mjs",
@@ -20,6 +21,7 @@
     "prepublishOnly": "npm run build"
   },
   "dependencies": {
+    "typescript": "^5.9.0",
     "yaml": "^2.9.1"
   },
   "peerDependencies": {
@@ -33,7 +35,6 @@
   "devDependencies": {
     "@types/node": "^22.20.7",
     "nx": "~24.1.1",
-    "typescript": "^5.0.0",
     "vitest": "^4.1.12"
   },
   "overrides": {
