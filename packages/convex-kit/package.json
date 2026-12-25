@@ -34,6 +34,26 @@
         "default": "./dist/cjs/testing/api.js"
       }
     },
+    "./errors": {
+      "import": {
+        "types": "./dist/esm/errors.d.ts",
+        "default": "./dist/esm/errors.js"
+      },
+      "require": {
+        "types": "./dist/cjs/errors.d.ts",
+        "default": "./dist/cjs/errors.js"
+      }
+    },
+    "./eslint": {
+      "import": {
+        "types": "./dist/esm/eslint.d.ts",
+        "default": "./dist/esm/eslint.js"
+      },
+      "require": {
+        "types": "./dist/cjs/eslint.d.ts",
+        "default": "./dist/cjs/eslint.js"
+      }
+    },
     "./package.json": "./package.json"
   },
   "typesVersions": {
@@ -46,6 +66,12 @@
       ],
       "testing/api": [
         "dist/cjs/testing/api.d.ts"
+      ],
+      "errors": [
+        "dist/cjs/errors.d.ts"
+      ],
+      "eslint": [
+        "dist/cjs/eslint.d.ts"
       ]
     }
   },

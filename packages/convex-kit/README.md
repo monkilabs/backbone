@@ -7,6 +7,7 @@ your files.
 | Import | What it gives you |
 |--------|-------------------|
 | [`@monkilabs/convex-kit/testing`](#testing) | A strict in-memory backend: tests run your real functions against your real schema |
+| [`…/errors`](#errors-and-eslint) and `…/eslint` | Refusals with a code a client can translate, and the lint rule that asks for one |
 
 ```bash
 npm install @monkilabs/convex-kit
@@ -146,6 +147,37 @@ import { getAuthSessionId, getAuthUserId, invalidateSessions } from '@convex-dev
 
 export const fakeConvex = createFakeConvex({ schema, auth: { getAuthUserId, getAuthSessionId, invalidateSessions } });
 ```
+
+## errors and eslint
+
+```ts
+throw new ConvexError({ code: 'AlreadyOrdered', message: 'This user has an open order' });
+```
+
+In production Convex hides the message of every error that is not a
+`ConvexError`. The code is for the client to branch on and translate; the
+message is English, for logs.
+
+```ts
+import { errorCode, errorText } from '@monkilabs/convex-kit/errors';
+
+if (errorCode(error) === 'AlreadyOrdered') return t('alreadyOrdered');
+console.error(errorText(error));
+```
+
+`errorCode` answers null for any other failure. Both read `error.data` rather than
+the class, so they also work where a bundle has two copies of `convex`.
+
+The lint rule, in `eslint.config.mjs`:
+
+```js
+import { codedErrorSyntax } from '@monkilabs/convex-kit/eslint';
+
+{ files: ['convex/**/*.ts'], rules: { 'no-restricted-syntax': ['error', ...codedErrorSyntax] } }
+```
+
+ESLint replaces a rule's whole list when a later block sets it again. Spread this
+into the list you have.
 
 ## Where it runs
 
