@@ -9,7 +9,7 @@ export interface StripeFakeOptions {
   port?: number;
   /** What the app sells. */
   prices: PriceOption[];
-  /** The key the app must send. Without it, any key does but a live one. */
+  /** The key the app must send. Without it, any `sk_test_…` or `rk_test_…` does. No other kind ever does. */
   key?: string;
   /** Called for `POST /__e2e/stop`. */
   onStop?: () => void;
@@ -18,9 +18,13 @@ export interface StripeFakeOptions {
 /** The first version with these shapes: the period on the item, the invoice's `parent` and `payments`. */
 const OLDEST_VERSION = '2025-03-31';
 
-interface Found {
-  object: object;
-  [key: string]: unknown;
+type Found = Record<string, unknown>;
+
+/** A field that `expand` can name. */
+interface Field {
+  kind: string;
+  /** What it holds once it is expanded. Without this a path can only go on through it. */
+  fill?: (owner: Found, value: unknown) => unknown;
 }
 
 /** Newest first, as Stripe lists. */
@@ -38,86 +42,100 @@ export async function startStripeFake({ port, prices, key, onStop }: StripeFakeO
 
   // ── `expand` ──
 
-  /** What a field's id stands for, by the kind of object it is on. */
-  const REFERENCES: Record<string, Record<string, Map<string, object>>> = {
-    'checkout.session': {
-      customer: account.customers,
-      invoice: account.invoices,
-      payment_intent: account.paymentIntents,
-      subscription: account.subscriptions,
-    },
-    subscription: { customer: account.customers, default_payment_method: account.paymentMethods, latest_invoice: account.invoices },
-    'customer.invoice_settings': { default_payment_method: account.paymentMethods },
-    invoice: { customer: account.customers },
-    'invoice_payment.payment': { payment_intent: account.paymentIntents },
-    invoice_payment: { invoice: account.invoices },
-    payment_intent: { customer: account.customers, latest_charge: account.charges, payment_method: account.paymentMethods },
-    charge: { customer: account.customers, payment_intent: account.paymentIntents },
-    refund: { charge: account.charges, payment_intent: account.paymentIntents },
-  };
-
-  /** The object as Stripe shows it: without the fields it sends only when asked, and with those asked for. */
-  function show(object: object, expand: string[] = []): unknown {
-    const shown = structuredClone(object) as Found;
+  /** The object as Stripe shows it: without the field it sends only when asked. */
+  function show(object: object): object {
+    const shown = structuredClone(object);
     const hide = (value: unknown): void => {
       if (typeof value !== 'object' || value === null) return;
-      if ((value as Found).object === ('price' as unknown)) delete (value as Found)['currency_options'];
+      if ((value as Found).object === 'price') delete (value as Found)['currency_options'];
       Object.values(value).forEach(hide);
     };
     hide(shown);
-    for (const path of expand) {
-      if (path.split('.').length > 4) throw stripeError(400, { param: 'expand', message: `You can only expand 4 levels: ${path}` });
-      expandIn(shown, path.split('.'), '', path);
-    }
     return shown;
   }
 
-  function expandIn(value: unknown, [step, ...rest]: string[], kind: string, path: string): void {
+  const inside = (kind: string): Field => ({ kind });
+  const reference = (kind: string, objects: Map<string, object>): Field => ({ kind, fill: (_owner, value) => (typeof value === 'string' ? show(objects.get(value)!) : value) });
+  const customer = reference('customer', account.customers);
+  const charge = reference('charge', account.charges);
+  const invoice = reference('invoice', account.invoices);
+  const paymentIntent = reference('payment_intent', account.paymentIntents);
+  const paymentMethod = reference('payment_method', account.paymentMethods);
+
+  /** What a path can name, by the kind of object it has come to. `[]` is a list of that kind. */
+  const EXPANDS: Record<string, Record<string, Field>> = {
+    'checkout.session': { customer, invoice, payment_intent: paymentIntent, subscription: reference('subscription', account.subscriptions) },
+    subscription: { customer, default_payment_method: paymentMethod, items: inside('subscription_item[]'), latest_invoice: invoice },
+    subscription_item: { price: inside('price') },
+    price: { currency_options: { kind: '', fill: ({ id }) => structuredClone(account.prices.get(id as string)!.currency_options) } },
+    customer: { invoice_settings: inside('customer.invoice_settings') },
+    'customer.invoice_settings': { default_payment_method: paymentMethod },
+    invoice: {
+      customer,
+      payments: {
+        kind: 'invoice_payment[]',
+        fill: ({ id }, value) =>
+          value ?? {
+            object: 'list',
+            url: '/v1/invoice_payments',
+            has_more: false,
+            data: [...account.invoicePayments.values()].filter((payment) => payment.invoice === id).map(show),
+          },
+      },
+    },
+    invoice_payment: { invoice, payment: inside('invoice_payment.payment') },
+    'invoice_payment.payment': { payment_intent: paymentIntent },
+    payment_intent: { customer, latest_charge: charge, payment_method: paymentMethod },
+    charge: { customer, payment_intent: paymentIntent },
+    refund: { charge, payment_intent: paymentIntent },
+  };
+
+  function fieldOf(kind: string, step: string): Field | undefined {
+    if (kind.endsWith('[]')) return step === 'data' ? inside(kind.slice(0, -2)) : undefined;
+    return Object.hasOwn(EXPANDS, kind) && Object.hasOwn(EXPANDS[kind]!, step) ? EXPANDS[kind]![step] : undefined;
+  }
+
+  /** By the kinds alone, so before the call runs: refused afterwards, a refund would be made all the same. */
+  function checkExpand(kind: string, path: string): void {
+    const steps = path.split('.');
+    if (steps.length > 4) throw stripeError(400, { param: 'expand', message: `You can only expand 4 levels: ${path}` });
+    let field: Field | undefined = inside(kind);
+    for (const step of steps) field = field && fieldOf(field.kind, step);
+    if (!field?.fill) throw stripeError(400, { param: 'expand', message: `This property cannot be expanded (${path}), by Stripe or by this stand-in` });
+  }
+
+  function expandIn(value: unknown, kind: string, [step, ...rest]: string[]): void {
     if (step === undefined || value === null) return;
-    if (Array.isArray(value)) return value.forEach((one) => expandIn(one, [step, ...rest], kind, path));
+    if (Array.isArray(value)) return value.forEach((one) => expandIn(one, kind, [step, ...rest]));
     const owner = value as Found;
-    const at = typeof owner.object === 'string' ? (owner.object as string) : kind;
-    if (at === 'price' && step === 'currency_options') {
-      owner[step] = structuredClone(account.prices.get(owner['id'] as string)!.currency_options);
-      return;
-    }
-    if (at === 'invoice' && step === 'payments') {
-      owner[step] ??= {
-        object: 'list',
-        url: '/v1/invoice_payments',
-        has_more: false,
-        data: [...account.invoicePayments.values()].filter((payment) => payment.invoice === owner['id']).map((payment) => show(payment)),
-      };
-      return expandIn(owner[step], rest, '', path);
-    }
-    const objects = REFERENCES[at]?.[step];
-    if (objects) {
-      if (typeof owner[step] === 'string') owner[step] = show(objects.get(owner[step] as string)!);
-      return expandIn(owner[step], rest, '', path);
-    }
-    if (rest.length === 0 || !(step in owner)) {
-      throw stripeError(400, { param: 'expand', message: `This property cannot be expanded (${path}), by Stripe or by this stand-in` });
-    }
-    expandIn(owner[step], rest, `${at}.${step}`, path);
+    const field = fieldOf(kind, step)!;
+    if (field.fill) owner[step] = field.fill(owner, owner[step]);
+    expandIn(owner[step], field.kind, rest);
   }
 
   // ── The API ──
 
   type Handler = (id: string, form: ReturnType<typeof parseForm>) => () => unknown;
-  /** Reads the parameters first, so that what comes after them starts only when they are all right. */
+  /** Reads the parameters first, `expand` too, so that the call starts only when they are all right. `kind` is what it answers. */
   const call =
-    <P extends { expand?: string[] }>(params: (value: ReturnType<typeof parseForm>, name: string) => P, run: (params: P, id: string) => object): Handler =>
+    <P extends { expand?: string[] }>(kind: string, params: (value: ReturnType<typeof parseForm>, name: string) => P, run: (params: P, id: string) => object): Handler =>
     (id, form) => {
       const read = params(form, '');
-      return () => show(run(read, id), read.expand);
+      const { expand = [] } = read;
+      for (const path of expand) checkExpand(kind, path);
+      return () => {
+        const shown = show(run(read, id));
+        for (const path of expand) expandIn(shown, kind, path.split('.'));
+        return shown;
+      };
     };
-  const retrieve = (what: string, objects: Map<string, object>) => call(calls.expandOnly, (_params, id) => account.find(objects, what, id));
+  const retrieve = (kind: string, objects: Map<string, object>) => call(kind, calls.expandOnly, (_params, id) => account.find(objects, kind, id));
 
   const ROUTES: [method: string, path: RegExp, handler: Handler][] = [
     [
       'GET',
       /^\/v1\/prices$/,
-      call(calls.listPrices, ({ active, currency, lookup_keys: keys, type, ...page }) =>
+      call('price[]', calls.listPrices, ({ active, currency, lookup_keys: keys, type, ...page }) =>
         pageOf(
           '/v1/prices',
           [...account.prices.values()].filter(
@@ -132,17 +150,17 @@ export async function startStripeFake({ port, prices, key, onStop }: StripeFakeO
       ),
     ],
     ['GET', /^\/v1\/prices\/([^/]+)$/, retrieve('price', account.prices)],
-    ['POST', /^\/v1\/checkout\/sessions$/, call(calls.createCheckoutSession, (params) => account.createCheckoutSession(params))],
+    ['POST', /^\/v1\/checkout\/sessions$/, call('checkout.session', calls.createCheckoutSession, (params) => account.createCheckoutSession(params))],
     ['GET', /^\/v1\/checkout\/sessions\/([^/]+)$/, retrieve('checkout.session', account.sessions)],
-    ['POST', /^\/v1\/checkout\/sessions\/([^/]+)\/expire$/, call(calls.expandOnly, (_params, id) => account.expireCheckoutSession(id))],
+    ['POST', /^\/v1\/checkout\/sessions\/([^/]+)\/expire$/, call('checkout.session', calls.expandOnly, (_params, id) => account.expireCheckoutSession(id))],
     ['GET', /^\/v1\/subscriptions\/([^/]+)$/, retrieve('subscription', account.subscriptions)],
-    ['POST', /^\/v1\/subscriptions\/([^/]+)$/, call(calls.updateSubscription, (params, id) => account.updateSubscription(id, params))],
-    ['DELETE', /^\/v1\/subscriptions\/([^/]+)$/, call(calls.cancelSubscription, (params, id) => account.cancelSubscription(id, params))],
+    ['POST', /^\/v1\/subscriptions\/([^/]+)$/, call('subscription', calls.updateSubscription, (params, id) => account.updateSubscription(id, params))],
+    ['DELETE', /^\/v1\/subscriptions\/([^/]+)$/, call('subscription', calls.cancelSubscription, (params, id) => account.cancelSubscription(id, params))],
     ['GET', /^\/v1\/customers\/([^/]+)$/, retrieve('customer', account.customers)],
     [
       'GET',
       /^\/v1\/invoices$/,
-      call(calls.listInvoices, ({ customer, status, subscription, ...page }) =>
+      call('invoice[]', calls.listInvoices, ({ customer, status, subscription, ...page }) =>
         pageOf(
           '/v1/invoices',
           [...account.invoices.values()].filter(
@@ -159,7 +177,7 @@ export async function startStripeFake({ port, prices, key, onStop }: StripeFakeO
     [
       'GET',
       /^\/v1\/invoice_payments$/,
-      call(calls.listInvoicePayments, ({ invoice, payment, status, ...page }) =>
+      call('invoice_payment[]', calls.listInvoicePayments, ({ invoice, payment, status, ...page }) =>
         pageOf(
           '/v1/invoice_payments',
           [...account.invoicePayments.values()].filter(
@@ -174,16 +192,19 @@ export async function startStripeFake({ port, prices, key, onStop }: StripeFakeO
     ],
     ['GET', /^\/v1\/payment_intents\/([^/]+)$/, retrieve('payment_intent', account.paymentIntents)],
     ['GET', /^\/v1\/charges\/([^/]+)$/, retrieve('charge', account.charges)],
-    ['POST', /^\/v1\/refunds$/, call(calls.createRefund, (params) => account.createRefund(params))],
+    ['POST', /^\/v1\/refunds$/, call('refund', calls.createRefund, (params) => account.createRefund(params))],
     ['GET', /^\/v1\/refunds\/([^/]+)$/, retrieve('refund', account.refunds)],
-    ['POST', /^\/v1\/billing_portal\/sessions$/, call(calls.createPortalSession, (params) => account.createPortalSession(params))],
+    ['POST', /^\/v1\/billing_portal\/sessions$/, call('billing_portal.session', calls.createPortalSession, (params) => account.createPortalSession(params))],
   ];
 
   function checkCaller({ headers }: Request): void {
     const given = bearer(headers);
     if (!given) throw stripeError(401, { message: 'You did not provide an API key.' });
-    if (/^[sr]k_live_/.test(given)) {
-      throw stripeError(401, { message: 'This is a live key. Give the app under test a made-up one: with a live key, one wrong address moves real money.' });
+    // What a test key looks like, not what a live one does: Stripe has several kinds of those.
+    if (!/^[sr]k_test_\w/.test(given)) {
+      throw stripeError(401, {
+        message: 'This is no test key. Give the app under test a made-up one that starts with sk_test_ or rk_test_: with a live key, one wrong address moves real money.',
+      });
     }
     if (key !== undefined && given !== key) throw stripeError(401, { message: 'Invalid API Key provided' });
     const version = headers['stripe-version'];

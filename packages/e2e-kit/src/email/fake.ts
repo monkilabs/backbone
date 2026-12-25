@@ -21,7 +21,7 @@ export interface SentEmail {
 
 export interface EmailSinkOptions {
   port?: number;
-  /** The key the app must send. Without it, any key does but a real one. */
+  /** The key the app must send. Without it, any does. One that looks real never does. */
   key?: string;
   /** Called for `POST /__e2e/stop`. */
   onStop?: () => void;
@@ -130,16 +130,16 @@ export function startEmailSink({ port, key, onStop }: EmailSinkOptions = {}): Pr
   const sent: SentEmail[] = [];
   const byIdempotencyKey = new Map<string, { body: string; id: string }>();
 
-  function checkKey(request: Request): void {
-    const given = bearer(request.headers);
+  function checkCaller({ headers }: Request): void {
+    if (!headers['user-agent']) refuse(403, 'application_error', 'error code: 1010. Resend turns down a request without a User-Agent header');
+    const given = bearer(headers);
     if (!given) refuse(401, 'missing_api_key', 'Missing API Key');
-    if (key !== undefined ? given !== key : /^re_\w{8,}_\w{16,}$/.test(given)) {
-      refuse(401, 'validation_error', key !== undefined ? 'API key is invalid' : 'this looks like a real Resend key. Give the app under test a made-up one');
-    }
+    if (/^re_\w{8,}_\w{16,}$/.test(given)) refuse(401, 'validation_error', 'this looks like a real Resend key. Give the app under test a made-up one');
+    if (key !== undefined && given !== key) refuse(401, 'validation_error', 'API key is invalid');
   }
 
   function send(request: Request): Answer {
-    checkKey(request);
+    checkCaller(request);
     const idempotencyKey = request.headers['idempotency-key'];
     if (typeof idempotencyKey === 'string') {
       if (idempotencyKey.length < 1 || idempotencyKey.length > 256) {

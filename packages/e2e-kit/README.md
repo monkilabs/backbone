@@ -2,8 +2,10 @@
 
 Stand-ins for Stripe, Resend, RevenueCat and Unleash that run on your machine, so
 an end-to-end test can sign up with a real code, pay and be refunded without an
-account anywhere. They refuse what the real services refuse: a stand-in that
-forgives more hides the bug until a customer meets it.
+account anywhere. A stand-in that forgives more than the service hides the bug
+until a customer meets it, so a call or a parameter that one does not know is
+refused, never ignored. Where one is known to forgive more, its section below says
+so.
 
 ```bash
 npm install --save-dev @monkilabs/e2e-kit
@@ -22,18 +24,21 @@ npm install --save-dev @monkilabs/e2e-kit
 Two sides guard this, and the second one is yours.
 
 **The package.** Each stand-in listens on 127.0.0.1 and has no option for another
-address. Each helper for a test refuses an address that is not on this machine, so
-it cannot send an event to a real deployment or settle a payment there. A live
-Stripe key (`sk_live_…`, `rk_live_…`) is refused, and so is a key that looks like a
-real one of Resend or RevenueCat.
+address. Each helper for a test refuses an address that is not on this machine and
+follows no redirect, so it sends no event to a real deployment and settles no
+payment there. The stand-in for Stripe takes a key that starts with `sk_test_` or
+`rk_test_` and no other, so no live one. Resend, RevenueCat and Unleash do not mark
+a test key: a secret key with the shape of a real one of Resend or RevenueCat is
+refused, and Unleash's token can be any.
 
 **Your app.** It decides where it sends its calls, so a variable set on the wrong
-deployment could send real payments and codes to nowhere. Use a stand-in only when
-all three hold, and throw when one does not:
+deployment could send real payments and codes to nowhere, and one missing in a test
+could send the test's to the real service. Use a stand-in only when all three hold,
+and throw when the switch is on or an address is set and one of them does not:
 
 1. a switch is on that no real deployment sets;
 2. the deployment itself is on this machine;
-3. the stand-in is on this machine.
+3. the stand-in has an address, and it is on this machine.
 
 Neither of the first two is enough alone. A variable is one command away on any
 deployment, and a server behind a proxy may take itself for `localhost`. Copy this
@@ -53,10 +58,10 @@ function onThisMachine(address: string | undefined): boolean {
 
 /** The stand-in that replaces a service in an end-to-end test, or undefined for the service itself. */
 export function standIn(name: string, address: string | undefined, env: { switch: string | undefined; deployment: string | undefined }): string | undefined {
-  if (!address) return undefined;
+  if (!address && env.switch !== 'true') return undefined;
   if (env.switch !== 'true') throw new Error(`${name} is set, but E2E_STAND_INS is not "true"`);
-  if (!onThisMachine(env.deployment)) throw new Error(`${name} is set, but this deployment is not on this machine`);
-  if (!onThisMachine(address)) throw new Error(`${name} must be an address on this machine`);
+  if (!onThisMachine(env.deployment)) throw new Error(`E2E_STAND_INS is "true", but this deployment is not on this machine`);
+  if (!address || !onThisMachine(address)) throw new Error(`E2E_STAND_INS is "true", so ${name} must be an address on this machine`);
   return address.replace(/\/+$/, '');
 }
 ```
@@ -73,23 +78,32 @@ export const stripe = new Stripe(key, at ? { host: hostname, port, protocol: 'ht
 ```
 
 It throws rather than fall back to the real service, which a test would then call.
-Test it: with each of the three missing, it must throw.
+So with the switch on, every service that goes through `standIn` needs its stand-in.
+Test your copy: with any one of the three missing, and with an empty address, it must
+throw.
 
 ## Start them
 
 From a script, before the backend and the app:
 
 ```bash
+set -euo pipefail
+MAIL='' STRIPE='' FLAGS=''
+trap 'npx e2e-kit stop "$MAIL" "$STRIPE" "$FLAGS"' EXIT
 MAIL=$(npx e2e-kit email --port 4601 --detach)
 STRIPE=$(npx e2e-kit stripe --port 4602 --prices e2e/prices.json --detach)
 FLAGS=$(npx e2e-kit unleash --port 4603 --on new-checkout --off sale --detach)
-trap 'npx e2e-kit stop "$MAIL" "$STRIPE" "$FLAGS"' EXIT
 ```
 
-`--detach` prints the address once the stand-in answers, and fails when the port is
-taken: an old one with old emails in it is never taken for the new one. Without
-`--port` it takes a free port. `--log <file>` keeps what it writes, which is one
-line for each request it refused. `npx e2e-kit --help` lists the rest.
+Keep the first three lines. Without `set -e` the script goes on when a stand-in does
+not start, and with the trap at the end nothing stops those that did. `stop` tries
+every address, and skips an empty one: that stand-in never started.
+
+`--detach` prints the address once the stand-in answers, and fails when something
+already answers on that port of `localhost`: an old one with old emails in it is
+never taken for the new one. Without `--port` it takes a free port. `--log <file>`
+keeps what it writes, which is one line for each request it refused, and without it
+nothing is kept. `npx e2e-kit --help` lists the rest.
 
 Or from Playwright, for `plain-http` and for stand-ins that only the browser's
 server needs:
@@ -158,11 +172,12 @@ contains this.
 
 It refuses, as Resend does: a missing or unknown field, an address that is none, an
 email without content, more than 50 recipients, an idempotency key used again for
-another email.
+another email, a request without a `User-Agent`.
 
 **It does not** know Resend's other calls (they answer 501), and takes what Resend
 would turn down for reasons of your account: a sender domain you have not verified,
-a recipient on `example.com`, too many requests a second.
+a recipient on `example.com`, too many requests a second. Nor does it mind the size of
+an email.
 
 ## stripe
 
@@ -194,8 +209,15 @@ What the app can call:
 Everything else answers 400 with the code `e2e_kit_unsupported`. So do an unknown
 parameter (`parameter_unknown`), a missing one, a value of the wrong kind, and
 combinations Stripe does not take. `expand` works as at Stripe: without it an
-object has only ids, and a price no `currency_options`. The objects have the shapes
-of API version 2025-03-31 and later; an older `Stripe-Version` is refused.
+object has only ids, and a price no `currency_options`. A call that is refused has
+changed nothing. The objects have the shapes of API version 2025-03-31 and later; an
+older `Stripe-Version` is refused.
+
+**The objects are partial.** Each has the fields that Stripe always fills, except the
+old `plan` of a subscription item. One that can be null or missing at Stripe may be
+missing here, and your app then reads `undefined`. The types `StripeInvoice`,
+`StripeSubscription`, `StripeCheckoutSession` and `StripePortalSession` list the
+fields there are.
 
 What happens at Stripe without your app is up to the test:
 
@@ -229,6 +251,8 @@ signature, `signedAt` makes it old, `id` delivers an event a second time, and
 
 - card details, 3-D Secure, a declined first payment, or a payment that is
   confirmed later (`default_incomplete`, `pending_update`);
+- a card that stays declined: after a renewal with `paid: false`, an upgrade is paid all
+  the same;
 - tax, coupons, promotion codes, trials at checkout, `price_data`, embedded
   checkout, Managed Payments, metered prices, subscription schedules, disputes;
 - a change of the billing interval, prorations that wait for the next invoice
@@ -236,7 +260,10 @@ signature, `signedAt` makes it old, `id` delivers an event a second time, and
   cheaper price leaves;
 - another payment method than a card. Each customer pays with a card of their own;
 - what depends on your Dashboard: it takes `consent_collection` without the address
-  of your terms, which Stripe refuses, and the portal allows everything.
+  of your terms, which Stripe refuses, the portal allows everything, and the next
+  attempt after a declined card is always three days away;
+- a PDF: `invoice_pdf` leads to a page like `hosted_invoice_url`;
+- an organization's keys (`sk_org_…`), which are refused.
 
 ## revenuecat
 
@@ -250,25 +277,44 @@ const events = revenueCatWebhook({ url: webhookUrl, authorization: process.env.E
 const sale = await store.sell(userId, { productId: 'monthly', price: { amount: 9.99, currency: 'EUR' } });
 await events.send('INITIAL_PURCHASE', { appUserId: userId, sale });
 const refunded = await store.change(userId, sale, { refunded_at: new Date().toISOString() });
-await events.send('CANCELLATION', { appUserId: userId, sale: refunded }, { fields: { cancel_reason: 'CUSTOMER_SUPPORT' } });
+await events.send('CANCELLATION', { appUserId: userId, sale: refunded, reason: 'CUSTOMER_SUPPORT' });
+await events.send('TRANSFER', { from: [userId], to: [otherId] });
 ```
 
 `set` gives a customer anything else, and `reads` counts how often the app asked.
 With `secret`, events carry `X-RevenueCat-Webhook-Signature`.
 
-**It does not** know your products and entitlements: set the entitlements a test
-needs. It has nothing for the SDK inside a mobile app, and no API v2.
+An event has the fields that RevenueCat's reference marks as always there for its
+type, and none that belong to another: a `TRANSFER` has no `app_user_id`. The price is
+0 unless money has moved, and negative for a refund. The app must answer with 200,
+since RevenueCat takes any other status for a failure.
+
+**It does not:**
+
+- know your products and entitlements: set the entitlements a test needs. In an event
+  `entitlement_ids` is null and `country_code` is `US`, unless `fields` says otherwise;
+- send the fields that are there only sometimes: the price in dollars, tax and
+  commission, `offer_code`, `renewal_number`, `experiments`. Add one with `fields`;
+- send `INVOICE_ISSUANCE`, `VIRTUAL_CURRENCY_TRANSACTION`, `EXPERIMENT_ENROLLMENT`,
+  `EXPERIMENT_EXPOSURE`, `PURCHASE_REDEEMED`, `PRICE_INCREASE_CONSENT_REQUIRED`,
+  `PRICE_INCREASE_CONSENT_APPROVED` or the old `SUBSCRIBER_ALIAS`;
+- know which store has which event: it sends `SUBSCRIPTION_PAUSED` for a sale in the
+  App Store, though only Google Play pauses;
+- have anything for the SDK inside a mobile app, or API v2.
 
 ## unleash
 
 The flags you start it with, on or off for everybody, at `http://127.0.0.1:<port>/api`.
-It wants an `Authorization` header, as Unleash does. `unleashFake(url).set({ sale: true })`
-switches one, and refuses a flag it was not started with. The app sees that when it
-asks next; a page built with a flag keeps it. `flagDefinitions({ sale: true })` is
-the same answer as an object, for a snapshot.
+A request without a token gets a 401, as at Unleash, and so does a wrong token when
+you start it with `--key`. Without `--key` any token passes.
+
+`unleashFake(url).set({ sale: true })` switches a flag, and refuses one it was not
+started with. The app sees that when it asks next; a page built with a flag keeps it.
+`flagDefinitions({ sale: true })` is the same answer as an object, for a snapshot.
 
 **It does not** know strategies, segments, variants or the Frontend API: a flag is on
-or off.
+or off. Unleash answers 403 to a frontend token here, and this does not tell one from
+a backend token.
 
 ## WebKit on http
 
@@ -281,7 +327,10 @@ point WebKit's `baseURL` at it:
 npx e2e-kit plain-http --port 4201 --target 4200
 ```
 
-It takes off those two and passes on everything else, but no WebSockets.
+It takes off those two and passes on everything else, but no WebSockets: it answers
+501 to one. `Secure` stays on a cookie that no browser takes without it: one with
+`SameSite=None`, or named `__Host-…` or `__Secure-…`. WebKit still drops those on http,
+so an app whose session is in one needs another name for it in the test.
 
 [packages/README.md](https://github.com/monkilabs/backbone/blob/main/packages/README.md)
 says how the package is checked and released.

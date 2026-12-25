@@ -1,3 +1,4 @@
+import { request } from 'node:http';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { codeIn, emailSink, type Fake, freshEmail, linkIn, type SentEmail, startEmailSink, visibleText } from '../index.js';
 import { quiet } from './quiet.mjs';
@@ -92,7 +93,22 @@ describe('the stand-in for Resend', () => {
     expect(real).toMatchObject({ status: 401, body: { message: expect.stringContaining('looks like a real Resend key') } });
   });
 
+  it('refuses a request without a User-Agent, and keeps nothing', async () => {
+    const to = freshEmail();
+    // fetch() always sends one.
+    const status = await new Promise((resolve, reject) => {
+      const sending = request(`${fake.url}/emails`, { method: 'POST', headers: { authorization: 'Bearer re_test' } }, (response) => (response.resume(), resolve(response.statusCode)));
+      sending.on('error', reject).end(JSON.stringify({ ...EMAIL, to }));
+    });
+    expect(status).toBe(403);
+    expect(await emailSink(fake.url).to(to)).toEqual([]);
+  });
+
   it('takes one key only, when it was given one', async () => {
+    const real = `re_${'a1B2c3D4'}_${'x'.repeat(24)}`;
+    const careless = await startEmailSink({ key: real });
+    expect(await post(EMAIL, { authorization: `Bearer ${real}` }, `${careless.url}/emails`)).toMatchObject({ status: 401, body: { message: expect.stringContaining('looks like a real Resend key') } });
+    await careless.close();
     const strict = await startEmailSink({ key: 're_mine' });
     const at = `${strict.url}/emails`;
     expect((await post(EMAIL, { authorization: 'Bearer re_mine' }, at)).status).toBe(200);

@@ -34,17 +34,23 @@ export interface UnleashFakeOptions {
   port?: number;
   /** The flags, on or off. An app that asks for any other gets its own default. */
   flags: Record<string, boolean>;
+  /** The token the app must send. Without it, any does. */
+  key?: string;
   /** Called for `POST /__e2e/stop`. */
   onStop?: () => void;
 }
 
 /** Unleash's client API, `http://127.0.0.1:<port>/api`: the definitions, and the posts an SDK makes beside them. */
-export function startUnleashFake({ port, flags, onStop }: UnleashFakeOptions): Promise<Fake> {
+export function startUnleashFake({ port, flags, key, onStop }: UnleashFakeOptions): Promise<Fake> {
   let now = { ...flags };
   let reads = 0;
 
   function answer({ method, path, headers }: Request): Answer {
-    if (!headers.authorization) throw new Refusal({ status: 401 }, 'no token in the authorization header');
+    const token = headers.authorization?.replace(/^Bearer(\s+|$)/i, '');
+    // One answer for both, as at Unleash.
+    if (!token || (key !== undefined && token !== key)) {
+      throw new Refusal({ status: 401 }, 'This endpoint requires an API token. Please add an authorization header to your request with a valid token');
+    }
     if (method === 'GET' && path === '/api/client/features') {
       reads += 1;
       return { status: 200, json: flagDefinitions(now) };

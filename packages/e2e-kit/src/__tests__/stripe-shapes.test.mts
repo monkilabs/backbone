@@ -23,6 +23,9 @@ type Named<Real> = Real extends string ? ('no value of any enum' extends Real ? 
 type NamesOf<Real> = Real extends object ? keyof Real : never;
 type ValueOf<Real, K> = Real extends object ? (K extends keyof Real ? Real[K] : never) : never;
 
+/** What Stripe fills every time and `Ours` does not have. What can be null or left out at Stripe may be left out here. */
+type Missing<Ours, Real> = { [K in keyof Real & string]-?: null extends Real[K] ? never : undefined extends Real[K] ? never : K extends keyof Ours ? never : K }[keyof Real & string];
+
 /** Does not compile when something is wrong, and the error says where. */
 const nothing = <_ extends never>(): void => undefined;
 type Taken<F extends (...args: never[]) => unknown> = ReturnType<F>;
@@ -64,6 +67,27 @@ describe('compared with the types of Stripe', () => {
     nothing<Wrong<{ id: string; payed: boolean }, Stripe.Invoice>>();
     // @ts-expect-error -- and so it does for a value
     nothing<Wrong<{ status: 'payed' }, Stripe.Invoice>>();
+  });
+});
+
+describe('compared with the types of Stripe, an object', () => {
+  it('has every field that Stripe always fills', () => {
+    nothing<Missing<objects.StripePrice, Stripe.Price>>();
+    nothing<Missing<objects.StripeCheckoutSession, Stripe.Checkout.Session>>();
+    nothing<Missing<objects.StripeSubscription, Stripe.Subscription>>();
+    // The README names this one.
+    nothing<Exclude<Missing<objects.StripeSubscriptionItem, Stripe.SubscriptionItem>, 'plan'>>();
+    nothing<Missing<objects.StripeCustomer, Stripe.Customer>>();
+    nothing<Missing<objects.StripePaymentMethod, Stripe.PaymentMethod>>();
+    nothing<Missing<objects.StripeInvoice, Stripe.Invoice>>();
+    nothing<Missing<objects.StripeInvoiceLine, Stripe.InvoiceLineItem>>();
+    nothing<Missing<objects.StripeInvoicePayment, Stripe.InvoicePayment>>();
+    nothing<Missing<objects.StripePaymentIntent, Stripe.PaymentIntent>>();
+    nothing<Missing<objects.StripeCharge, Stripe.Charge>>();
+    nothing<Missing<objects.StripeRefund, Stripe.Refund>>();
+    nothing<Missing<objects.StripePortalSession, Stripe.BillingPortal.Session>>();
+    // @ts-expect-error -- the check itself can fail
+    nothing<Missing<Omit<objects.StripeInvoice, 'issuer'>, Stripe.Invoice>>();
   });
 });
 

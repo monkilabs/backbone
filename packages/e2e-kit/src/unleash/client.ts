@@ -1,4 +1,4 @@
-import { control, localUrl } from '../local.js';
+import { control, standInUrl } from '../local.js';
 
 export interface UnleashFake {
   /**
@@ -15,7 +15,7 @@ export interface UnleashFake {
 export function unleashFake(url: string | undefined): UnleashFake {
   const what = 'The stand-in for Unleash';
   // Its API lives under /api, which is what an app is given.
-  const base = localUrl(what, url).replace(/\/api$/, '');
+  const base = standInUrl(what, url).replace(/\/api$/, '');
   return {
     set: async (flags) => void (await control(what, base, 'POST', 'flags', flags)),
     reads: async () => (await control<{ reads: number }>(what, base, 'GET', 'reads')).reads,

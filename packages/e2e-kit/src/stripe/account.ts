@@ -19,6 +19,9 @@ import { noSuch, stripeError, unsupported } from './params.js';
 import { periodEnd } from './prices.js';
 
 const DAY = 86_400;
+const MAX_RECURRING_ITEMS = 20;
+/** After a declined card. Your Dashboard says when, and this is only one of its answers. */
+const RETRY_AFTER = 3 * DAY;
 const now = () => Math.floor(Date.now() / 1000);
 
 type Bought = { price: StripePrice; quantity: number }[];
@@ -93,6 +96,7 @@ export class StripeAccount {
       allow_promotion_codes: params.allow_promotion_codes ?? null,
       amount_subtotal: total,
       amount_total: total,
+      automatic_tax: { enabled: false, liability: null, provider: null, status: null },
       billing_address_collection: params.billing_address_collection ?? null,
       cancel_url: params.cancel_url ?? null,
       client_reference_id: params.client_reference_id ?? null,
@@ -100,6 +104,13 @@ export class StripeAccount {
       consent_collection: consent ? { payment_method_reuse_agreement: null, promotions: null, terms_of_service: consent.terms_of_service ?? null } : null,
       created,
       currency,
+      custom_fields: [],
+      custom_text: {
+        after_submit: params.custom_text?.after_submit ?? null,
+        shipping_address: null,
+        submit: params.custom_text?.submit ?? null,
+        terms_of_service_acceptance: params.custom_text?.terms_of_service_acceptance ?? null,
+      },
       customer: customer ?? null,
       customer_details: null,
       customer_email: customerEmail ?? null,
@@ -112,6 +123,7 @@ export class StripeAccount {
       payment_intent: null,
       payment_method_types: params.payment_method_types ?? ['card'],
       payment_status: 'unpaid',
+      shipping_options: [],
       status: 'open',
       subscription: null,
       success_url: params.success_url,
@@ -150,6 +162,7 @@ export class StripeAccount {
     const session: StripePortalSession = {
       id,
       object: 'billing_portal.session',
+      configuration: `bpc_e2e${this.#run}`,
       created: now(),
       customer,
       flow: flow
@@ -273,7 +286,7 @@ export class StripeAccount {
 
     if (session.mode === 'payment') {
       // A guest stays one: Stripe makes no customer for a one-time payment unless it is asked to.
-      session.payment_intent = this.#pay({ amount: session.amount_total, currency: session.currency, customer: known ?? null, ...payment }).id;
+      session.payment_intent = this.#pay({ amount: session.amount_total, currency: session.currency, customer: known ?? null, email, ...payment }).id;
       return session;
     }
     const customer = known ?? this.#createCustomer(email);
@@ -319,10 +332,18 @@ export class StripeAccount {
     const subscription = this.subscriptions.get(invoice.parent.subscription_details.subscription)!;
     const payment = [...this.invoicePayments.values()].find((one) => one.invoice === id)!;
     const intent = this.paymentIntents.get(payment.payment.payment_intent)!;
+    intent.payment_method ??= this.customers.get(invoice.customer)!.invoice_settings.default_payment_method;
     intent.latest_charge = this.#charge(intent, true).id;
     Object.assign(intent, { status: 'succeeded', amount_received: intent.amount });
     Object.assign(payment, { status: 'paid', amount_paid: invoice.total, status_transitions: { canceled_at: null, paid_at: now() } });
-    Object.assign(invoice, { status: 'paid', amount_paid: invoice.total, amount_remaining: 0, attempt_count: invoice.attempt_count + 1 });
+    Object.assign(invoice, {
+      status: 'paid',
+      amount_paid: invoice.total,
+      amount_remaining: 0,
+      attempt_count: invoice.attempt_count + 1,
+      auto_advance: false,
+      next_payment_attempt: null,
+    });
     invoice.status_transitions.paid_at = now();
     if (subscription.status !== 'canceled') subscription.status = 'active';
     return { subscription, invoice };
@@ -359,6 +380,9 @@ export class StripeAccount {
       throw stripeError(400, { param: 'line_items', message: 'You must provide at least one recurring price in `subscription` mode when using prices.' });
     }
     if (recurring.length < bought.length) throw unsupported('a one-time price beside a subscription', 'line_items');
+    if (recurring.length > MAX_RECURRING_ITEMS) {
+      throw stripeError(400, { param: 'line_items', message: `A subscription can have up to ${MAX_RECURRING_ITEMS} line items with recurring prices, not ${recurring.length}.` });
+    }
     const { interval, interval_count: count } = recurring[0]!.price.recurring!;
     if (recurring.some(({ price }) => price.recurring!.interval !== interval || price.recurring!.interval_count !== count)) {
       throw stripeError(400, { param: 'line_items', message: 'Checkout does not support multiple prices with different billing intervals.' });
@@ -373,11 +397,12 @@ export class StripeAccount {
   }
 
   /** Another card each time, so what an app counts by card stays apart. */
-  #createCard(customer: string | null): string {
+  #createCard(customer: string | null, email: string | null): string {
     const id = this.id('pm');
     this.paymentMethods.set(id, {
       id,
       object: 'payment_method',
+      billing_details: { address: null, email, name: null, phone: null, tax_id: null },
       card: { brand: 'visa', country: 'US', exp_month: 12, exp_year: 2034, fingerprint: this.id('fp'), funding: 'credit', last4: '4242' },
       created: now(),
       customer,
@@ -395,7 +420,7 @@ export class StripeAccount {
       balance: 0,
       created: now(),
       email,
-      invoice_settings: { custom_fields: null, default_payment_method: this.#createCard(id), footer: null, rendering_options: null },
+      invoice_settings: { custom_fields: null, default_payment_method: this.#createCard(id, email), footer: null, rendering_options: null },
       livemode: false,
       metadata: {},
     };
@@ -410,6 +435,7 @@ export class StripeAccount {
       amount: intent.amount,
       amount_captured: paid ? intent.amount : 0,
       amount_refunded: 0,
+      billing_details: { address: null, email: intent.payment_method && this.paymentMethods.get(intent.payment_method)!.billing_details.email, name: null, phone: null, tax_id: null },
       captured: paid,
       created: now(),
       currency: intent.currency,
@@ -429,13 +455,16 @@ export class StripeAccount {
     return charge;
   }
 
-  #pay(payment: DataForPayment & { amount: number; currency: string; customer: StripeCustomer | null; paid?: boolean }): StripePaymentIntent {
-    const { amount, currency, customer, description = null, paid = true } = payment;
+  #pay(payment: DataForPayment & { amount: number; currency: string; customer: StripeCustomer | null; email?: string | null; paid?: boolean }): StripePaymentIntent {
+    const { amount, currency, customer, description = null, email = null, paid = true } = payment;
     const intent: StripePaymentIntent = {
       id: this.id('pi'),
       object: 'payment_intent',
       amount,
+      amount_capturable: 0,
       amount_received: paid ? amount : 0,
+      capture_method: 'automatic',
+      confirmation_method: 'automatic',
       created: now(),
       currency,
       customer: customer?.id ?? null,
@@ -443,7 +472,8 @@ export class StripeAccount {
       latest_charge: '',
       livemode: false,
       metadata: merged({}, payment.metadata),
-      payment_method: paid ? (customer?.invoice_settings.default_payment_method ?? this.#createCard(null)) : null,
+      payment_method: paid ? (customer?.invoice_settings.default_payment_method ?? this.#createCard(null, email)) : null,
+      payment_method_types: ['card'],
       status: paid ? 'succeeded' : 'requires_payment_method',
     };
     this.paymentIntents.set(intent.id, intent);
@@ -461,6 +491,7 @@ export class StripeAccount {
         created: start,
         current_period_end: periodEnd(start, price.recurring!),
         current_period_start: start,
+        discounts: [],
         metadata: {},
         price,
         quantity,
@@ -470,7 +501,10 @@ export class StripeAccount {
     const subscription: StripeSubscription = {
       id,
       object: 'subscription',
+      automatic_tax: { disabled_reason: null, enabled: false, liability: null },
       billing_cycle_anchor: start,
+      billing_mode: { flexible: { proration_discounts: 'included' }, type: 'flexible' },
+      billing_schedules: [],
       cancel_at: null,
       cancel_at_period_end: false,
       canceled_at: null,
@@ -481,7 +515,9 @@ export class StripeAccount {
       customer: customer.id,
       default_payment_method: customer.invoice_settings.default_payment_method,
       description: description ?? null,
+      discounts: [],
       ended_at: null,
+      invoice_settings: { account_tax_ids: null, custom_fields: null, description: null, footer: null, issuer: { type: 'self' } },
       items: { object: 'list', url: `/v1/subscription_items?subscription=${id}`, has_more: false, data: items },
       latest_invoice: null,
       livemode: false,
@@ -512,6 +548,8 @@ export class StripeAccount {
         amount,
         currency: subscription.currency,
         description: null,
+        discountable: !proration,
+        discounts: [],
         invoice: id,
         livemode: false,
         metadata: subscription.metadata,
@@ -530,33 +568,48 @@ export class StripeAccount {
         pricing: { price_details: { price: item.price.id, product: item.price.product }, type: 'price_details', unit_amount_decimal: null },
         quantity: item.quantity,
         subscription: subscription.id,
+        subtotal: amount,
       }),
     );
     const invoice: StripeInvoice = {
       id,
       object: 'invoice',
       amount_due: total,
+      amount_overpaid: 0,
       amount_paid: paid ? total : 0,
       amount_remaining: paid ? 0 : total,
+      amount_shipping: 0,
       attempt_count: 1,
       attempted: true,
+      auto_advance: !paid,
+      automatic_tax: { disabled_reason: null, enabled: false, liability: null, provider: null, status: null },
       billing_reason: reason,
       collection_method: 'charge_automatically',
       created,
       currency: subscription.currency,
       customer: customer.id,
       customer_email: customer.email,
+      default_tax_rates: [],
+      discounts: [],
       hosted_invoice_url: `${this.url()}/invoice/${id}`,
+      invoice_pdf: `${this.url()}/invoice/${id}?pdf`,
+      issuer: { type: 'self' },
       lines: { object: 'list', url: `/v1/invoices/${id}/lines`, has_more: false, data: lines },
       livemode: false,
       metadata: {},
+      next_payment_attempt: paid ? null : created + RETRY_AFTER,
+      number: `${this.#run.toUpperCase()}-${String(this.invoices.size + 1).padStart(4, '0')}`,
       parent: {
         quote_details: null,
         subscription_details: { metadata: subscription.metadata, subscription: subscription.id },
         type: 'subscription_details',
       },
+      payment_settings: { default_mandate: null, payment_method_options: null, payment_method_types: null },
       period_end: created,
       period_start: created,
+      post_payment_credit_notes_amount: 0,
+      pre_payment_credit_notes_amount: 0,
+      starting_balance: 0,
       status: paid ? 'paid' : 'open',
       status_transitions: { finalized_at: created, marked_uncollectible_at: null, paid_at: paid ? created : null, voided_at: null },
       subtotal: total,
@@ -646,6 +699,10 @@ export class StripeAccount {
   }
 
   #end(subscription: StripeSubscription, status: 'canceled' | 'unpaid', reason: 'cancellation_requested' | 'payment_failed'): StripeSubscription {
+    // Nobody tries the card again.
+    for (const invoice of this.invoices.values()) {
+      if (invoice.parent.subscription_details.subscription === subscription.id) Object.assign(invoice, { auto_advance: false, next_payment_attempt: null });
+    }
     if (status === 'unpaid') return Object.assign(subscription, { status });
     const at = now();
     return Object.assign(subscription, {

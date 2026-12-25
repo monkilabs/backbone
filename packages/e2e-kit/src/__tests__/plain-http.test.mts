@@ -1,5 +1,5 @@
 import { createServer, type RequestListener } from 'node:http';
-import type { AddressInfo } from 'node:net';
+import { type AddressInfo, connect } from 'node:net';
 import { afterEach, expect, it } from 'vitest';
 import { startPlainHttp } from '../index.js';
 import { quiet } from './quiet.mjs';
@@ -24,7 +24,7 @@ it('takes off what WebKit takes at its word on http, and nothing else', async ()
     res.writeHead(201, {
       'content-security-policy': "default-src 'self'; Upgrade-Insecure-Requests; img-src data:",
       'x-frame-options': 'DENY',
-      'set-cookie': ['a=1; Path=/; Secure; HttpOnly', 'b=2; SameSite=None; Secure', 'c=Secure; secure'],
+      'set-cookie': ['a=1; Path=/; Secure; HttpOnly', 'b=2; SameSite=None; Secure', 'c=Secure; secure', '__Host-d=4; Path=/; Secure', '__secure-e=5; Secure'],
     });
     res.end('ok');
   });
@@ -32,7 +32,7 @@ it('takes off what WebKit takes at its word on http, and nothing else', async ()
   expect(response.status).toBe(201);
   expect(response.headers.get('content-security-policy')).toBe("default-src 'self'; img-src data:");
   expect(response.headers.get('x-frame-options')).toBe('DENY');
-  expect(response.headers.getSetCookie()).toEqual(['a=1; Path=/; HttpOnly', 'b=2; SameSite=None; Secure', 'c=Secure']);
+  expect(response.headers.getSetCookie()).toEqual(['a=1; Path=/; HttpOnly', 'b=2; SameSite=None; Secure', 'c=Secure', '__Host-d=4; Path=/; Secure', '__secure-e=5; Secure']);
   expect(await response.text()).toBe('ok');
 });
 
@@ -53,6 +53,21 @@ it('hands the request on as it came', async () => {
   });
   const response = await fetch(`${url}/a?b=c`, { method: 'POST', headers: { cookie: 'a=1' }, body: 'hello' });
   expect(await response.json()).toEqual({ method: 'POST', url: '/a?b=c', host: `127.0.0.1:${port}`, cookie: 'a=1', body: 'hello' });
+});
+
+it('refuses a WebSocket at once', async () => {
+  let asked = 0;
+  const { port } = await before((_req, res) => void ((asked += 1), res.end()));
+  const answer = await new Promise<string>((resolve, reject) => {
+    let got = '';
+    const socket = connect(port, '127.0.0.1', () =>
+      socket.write('GET /live HTTP/1.1\r\nHost: localhost\r\nConnection: Upgrade\r\nUpgrade: websocket\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: eA==\r\n\r\n'),
+    );
+    socket.on('data', (chunk: Buffer) => (got += chunk.toString())).on('error', reject).on('close', () => resolve(got));
+  });
+  expect(answer).toMatch(/^HTTP\/1\.1 501 /);
+  expect(answer).toContain('e2e-kit plain-http: no WebSockets');
+  expect(asked).toBe(0);
 });
 
 it('says 502 when the app does not answer', async () => {

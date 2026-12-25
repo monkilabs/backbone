@@ -1,5 +1,5 @@
 import type { SentEmail } from './fake.js';
-import { control, localUrl, until } from '../local.js';
+import { control, standInUrl, until } from '../local.js';
 
 export interface WaitOptions {
   /** The whole subject, or a pattern in it. */
@@ -21,7 +21,7 @@ export interface EmailSink {
 
 /** Reads the emails of a stand-in started with `startEmailSink` or `e2e-kit email`. */
 export function emailSink(url: string | undefined): EmailSink {
-  const base = localUrl('The email sink', url);
+  const base = standInUrl('The email sink', url);
   const to = (address: string) => control<SentEmail[]>('The email sink', base, 'GET', `emails?to=${encodeURIComponent(address)}`);
   return {
     to,

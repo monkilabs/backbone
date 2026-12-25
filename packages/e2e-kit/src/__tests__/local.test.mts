@@ -1,18 +1,22 @@
-import { createConnection } from 'node:net';
+import { createServer } from 'node:http';
+import { type AddressInfo, createConnection } from 'node:net';
 import { networkInterfaces } from 'node:os';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import {
   emailSink,
   type Fake,
   revenueCatFake,
+  revenueCatWebhook,
   startEmailSink,
   startPlainHttp,
   startRevenueCatFake,
   startStripeFake,
   startUnleashFake,
   stripeFake,
+  stripeWebhook,
   unleashFake,
 } from '../index.js';
+import { stop } from '../detach.js';
 import { quiet } from './quiet.mjs';
 
 // A stand-in hears nobody but this machine, and a helper talks to nobody else.
@@ -53,6 +57,67 @@ it('says when its port is taken', async () => {
   await first.close();
 });
 
+// `localhost` can lead there, so 127.0.0.1 alone being free is not enough. macOS
+// gives it away even beside a server on all addresses.
+it.each(['0.0.0.0', '::', '::1'])('says when its port is taken on %s', async (host) => {
+  const old = createServer((_req, res) => res.end('the old app'));
+  await new Promise<void>((resolve) => old.listen(0, host, resolve));
+  await expect(startEmailSink({ port: (old.address() as AddressInfo).port })).rejects.toThrow('EADDRINUSE');
+  await new Promise((resolve) => old.close(resolve));
+});
+
+describe('a redirect', () => {
+  const close: (() => unknown)[] = [];
+  afterEach(() => void close.splice(0).forEach((one) => one()));
+  const listen = async (answer: (seen: string) => { status: number; location?: string }) => {
+    const seen: string[] = [];
+    const server = createServer((req, res) => {
+      seen.push(`${req.method} ${req.url}`);
+      const { status, location } = answer(req.url!);
+      res.writeHead(status, location ? { location } : {}).end('{}');
+    });
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    close.push(() => (server.closeAllConnections(), server.close()));
+    return { url: `http://127.0.0.1:${(server.address() as AddressInfo).port}`, seen };
+  };
+  /** An app that sends everything on to another host. 308 keeps the method and the body. */
+  const redirecting = async (status = 308) => {
+    const other = await listen(() => ({ status: 200 }));
+    const app = await listen((at) => ({ status, location: `${other.url}${at}` }));
+    return { app, other };
+  };
+
+  it.each([
+    ['stripeWebhook', (url: string, expected?: number) => stripeWebhook({ url, secret: 'whsec_x' }).send('invoice.paid', { id: 'in_1' }, { ...(expected ? { expected } : {}) })],
+    ['revenueCatWebhook', (url: string, expected?: number) => revenueCatWebhook({ url, authorization: 'Bearer hook', secret: 's' }).send('TEST', { appUserId: 'u1' }, { ...(expected ? { expected } : {}) })],
+  ])('does not take an event of %s to another host', async (_name, send) => {
+    const { app, other } = await redirecting();
+    await expect(send(`${app.url}/hook`)).rejects.toThrow(`The app answered 308 to`);
+    await expect(send(`${app.url}/hook`)).rejects.toThrow(`a redirect to ${other.url}/hook, which is not followed`);
+    // A test can wait for one, and it stays where it is all the same.
+    expect((await send(`${app.url}/hook`, 308)).status).toBe(308);
+    expect(app.seen).toHaveLength(3);
+    expect(other.seen).toEqual([]);
+  });
+
+  it.each<[string, (url: string) => Promise<unknown>]>([
+    ['stripeFake', (url) => stripeFake(url).pay('cs_1')],
+    ['revenueCatFake', (url) => revenueCatFake(url).set('u1', {})],
+    ['unleashFake', (url) => unleashFake(url).set({ sale: true })],
+    ['emailSink', (url) => emailSink(url).last('a@example.com')],
+  ])('does not take %s to another host', async (_name, ask) => {
+    const { app, other } = await redirecting(307);
+    await expect(ask(app.url)).rejects.toThrow(/answered 307 to (GET|POST) .*: a redirect to http:.*, which is not followed/);
+    expect(other.seen).toEqual([]);
+  });
+
+  it('does not take `stop` to another host', async () => {
+    const { app, other } = await redirecting();
+    await expect(stop(app.url)).rejects.toThrow('no stand-in of e2e-kit answers');
+    expect(other.seen).toEqual([]);
+  });
+});
+
 describe.each<[string, (url: string | undefined) => unknown]>([
   ['emailSink', emailSink],
   ['stripeFake', stripeFake],
@@ -66,6 +131,9 @@ describe.each<[string, (url: string | undefined) => unknown]>([
     ['http://10.0.0.5:1234', 'not on 10.0.0.5:1234'],
     ['http://0.0.0.0:1234', 'not on 0.0.0.0:1234'],
     ['file://localhost/etc', 'must be on this machine'],
+    ['ftp://127.0.0.1:1234', 'must be on this machine'],
+    // Nothing of this package listens there, so it would wait for nothing.
+    ['http://[::1]:1234', 'listens on 127.0.0.1, and never on [::1]'],
     ['localhost', 'is no address'],
     [undefined, 'has no address. Is the variable set that should carry it?'],
     ['', 'has no address'],
@@ -73,9 +141,14 @@ describe.each<[string, (url: string | undefined) => unknown]>([
     expect(() => helper(url)).toThrow(message);
   });
 
-  it.each(['http://127.0.0.1:1234', 'http://localhost:1234/', 'http://[::1]:1234'])('takes %s', (url) => {
+  it.each(['http://127.0.0.1:1234', 'http://localhost:1234/'])('takes %s', (url) => {
     expect(() => helper(url)).not.toThrow();
   });
+});
+
+it('sends events to an app on [::1]', () => {
+  expect(() => stripeWebhook({ url: 'http://[::1]:4200/hook', secret: 'whsec_x' })).not.toThrow();
+  expect(() => revenueCatWebhook({ url: 'http://[::1]:4200/hook', secret: 's' })).not.toThrow();
 });
 
 it('answers a control path nobody has with an error, and an internal error too', async () => {
@@ -92,7 +165,7 @@ it('answers a control path nobody has with an error, and an internal error too',
   // Only what was started with `onStop` can be stopped from outside.
   expect((await ask('POST', 'stop')).status).toBe(404);
   // An address that is no address: the stand-in says so and goes on.
-  const broken = await fetch(`${fake.url}/v1/prices/%E0%A4%A`, { headers: { authorization: 'Bearer sk_test' } });
+  const broken = await fetch(`${fake.url}/v1/prices/%E0%A4%A`, { headers: { authorization: 'Bearer sk_test_e2e' } });
   expect(broken.status).toBe(500);
   expect((await ask('GET', 'ready')).status).toBe(200);
   await fake.close();

@@ -20,13 +20,17 @@ it('uses the stand-in in a test on this machine', () => {
 
 it('uses the service where nothing is set', () => {
   expect(standIn('URL', undefined, { switch: undefined, deployment: 'https://db.example.com' })).toBeUndefined();
-  expect(standIn('URL', '', LOCAL)).toBeUndefined();
+  expect(standIn('URL', '', { ...LOCAL, switch: undefined })).toBeUndefined();
 });
 
 it.each([
   ['without the switch', 'http://127.0.0.1:4602', { ...LOCAL, switch: undefined }, 'E2E_STAND_INS is not "true"'],
   ['with the switch off', 'http://127.0.0.1:4602', { ...LOCAL, switch: 'false' }, 'E2E_STAND_INS is not "true"'],
+  // The app would call the real service in the middle of a test.
+  ['without an address', undefined, LOCAL, 'URL must be an address on this machine'],
+  ['with the empty address of a stand-in that did not start', '', LOCAL, 'URL must be an address on this machine'],
   ['on a real deployment', 'http://127.0.0.1:4602', { ...LOCAL, deployment: 'https://db.example.com' }, 'not on this machine'],
+  ['on a real deployment with only the switch', undefined, { ...LOCAL, deployment: 'https://db.example.com' }, 'not on this machine'],
   ['on a deployment that does not say where it is', 'http://127.0.0.1:4602', { ...LOCAL, deployment: undefined }, 'not on this machine'],
   ['with a stand-in elsewhere', 'http://10.0.0.5:4602', LOCAL, 'must be an address on this machine'],
   ['with something that is no address', '127.0.0.1', LOCAL, 'must be an address on this machine'],

@@ -8,8 +8,10 @@ export type { PlainHttpOptions } from './plain-http.js';
 export { revenueCatFake, revenueCatWebhook } from './revenuecat/client.js';
 export type {
   RevenueCatEventOptions,
+  RevenueCatEvents,
   RevenueCatEventType,
   RevenueCatFake,
+  RevenueCatReason,
   RevenueCatWebhook,
   RevenueCatWebhookOptions,
   Sale,

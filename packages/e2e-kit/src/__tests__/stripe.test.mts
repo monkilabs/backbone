@@ -1,6 +1,6 @@
 import type Stripe from 'stripe';
 import { describe, expect, it } from 'vitest';
-import { startStripeFake, successUrl } from '../index.js';
+import { startStripeFake, stripeFake, successUrl } from '../index.js';
 import { quiet } from './quiet.mjs';
 import { PRICES, sdk, setUp } from './stripe-setup.mjs';
 
@@ -143,6 +143,30 @@ describe('a checkout', () => {
     expect(await page.text()).toContain(session.id);
     expect((await fetch(`${at.fake.url}/checkout/cs_other`)).status).toBe(401);
   });
+
+  it('is found by the page the browser is on, whatever this machine is called', async () => {
+    // Playwright's page, on its way from the app to `url`.
+    const pageAt = (url: string) => ({
+      url: () => url,
+      waitForURL: async (fits: (url: URL) => boolean) => {
+        if (fits(new URL('http://127.0.0.1:4200/checkout/cs_of_the_app'))) throw new Error('took the page of the app for that of Stripe');
+        if (!fits(new URL(url))) throw new Error('timed out');
+      },
+    });
+    const { customer } = await subscribed();
+    const session = await checkout('price_basic');
+    const portal = await at.stripe.billingPortal.sessions.create({ customer });
+    for (const url of [at.fake.url, at.fake.url.replace('127.0.0.1', 'localhost')]) {
+      expect((await stripeFake(url).checkoutOn(pageAt(session.url!))).id).toBe(session.id);
+      expect((await stripeFake(url).portalOn(pageAt(portal.url))).id).toBe(portal.id);
+      await expect(stripeFake(url).portalOn(pageAt(session.url!))).rejects.toThrow('timed out');
+    }
+  });
+
+  it('sells up to 20 prices in one subscription', async () => {
+    const line_items = Array.from({ length: 20 }, () => ({ price: 'price_basic', quantity: 1 }));
+    expect((await checkout('price_basic', { line_items })).amount_total).toBe(20 * 900);
+  });
 });
 
 describe('a subscription', () => {
@@ -177,7 +201,7 @@ describe('a subscription', () => {
     expect(subscription.status).toBe('active');
     expect(subscription.items.data[0]!.current_period_start).toBe(item.current_period_end);
     expect(subscription.items.data[0]!.current_period_end).toBeGreaterThan(item.current_period_end + 27 * DAY);
-    expect(invoice).toMatchObject({ status: 'paid', billing_reason: 'subscription_cycle', total: 900 });
+    expect(invoice).toMatchObject({ status: 'paid', billing_reason: 'subscription_cycle', total: 900, auto_advance: false, next_payment_attempt: null });
     const { data } = await at.stripe.invoices.list({ subscription: id });
     expect(data.map((one) => one.billing_reason)).toEqual(['subscription_cycle', 'subscription_create']);
   });
@@ -186,7 +210,8 @@ describe('a subscription', () => {
     const { id, customer } = await subscribed();
     const { subscription, invoice } = await at.customer.renew(id, { paid: false });
     expect(subscription.status).toBe('past_due');
-    expect(invoice).toMatchObject({ status: 'open', amount_remaining: 900, amount_paid: 0 });
+    expect(invoice).toMatchObject({ status: 'open', amount_remaining: 900, amount_paid: 0, auto_advance: true });
+    expect(invoice!.next_payment_attempt).toBeGreaterThan(seconds());
     const { data } = await at.stripe.invoices.list({ customer, status: 'open', expand: ['data.payments'] });
     expect(data.map((one) => one.id)).toEqual([invoice!.id]);
     const intent = await at.stripe.paymentIntents.retrieve(data[0]!.payments!.data[0]!.payment.payment_intent as string);
@@ -194,16 +219,19 @@ describe('a subscription', () => {
     expect(await at.stripe.charges.retrieve(intent.latest_charge as string)).toMatchObject({ paid: false, status: 'failed', failure_code: 'card_declined' });
 
     const settled = await at.customer.payInvoice(invoice!.id);
-    expect(settled).toMatchObject({ subscription: { status: 'active' }, invoice: { status: 'paid', amount_remaining: 0, attempt_count: 2 } });
-    expect(await at.stripe.paymentIntents.retrieve(intent.id)).toMatchObject({ status: 'succeeded', amount_received: 900 });
+    expect(settled).toMatchObject({ subscription: { status: 'active' }, invoice: { status: 'paid', amount_remaining: 0, attempt_count: 2, auto_advance: false, next_payment_attempt: null } });
+    const succeeded = await at.stripe.paymentIntents.retrieve(intent.id, { expand: ['latest_charge', 'payment_method'] });
+    expect(succeeded).toMatchObject({ status: 'succeeded', amount_received: 900, latest_charge: { paid: true }, payment_method: { object: 'payment_method' } });
     await expect(at.customer.payInvoice(invoice!.id)).rejects.toThrow('already paid');
   });
 
   it('ends when nobody pays', async () => {
     const { id } = await subscribed();
-    await at.customer.renew(id, { paid: false });
+    const { invoice } = await at.customer.renew(id, { paid: false });
     await expect(at.customer.renew(id)).rejects.toThrow('that is past_due does not renew');
     expect(await at.customer.end(id, 'unpaid')).toMatchObject({ status: 'unpaid', ended_at: null });
+    // Stripe tries the card no more, and the invoice stays open.
+    expect(await at.stripe.invoices.retrieve(invoice!.id)).toMatchObject({ status: 'open', auto_advance: false, next_payment_attempt: null });
     expect(await at.customer.end(id)).toMatchObject({ status: 'canceled', cancellation_details: { reason: 'payment_failed' } });
     await expect(at.customer.end(id)).rejects.toThrow('already canceled');
     await expect(at.customer.cancelAtPeriodEnd(id)).rejects.toThrow('already canceled');
@@ -249,6 +277,22 @@ describe('a subscription', () => {
   it('merges metadata, and an empty value takes a key off', async () => {
     const { id } = await subscribed('price_basic', { subscription_data: { metadata: { a: '1', b: '2' } } });
     expect((await at.stripe.subscriptions.update(id, { metadata: { b: '', c: '3' } })).metadata).toEqual({ a: '1', c: '3' });
+  });
+});
+
+describe('an invoice', () => {
+  it('has a number of its own, a page, and who paid it', async () => {
+    const { id } = await subscribed('price_basic', { customer_email: 'eva@example.com' });
+    await at.customer.renew(id);
+    const { data } = await at.stripe.invoices.list({ subscription: id });
+    expect(new Set(data.map((one) => one.number)).size).toBe(2);
+    for (const { number, invoice_pdf, hosted_invoice_url } of data) {
+      expect(number).toMatch(/^[0-9A-F]{8}-\d{4}$/);
+      for (const page of [invoice_pdf, hosted_invoice_url]) expect((await fetch(page!)).status).toBe(200);
+    }
+    const { data: payments } = await at.stripe.invoicePayments.list({ invoice: data[0]!.id! });
+    const intent = await at.stripe.paymentIntents.retrieve(payments[0]!.payment.payment_intent as string, { expand: ['latest_charge'] });
+    expect((intent.latest_charge as Stripe.Charge).billing_details.email).toBe('eva@example.com');
   });
 });
 

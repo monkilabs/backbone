@@ -1,5 +1,5 @@
 import { createServer, type IncomingHttpHeaders, type Server } from 'node:http';
-import type { AddressInfo } from 'node:net';
+import { type AddressInfo, createConnection } from 'node:net';
 
 /** A running stand-in. */
 export interface Fake {
@@ -73,11 +73,34 @@ export function bearer(headers: IncomingHttpHeaders): string {
   return /^Bearer (.+)$/i.exec(headers.authorization ?? '')?.[1]?.trim() ?? '';
 }
 
+/** Whether anything answers there, on any address that `localhost` can mean. */
+async function taken(port: number): Promise<boolean> {
+  const answers = await Promise.all(
+    ['127.0.0.1', '::1'].map(
+      (host) =>
+        new Promise<boolean>((resolve) => {
+          const socket = createConnection({ host, port, timeout: 1000 });
+          const say = (answer: boolean) => () => {
+            socket.destroy();
+            resolve(answer);
+          };
+          socket.once('connect', say(true)).once('error', say(false)).once('timeout', say(false));
+        }),
+    ),
+  );
+  return answers.includes(true);
+}
+
 /**
  * Listens on 127.0.0.1 and has no option for any other address: what a stand-in
  * accepts, nobody but this machine may send.
  */
 export async function listen(server: Server, port = 0): Promise<Fake> {
+  // macOS lets it listen beside a server that has the port on all addresses, and
+  // `localhost` can then lead to that one.
+  if (port !== 0 && (await taken(port))) {
+    throw Object.assign(new Error(`listen EADDRINUSE: address already in use 127.0.0.1:${port}`), { code: 'EADDRINUSE' });
+  }
   await new Promise<void>((resolve, reject) => {
     server.once('error', reject);
     server.listen({ port, host: '127.0.0.1', exclusive: true }, () => {

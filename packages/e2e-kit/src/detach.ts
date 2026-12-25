@@ -1,15 +1,26 @@
 import { spawn } from 'node:child_process';
-import { closeSync, openSync, readFileSync } from 'node:fs';
+import { closeSync, mkdtempSync, openSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { localUrl, until } from './local.js';
+import { fetchHere, standInUrl, until } from './local.js';
 
 /**
  * Starts the command again in the background and gives its address once it
  * answers. The program itself says so, so an old one on the same port, with what
  * it still remembers, is never taken for the new one.
  */
-export async function detach(cli: string, name: string, args: string[], log = path.join(tmpdir(), `e2e-kit-${name}-${process.pid}.log`)): Promise<string> {
+export async function detach(cli: string, name: string, args: string[], log?: string): Promise<string> {
+  // It needs a file even when nobody asked for one: what it says when it does not start.
+  const own = log === undefined ? mkdtempSync(path.join(tmpdir(), 'e2e-kit-')) : undefined;
+  const at = log ?? path.join(own!, 'log');
+  try {
+    return await started(cli, name, args, at);
+  } finally {
+    if (own) rmSync(own, { recursive: true, force: true });
+  }
+}
+
+async function started(cli: string, name: string, args: string[], log: string): Promise<string> {
   const file = openSync(log, 'w');
   const child = spawn(process.execPath, [cli, name, ...args], {
     detached: true,
@@ -40,21 +51,27 @@ export async function detach(cli: string, name: string, args: string[], log = pa
 
 /** Stops a stand-in, and comes back once nothing answers there any more. */
 export async function stop(address: string): Promise<void> {
-  const url = localUrl('What to stop', address);
-  const { origin } = new URL(url);
-  const ready = await fetch(`${origin}/__e2e/ready`)
+  const { origin } = new URL(standInUrl('What to stop', address));
+  const ready = await fetchHere(`${origin}/__e2e/ready`)
     .then((response) => (response.ok ? (response.json() as Promise<{ name?: string }>) : undefined))
     .catch(() => undefined);
   if (!ready?.name) throw new Error(`no stand-in of e2e-kit answers on ${origin}`);
   // It can be gone before its answer is out. What counts is below.
-  await fetch(`${origin}/__e2e/stop`, { method: 'POST' }).catch(() => undefined);
+  await fetchHere(`${origin}/__e2e/stop`, { method: 'POST' }).catch(() => undefined);
   await until(
     () =>
-      fetch(`${origin}/__e2e/ready`).then(
+      fetchHere(`${origin}/__e2e/ready`).then(
         () => undefined,
         () => true,
       ),
     10_000,
     () => `${ready.name} on ${origin} did not stop`,
   );
+}
+
+/** Stops them all. One that does not stop must not keep the others running. */
+export async function stopAll(addresses: string[]): Promise<void> {
+  const failed: string[] = [];
+  for (const address of addresses) await stop(address).catch((error: Error) => failed.push(error.message));
+  if (failed.length > 0) throw new Error(failed.join('\n'));
 }

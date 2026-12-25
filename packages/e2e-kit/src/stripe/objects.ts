@@ -4,6 +4,8 @@
 import type { Feedback, Locale, RefundReason } from './calls.js';
 
 type Metadata = Record<string, string>;
+type Issuer = { type: 'self' };
+type BillingDetails = { address: null; email: string | null; name: null; phone: null; tax_id: null };
 
 export interface List<T> {
   object: 'list';
@@ -36,6 +38,7 @@ export interface StripeCheckoutSession {
   allow_promotion_codes: boolean | null;
   amount_subtotal: number;
   amount_total: number;
+  automatic_tax: { enabled: false; liability: null; provider: null; status: null };
   billing_address_collection: 'auto' | 'required' | null;
   cancel_url: string | null;
   client_reference_id: string | null;
@@ -43,6 +46,8 @@ export interface StripeCheckoutSession {
   consent_collection: { payment_method_reuse_agreement: null; promotions: null; terms_of_service: 'none' | 'required' | null } | null;
   created: number;
   currency: string;
+  custom_fields: never[];
+  custom_text: Record<'after_submit' | 'submit' | 'terms_of_service_acceptance', { message: string } | null> & { shipping_address: null };
   customer: string | null;
   customer_details: {
     address: null;
@@ -64,6 +69,7 @@ export interface StripeCheckoutSession {
   payment_intent: string | null;
   payment_method_types: 'card'[];
   payment_status: 'paid' | 'unpaid';
+  shipping_options: never[];
   status: 'complete' | 'expired' | 'open';
   subscription: string | null;
   success_url: string;
@@ -77,6 +83,7 @@ export interface StripeSubscriptionItem {
   created: number;
   current_period_end: number;
   current_period_start: number;
+  discounts: never[];
   metadata: Metadata;
   price: StripePrice;
   quantity: number;
@@ -86,7 +93,10 @@ export interface StripeSubscriptionItem {
 export interface StripeSubscription {
   id: string;
   object: 'subscription';
+  automatic_tax: { disabled_reason: null; enabled: false; liability: null };
   billing_cycle_anchor: number;
+  billing_mode: { flexible: { proration_discounts: 'included' }; type: 'flexible' };
+  billing_schedules: never[];
   cancel_at: number | null;
   cancel_at_period_end: boolean;
   canceled_at: number | null;
@@ -102,7 +112,9 @@ export interface StripeSubscription {
   customer: string;
   default_payment_method: string | null;
   description: string | null;
+  discounts: never[];
   ended_at: number | null;
+  invoice_settings: { account_tax_ids: null; custom_fields: null; description: null; footer: null; issuer: Issuer };
   items: List<StripeSubscriptionItem>;
   latest_invoice: string | null;
   livemode: boolean;
@@ -130,6 +142,7 @@ export interface StripeCustomer {
 export interface StripePaymentMethod {
   id: string;
   object: 'payment_method';
+  billing_details: BillingDetails;
   card: { brand: string; country: string; exp_month: number; exp_year: number; fingerprint: string; funding: string; last4: string };
   created: number;
   customer: string | null;
@@ -143,6 +156,8 @@ export interface StripeInvoiceLine {
   amount: number;
   currency: string;
   description: string | null;
+  discountable: boolean;
+  discounts: never[];
   invoice: string;
   livemode: boolean;
   metadata: Metadata;
@@ -161,26 +176,39 @@ export interface StripeInvoiceLine {
   pricing: { price_details: { price: string; product: string }; type: 'price_details'; unit_amount_decimal: null };
   quantity: number;
   subscription: string;
+  subtotal: number;
 }
 
 export interface StripeInvoice {
   id: string;
   object: 'invoice';
   amount_due: number;
+  amount_overpaid: number;
   amount_paid: number;
   amount_remaining: number;
+  amount_shipping: number;
   attempt_count: number;
   attempted: boolean;
+  auto_advance: boolean;
+  automatic_tax: { disabled_reason: null; enabled: false; liability: null; provider: null; status: null };
   billing_reason: 'subscription_create' | 'subscription_cycle' | 'subscription_update';
   collection_method: 'charge_automatically';
   created: number;
   currency: string;
   customer: string;
   customer_email: string | null;
+  default_tax_rates: never[];
+  discounts: never[];
   hosted_invoice_url: string;
+  /** Leads to a page as well: there is no file. */
+  invoice_pdf: string;
+  issuer: Issuer;
   lines: List<StripeInvoiceLine>;
   livemode: boolean;
   metadata: Metadata;
+  /** Null once it is paid, or nobody tries any more. */
+  next_payment_attempt: number | null;
+  number: string;
   parent: {
     quote_details: null;
     subscription_details: { metadata: Metadata; subscription: string };
@@ -188,8 +216,12 @@ export interface StripeInvoice {
   };
   /** Only when the request expands it. */
   payments?: List<StripeInvoicePayment>;
+  payment_settings: { default_mandate: null; payment_method_options: null; payment_method_types: null };
   period_end: number;
   period_start: number;
+  post_payment_credit_notes_amount: number;
+  pre_payment_credit_notes_amount: number;
+  starting_balance: number;
   status: 'open' | 'paid';
   status_transitions: { finalized_at: number; marked_uncollectible_at: null; paid_at: number | null; voided_at: null };
   subtotal: number;
@@ -215,7 +247,10 @@ export interface StripePaymentIntent {
   id: string;
   object: 'payment_intent';
   amount: number;
+  amount_capturable: number;
   amount_received: number;
+  capture_method: 'automatic';
+  confirmation_method: 'automatic';
   created: number;
   currency: string;
   customer: string | null;
@@ -224,6 +259,7 @@ export interface StripePaymentIntent {
   livemode: boolean;
   metadata: Metadata;
   payment_method: string | null;
+  payment_method_types: 'card'[];
   status: 'requires_payment_method' | 'succeeded';
 }
 
@@ -233,6 +269,7 @@ export interface StripeCharge {
   amount: number;
   amount_captured: number;
   amount_refunded: number;
+  billing_details: BillingDetails;
   captured: boolean;
   created: number;
   currency: string;
@@ -265,6 +302,7 @@ export interface StripeRefund {
 export interface StripePortalSession {
   id: string;
   object: 'billing_portal.session';
+  configuration: string;
   created: number;
   customer: string;
   flow: {

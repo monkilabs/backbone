@@ -1,5 +1,5 @@
 import { createHmac, randomBytes } from 'node:crypto';
-import { control, deliver, type Delivery, localUrl } from '../local.js';
+import { control, deliver, type Delivery, localUrl, standInUrl } from '../local.js';
 import type { Refused } from '../server.js';
 import type { StripeCheckoutSession, StripeInvoice, StripePortalSession, StripeSubscription } from './objects.js';
 
@@ -40,8 +40,9 @@ export interface StripeFake {
 /** Drives a stand-in started with `startStripeFake` or `e2e-kit stripe`. */
 export function stripeFake(url: string | undefined): StripeFake {
   const what = 'The stand-in for Stripe';
-  const base = localUrl(what, url);
-  const { host } = new URL(base);
+  const base = standInUrl(what, url);
+  // Where its pages are, also when the test says `localhost`.
+  const host = `127.0.0.1:${new URL(base).port}`;
   const get = <T>(path: string) => control<T>(what, base, 'GET', path);
   const post = <T>(path: string, body?: object) => control<T>(what, base, 'POST', path, body);
   const idOn = async (page: PageLike, kind: string, timeout: number) => {

@@ -38,7 +38,7 @@ describe('a parameter', () => {
     ['of the wrong kind: a text for an object', { subscription_data: 'pro' }, undefined, 'subscription_data'],
     ['of the wrong kind: a text for a list', { line_items: 'price_basic' }, undefined, 'line_items'],
     ['of the wrong kind: names in a list', { line_items: { first: { price: 'price_basic', quantity: 1 } } }, undefined, 'line_items'],
-    ['with more entries than Stripe takes', { line_items: Array.from({ length: 101 }, () => ({ price: 'price_basic', quantity: 1 })) }, undefined, 'line_items'],
+    ['with more entries than Stripe takes', { mode: 'payment', line_items: Array.from({ length: 101 }, () => ({ price: 'price_pack', quantity: 1 })) }, undefined, 'line_items'],
     ['that is no whole number', { line_items: [{ price: 'price_basic', quantity: 1.5 }] }, 'parameter_invalid_integer', 'line_items[0][quantity]'],
     ['that is too small', { line_items: [{ price: 'price_basic', quantity: 0 }] }, 'parameter_invalid_integer', 'line_items[0][quantity]'],
     ['that is neither true nor false', { allow_promotion_codes: 'yes' }, undefined, 'allow_promotion_codes'],
@@ -70,6 +70,7 @@ describe('a checkout that Stripe refuses', () => {
     ['a recurring price as a payment', { mode: 'payment' }, 'line_items', 'passed a recurring price'],
     ['two billing intervals', { line_items: ['price_basic', 'price_pro_year'].map((price) => ({ price, quantity: 1 })) }, 'line_items', 'different billing intervals'],
     ['a month and a quarter', { line_items: ['price_basic', 'price_quarter'].map((price) => ({ price, quantity: 1 })) }, 'line_items', 'different billing intervals'],
+    ['21 prices in one subscription', { line_items: Array.from({ length: 21 }, () => ({ price: 'price_basic', quantity: 1 })) }, 'line_items', 'up to 20 line items'],
     ['a currency the price does not have', { currency: 'gbp' }, 'currency', 'only supports eur, usd'],
     ['a customer it does not have', { customer: 'cus_nope' }, 'customer', "No such customer: 'cus_nope'"],
     ['a customer and an email', { customer: 'cus_nope', customer_email: 'a@example.com' }, undefined, 'only specify one of these'],
@@ -129,12 +130,19 @@ describe('a portal session that Stripe refuses', () => {
   type Flow = Stripe.BillingPortal.SessionCreateParams.FlowData;
   it.each<[string, (id: string) => Flow, string]>([
     ['a cancellation of nothing', () => ({ type: 'subscription_cancel' }), 'Missing required param: flow_data[subscription_cancel][subscription]'],
-    ["a cancellation of someone else's", () => ({ type: 'subscription_cancel', subscription_cancel: { subscription: 'sub_nope' } }), "No such subscription: 'sub_nope'"],
+    ['a cancellation of a subscription it does not have', () => ({ type: 'subscription_cancel', subscription_cancel: { subscription: 'sub_nope' } }), "No such subscription: 'sub_nope'"],
     ['a cancellation in another flow', (id) => ({ type: 'payment_method_update', subscription_cancel: { subscription: id } }), 'with the flow payment_method_update'],
     ['a redirect to nowhere', () => ({ type: 'payment_method_update', after_completion: { type: 'redirect' } }), 'Missing required param: flow_data[after_completion][redirect]'],
   ])('%s', async (_what, flow, message) => {
     const { id, customer } = await subscribed();
     expect((await errorOf(at.stripe.billingPortal.sessions.create({ customer, flow_data: flow(id) }))).message).toContain(message);
+  });
+
+  it("a cancellation of another customer's subscription", async () => {
+    const [mine, other] = [await subscribed(), await subscribed()];
+    const flow_data: Flow = { type: 'subscription_cancel', subscription_cancel: { subscription: other.id } };
+    const error = await errorOf(at.stripe.billingPortal.sessions.create({ customer: mine.customer, flow_data }));
+    expect(error).toMatchObject({ status: 400, code: 'resource_missing', message: `No such subscription: '${other.id}'` });
   });
 
   it('a customer it does not have, and a subscription that is over', async () => {
@@ -191,15 +199,68 @@ describe('a read that Stripe refuses', () => {
     expect((await expand('latest_invoice.payment_intent')).message).toContain('cannot be expanded (latest_invoice.payment_intent)');
     expect((await expand('status')).message).toContain('cannot be expanded (status)');
     expect((await expand('latest_invoice.payments.data.payment.payment_intent')).message).toContain('4 levels');
+    // What a path only goes through is no field to expand, and neither is what every object in JavaScript has.
+    for (const field of ['items', 'items.data', 'data.customer', 'constructor', 'customer.constructor.name']) {
+      expect(await expand(field), field).toMatchObject({ status: 400, param: 'expand' });
+    }
+  });
+
+  it('with an `expand` that does not fit, also when there is nothing to expand', async () => {
+    expect(await errorOf(at.stripe.invoices.list({ customer: 'cus_nobody', expand: ['data.nope'] }))).toMatchObject({ status: 400, param: 'expand' });
+  });
+});
+
+describe('a call that is refused for its `expand`', () => {
+  // The refusal used to come after the change.
+  const expand = ['nope'];
+  const refused = { status: 400, param: 'expand' };
+
+  it('has refunded nothing', async () => {
+    const { payment_intent } = await at.customer.pay((await checkout('price_pack', { mode: 'payment' })).id);
+    expect(await errorOf(at.stripe.refunds.create({ payment_intent: payment_intent!, expand }))).toMatchObject(refused);
+    const intent = await at.stripe.paymentIntents.retrieve(payment_intent!, { expand: ['latest_charge'] });
+    expect(intent.latest_charge).toMatchObject({ amount_refunded: 0 });
+  });
+
+  it('has neither changed nor cancelled a subscription', async () => {
+    const { id } = await subscribed();
+    const before = await at.stripe.subscriptions.retrieve(id);
+    expect(await errorOf(at.stripe.subscriptions.update(id, { cancel_at_period_end: true, metadata: { a: '1' }, expand }))).toMatchObject(refused);
+    expect(await errorOf(at.stripe.subscriptions.cancel(id, { expand }))).toMatchObject(refused);
+    expect(await at.stripe.subscriptions.retrieve(id)).toEqual(before);
+  });
+
+  it('has expired no checkout', async () => {
+    const { id } = await checkout('price_basic');
+    expect(await errorOf(at.stripe.checkout.sessions.expire(id, { expand }))).toMatchObject(refused);
+    expect((await at.stripe.checkout.sessions.retrieve(id)).status).toBe('open');
+  });
+
+  it('keeps no answer for its idempotency key', async () => {
+    const { payment_intent } = await at.customer.pay((await checkout('price_pack', { mode: 'payment' })).id);
+    const refund = (more: object) => at.stripe.refunds.create({ payment_intent: payment_intent!, ...more }, { idempotencyKey: 'after a mistake' });
+    expect(await errorOf(refund({ expand }))).toMatchObject(refused);
+    expect((await refund({})).amount).toBe(300);
   });
 });
 
 describe('a caller that Stripe refuses', () => {
-  it('without a key, or with a live one', async () => {
+  it('without a key', async () => {
     expect(await raw('GET', '/v1/prices', undefined, { authorization: '' })).toMatchObject({ status: 401, error: { message: 'You did not provide an API key.' } });
-    for (const key of ['sk_live_x', 'rk_live_x']) {
-      expect(await errorOf(sdk(at.fake.url, key).prices.list())).toMatchObject({ type: 'StripeAuthenticationError', message: expect.stringContaining('This is a live key') });
-    }
+  });
+
+  // Every form in Stripe's documentation but the two of an account's secret test keys.
+  it.each(['sk_live_x', 'rk_live_x', 'pk_live_x', 'sk_org_live_x', 'sk_org_test_x', 'pk_test_x', 'whsec_x', 'live', 'sk_test_', 'x_sk_test_x'])('with %s for a key', async (key) => {
+    const refused = { type: 'StripeAuthenticationError', status: 401, message: expect.stringContaining('This is no test key') };
+    expect(await errorOf(sdk(at.fake.url, key).prices.list())).toMatchObject(refused);
+    // Not even when somebody starts it with that one.
+    const strict = await startStripeFake({ prices: PRICES, key });
+    expect(await errorOf(sdk(strict.url, key).prices.list())).toMatchObject(refused);
+    await strict.close();
+  });
+
+  it('but not with a test key', async () => {
+    for (const key of ['sk_test_x', 'rk_test_x']) expect((await sdk(at.fake.url, key).prices.list()).data).toHaveLength(PRICES.length);
   });
 
   it('with another key than the one it was given', async () => {

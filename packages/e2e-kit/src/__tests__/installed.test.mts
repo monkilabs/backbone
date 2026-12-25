@@ -164,9 +164,64 @@ describe('the command', () => {
     await expect(stripeFake(stripe.out).pay('cs_nope')).rejects.toThrow('No such checkout.session');
     expect(readFileSync(path.join(app, 'stripe.log'), 'utf8')).toContain("[e2e-kit stripe] POST /__e2e/checkout-sessions/cs_nope/pay 404: id: No such checkout.session: 'cs_nope'");
 
+    // The log that nobody asked for is gone already.
+    expect(readdirSync(temp).filter((name) => name.startsWith('e2e-kit'))).toEqual([]);
     const all = [mail.out, stripe.out, store.out, flags.out];
     expect(kit('stop', ...all)).toMatchObject({ code: 0 });
     for (const url of all) expect(await answers(url), url).toBe(false);
+  });
+
+  it('stops the others when one address is wrong, and says which was', async () => {
+    const [first, second] = [kit('email', '--detach').out, kit('revenuecat', '--detach').out];
+    const { code, err } = kit('stop', 'nonsense', first, '', 'http://127.0.0.1:9', second);
+    expect(code).toBe(1);
+    expect(err).toContain('"nonsense" is no address');
+    expect(err).toContain('no stand-in of e2e-kit answers on http://127.0.0.1:9');
+    for (const url of [first, second]) expect(await answers(url), url).toBe(false);
+    // Those of a script whose first stand-in did not start.
+    expect(kit('stop', '', '')).toMatchObject({ code: 0, err: '' });
+  });
+
+  it('leaves no log behind when it does not start', () => {
+    expect(kit('unleash', '--detach').code).toBe(1);
+    expect(readdirSync(temp).filter((name) => name.startsWith('e2e-kit'))).toEqual([]);
+  });
+
+  describe('in the script of the README', () => {
+    const readme = readFileSync(path.join(PACKAGE, 'README.md'), 'utf8');
+    const start = /## Start them[\s\S]*?```bash\n([\s\S]*?)```/.exec(readme)![1]!;
+    /** The script with free ports, and then what the tests would be. */
+    const script = async (tests: string) => {
+      const ports: string[] = [];
+      let written = start;
+      for (const [, port] of start.matchAll(/--port (\d+)/g)) {
+        const free = await startEmailSink();
+        await free.close();
+        ports.push(String(free.port));
+        written = written.replace(port!, String(free.port));
+      }
+      const r = spawnSync('bash', ['-c', `${written}\n${tests}`], { cwd: app, encoding: 'utf8', env: { ...ENV, TMPDIR: temp }, timeout: 60_000 });
+      const left = await Promise.all(ports.map((port) => answers(`http://127.0.0.1:${port}`)));
+      return { code: r.status, out: r.stdout, err: r.stderr, ports, left };
+    };
+
+    it('starts them all, and stops them after the tests', async () => {
+      mkdirSync(path.join(app, 'e2e'), { recursive: true });
+      writeFileSync(path.join(app, 'e2e', 'prices.json'), JSON.stringify([{ lookupKey: 'basic', amounts: { eur: 900 }, interval: 'month' }]));
+      const { code, out, err, ports, left } = await script('echo "$MAIL $STRIPE $FLAGS"');
+      expect(code, err).toBe(0);
+      expect(out.trim()).toBe(ports.map((port) => `http://127.0.0.1:${port}`).join(' '));
+      expect(left).toEqual([false, false, false]);
+    }, 60_000);
+
+    it('ends before the tests when one does not start, and stops the others', async () => {
+      rmSync(path.join(app, 'e2e'), { recursive: true, force: true });
+      const { code, out, err, left } = await script('echo the tests');
+      expect(code).toBe(1);
+      expect(out).toBe('');
+      expect(err).toContain('--prices e2e/prices.json: ENOENT');
+      expect(left).toEqual([false, false, false]);
+    }, 60_000);
   });
 
   it('fails when the port is taken, and leaves alone what is there', async () => {

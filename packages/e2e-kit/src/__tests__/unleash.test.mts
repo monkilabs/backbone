@@ -38,10 +38,21 @@ it('switches a flag for whoever asks next', async () => {
 it('refuses a caller without a token, and any other path', async () => {
   const ask = (path: string, headers: Record<string, string> = { authorization: 'e2e' }) => fetch(`${fake.url}${path}`, { headers });
   expect((await ask('/api/client/features', {})).status).toBe(401);
+  expect((await ask('/api/client/features', { authorization: 'Bearer ' })).status).toBe(401);
   expect((await ask('/api/client/features/sale')).status).toBe(404);
   // Forgotten `/api`, or another API of Unleash.
   expect((await ask('/client/features')).status).toBe(404);
   expect((await ask('/api/frontend')).status).toBe(404);
+});
+
+it('takes one token only, when it was given one', async () => {
+  const strict = await startUnleashFake({ flags: {}, key: '*:development.mine' });
+  const ask = async (authorization: string) => (await fetch(`${strict.url}/api/client/features`, { headers: { authorization } })).status;
+  expect(await ask('*:development.mine')).toBe(200);
+  // Unleash takes it with the word before it too.
+  expect(await ask('Bearer *:development.mine')).toBe(200);
+  expect(await ask('*:development.other')).toBe(401);
+  await strict.close();
 });
 
 it('writes the same definitions for a snapshot', () => {

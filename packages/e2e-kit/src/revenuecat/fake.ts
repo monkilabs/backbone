@@ -38,7 +38,7 @@ export interface RevenueCatCustomer {
 
 export interface RevenueCatFakeOptions {
   port?: number;
-  /** The secret key the app must send. Without it, any key does but one that looks real. */
+  /** The secret key the app must send. Without it, any does. One that looks real never does. */
   key?: string;
   /** Called for `POST /__e2e/stop`. */
   onStop?: () => void;
@@ -92,10 +92,8 @@ export function startRevenueCatFake({ port, key, onStop }: RevenueCatFakeOptions
       return refuse(501, 7000, `this stand-in for RevenueCat has only GET and DELETE /v1/subscribers/{id}, not ${method} ${path}`);
     }
     const given = bearer(headers);
+    if (/^sk_\w{20,}$/.test(given)) refuse(401, 7225, 'this looks like a real secret key. Give the app under test a made-up one');
     if (!given || (key !== undefined && given !== key)) refuse(401, 7225, 'Invalid API key.');
-    if (key === undefined && /^sk_\w{20,}$/.test(given)) {
-      refuse(401, 7225, 'this looks like a real secret key. Give the app under test a made-up one');
-    }
     if (method === 'DELETE') {
       if (!customers.delete(id)) refuse(404, 7259, 'Subscriber not found.');
       return { status: 200, json: { app_user_id: id, deleted: true } };

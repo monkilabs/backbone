@@ -25,10 +25,10 @@ function withoutUpgrade(csp: string): string {
     .join(', ');
 }
 
-/** A browser refuses a `SameSite=None` cookie without `Secure`, so that one keeps it. */
+/** A browser refuses a `SameSite=None`, `__Host-` or `__Secure-` cookie without `Secure`, so those keep it. */
 function withoutSecure(cookie: string): string {
   const parts = cookie.split(';').map((part) => part.trim());
-  if (parts.some((part) => /^samesite\s*=\s*none$/i.test(part))) return cookie;
+  if (/^__(host|secure)-/i.test(cookie.trim()) || parts.some((part) => /^samesite\s*=\s*none$/i.test(part))) return cookie;
   return parts.filter((part) => part.toLowerCase() !== 'secure').join('; ');
 }
 
@@ -43,6 +43,12 @@ function withoutSecure(cookie: string): string {
  */
 export function startPlainHttp({ port, target }: PlainHttpOptions): Promise<Fake> {
   const server = createServer((req, res) => {
+    if (/\bwebsocket\b/i.test(req.headers.upgrade ?? '')) {
+      console.error(`[e2e-kit plain-http] ${req.url} 501: no WebSockets`);
+      res.writeHead(501, { 'content-type': 'text/plain', connection: 'close' });
+      res.end('e2e-kit plain-http: no WebSockets');
+      return;
+    }
     // With the Host header the browser sent, so the app builds its addresses for this port.
     const upstream = request({ host: '127.0.0.1', port: target, method: req.method, path: req.url, headers: req.headers }, (answer) => {
       const headers: Record<string, string | string[]> = {};

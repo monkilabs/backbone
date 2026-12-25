@@ -1,7 +1,7 @@
 {
   "name": "@monkilabs/e2e-kit",
   "version": "1.0.0",
-  "description": "Local stand-ins for Stripe, Resend, RevenueCat and Unleash that are as strict as the real ones, and what a Playwright test needs to use them",
+  "description": "Local stand-ins for Stripe, Resend, RevenueCat and Unleash in end-to-end tests, and what a Playwright test needs to use them",
   "type": "commonjs",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",

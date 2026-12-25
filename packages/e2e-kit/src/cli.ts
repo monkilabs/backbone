@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import { readFileSync } from 'node:fs';
 import { parseArgs, type ParseArgsOptionsConfig } from 'node:util';
-import { detach, stop } from './detach.js';
+import { detach, stopAll } from './detach.js';
 import { startEmailSink } from './email/fake.js';
 import { startPlainHttp } from './plain-http.js';
 import { startRevenueCatFake } from './revenuecat/fake.js';
@@ -21,9 +21,9 @@ const USAGE = `Usage: e2e-kit <what> [options]
   stop <address>...          Stops what --detach started
 
   --port <port>  Any free one by default
-  --key <key>    email, stripe, revenuecat: the only key to accept
+  --key <key>    The only key or token to accept
   --detach       Starts it in the background, and prints its address once it answers
-  --log <file>   With --detach: what it writes goes there
+  --log <file>   With --detach: what it writes goes there. Without it, nowhere
 
 It listens on 127.0.0.1 only.`;
 
@@ -66,7 +66,7 @@ const PROGRAMS: Record<string, { options: ParseArgsOptionsConfig; start: (values
     start: (values, onStop) => startRevenueCatFake({ ...common(values), onStop }),
   },
   unleash: {
-    options: { on: { type: 'string', multiple: true }, off: { type: 'string', multiple: true } },
+    options: { ...KEY, on: { type: 'string', multiple: true }, off: { type: 'string', multiple: true } },
     start(values, onStop) {
       const named = (option: string, on: boolean) => ((values[option] ?? []) as string[]).map((flag): [string, boolean] => [flag, on]);
       const flags = [...named('on', true), ...named('off', false)];
@@ -97,7 +97,8 @@ async function main([name, ...rest]: string[]): Promise<void> {
   }
   if (name === 'stop') {
     if (rest.length === 0) throw new Misuse('stop needs an address');
-    for (const url of rest) await stop(url);
+    // An empty one is a variable of a script whose stand-in never started.
+    await stopAll(rest.filter((address) => address !== ''));
     return;
   }
   const program = Object.hasOwn(PROGRAMS, name) ? PROGRAMS[name]! : undefined;
