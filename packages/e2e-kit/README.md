@@ -31,6 +31,9 @@ payment there. The stand-in for Stripe takes a key that starts with `sk_test_` o
 a test key: a secret key with the shape of a real one of Resend or RevenueCat is
 refused, and Unleash's token can be any.
 
+If your shell sets `NODE_USE_ENV_PROXY`, put `localhost` and `127.0.0.1` in `NO_PROXY`.
+Otherwise Node hands a helper's calls to that proxy, events included.
+
 **Your app.** It decides where it sends its calls, so a variable set on the wrong
 deployment could send real payments and codes to nowhere, and one missing in a test
 could send the test's to the real service. Use a stand-in only when all three hold,
@@ -58,6 +61,7 @@ function onThisMachine(address: string | undefined): boolean {
 
 /** The stand-in that replaces a service in an end-to-end test, or undefined for the service itself. */
 export function standIn(name: string, address: string | undefined, env: { switch: string | undefined; deployment: string | undefined }): string | undefined {
+  if (!['true', 'false', '', undefined].includes(env.switch)) throw new Error('E2E_STAND_INS must be "true", "false" or nothing');
   if (!address && env.switch !== 'true') return undefined;
   if (env.switch !== 'true') throw new Error(`${name} is set, but E2E_STAND_INS is not "true"`);
   if (!onThisMachine(env.deployment)) throw new Error(`E2E_STAND_INS is "true", but this deployment is not on this machine`);
@@ -293,8 +297,10 @@ since RevenueCat takes any other status for a failure.
 
 - know your products and entitlements: set the entitlements a test needs. In an event
   `entitlement_ids` is null and `country_code` is `US`, unless `fields` says otherwise;
-- send the fields that are there only sometimes: the price in dollars, tax and
-  commission, `offer_code`, `renewal_number`, `experiments`. Add one with `fields`;
+- send most of the fields that are there only sometimes: the price in dollars, tax and
+  commission, `offer_code`, `renewal_number`, `experiments`. Add one with `fields`.
+  Four of them it always sends, so an app that cannot do without them passes here:
+  `store`, `currency`, `price_in_purchased_currency` and `subscriber_attributes`;
 - send `INVOICE_ISSUANCE`, `VIRTUAL_CURRENCY_TRANSACTION`, `EXPERIMENT_ENROLLMENT`,
   `EXPERIMENT_EXPOSURE`, `PURCHASE_REDEEMED`, `PRICE_INCREASE_CONSENT_REQUIRED`,
   `PRICE_INCREASE_CONSENT_APPROVED` or the old `SUBSCRIBER_ALIAS`;

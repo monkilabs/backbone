@@ -49,8 +49,12 @@ export function startPlainHttp({ port, target }: PlainHttpOptions): Promise<Fake
       res.end('e2e-kit plain-http: no WebSockets');
       return;
     }
-    // With the Host header the browser sent, so the app builds its addresses for this port.
-    const upstream = request({ host: '127.0.0.1', port: target, method: req.method, path: req.url, headers: req.headers }, (answer) => {
+    // With the Host header the browser sent, so the app builds its addresses for
+    // this port. An offer of another protocol is left out: this could not go on in it.
+    const { upgrade: _offer, ...asked } = req.headers;
+    // Node's own agent keeps the connections. One for each request would use up
+    // the machine's ports within 16,000 of them.
+    const upstream = request({ host: '127.0.0.1', port: target, method: req.method, path: req.url, headers: asked }, (answer) => {
       const headers: Record<string, string | string[]> = {};
       for (const [name, value] of Object.entries(answer.headers)) {
         if (value === undefined || HOP_BY_HOP.has(name)) continue;
@@ -62,6 +66,8 @@ export function startPlainHttp({ port, target }: PlainHttpOptions): Promise<Fake
         }
       }
       res.writeHead(answer.statusCode ?? 502, answer.statusMessage, headers);
+      // Node would hold them back until the body starts, which may be long after: an event stream is open once they are here.
+      res.flushHeaders();
       // Cut off here too, so the browser does not take half a page for a whole one.
       answer.on('error', () => res.destroy());
       answer.pipe(res);

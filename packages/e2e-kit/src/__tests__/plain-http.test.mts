@@ -70,6 +70,33 @@ it('refuses a WebSocket at once', async () => {
   expect(asked).toBe(0);
 });
 
+it('passes the headers on before the body starts', async () => {
+  const { url } = await before((_req, res) => {
+    res.writeHead(200, { 'content-type': 'text/event-stream' });
+    res.flushHeaders();
+  });
+  const response = await fetch(url, { signal: AbortSignal.timeout(2_000) });
+  expect(response.headers.get('content-type')).toBe('text/event-stream');
+  await response.body?.cancel();
+});
+
+it('keeps its connections to the app: one for each request would use up the ports', async () => {
+  const sockets = new Set<unknown>();
+  const { url } = await before((req, res) => void (sockets.add(req.socket), res.end('ok')));
+  for (let i = 0; i < 3; i += 1) expect(await (await fetch(url)).text()).toBe('ok');
+  expect(sockets.size).toBe(1);
+});
+
+it('leaves out an offer of another protocol', async () => {
+  const { port } = await before((req, res) => void res.end(`offered: ${req.headers.upgrade}`));
+  const answer = await new Promise<string>((resolve, reject) => {
+    let got = '';
+    const socket = connect(port, '127.0.0.1', () => socket.write('GET / HTTP/1.1\r\nHost: localhost\r\nConnection: Upgrade, close\r\nUpgrade: h2c\r\n\r\n'));
+    socket.on('data', (chunk: Buffer) => (got += chunk.toString())).on('error', reject).on('close', () => resolve(got));
+  });
+  expect(answer).toContain('offered: undefined');
+});
+
 it('says 502 when the app does not answer', async () => {
   const { url } = await before((req) => req.socket.destroy());
   const response = await fetch(url);
