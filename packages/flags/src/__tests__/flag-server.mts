@@ -54,3 +54,10 @@ export async function silentFlagServer(): Promise<{ url: string; gone: Promise<v
 export const halfAnAnswer: RequestListener = (_request, response) => {
   response.writeHead(200, { 'content-type': 'application/json', 'content-length': '1000' }).write('{"version":2,"features":[');
 };
+
+/** Never stops answering: a byte every half a second. Only a limit on the whole answer ends that. */
+export const endlessAnswer: RequestListener = (_request, response) => {
+  response.writeHead(200, { 'content-type': 'application/json' });
+  const drip = setInterval(() => response.write(' '), 500);
+  response.on('close', () => clearInterval(drip));
+};

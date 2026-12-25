@@ -102,6 +102,7 @@ describe('the reason', () => {
     ['an address that is none', { url: 'flags' }, 'the address is not one'],
     ['an address without http', { url: 'localhost:4242/api' }, 'the address does not start with http:// or https://'],
     ['a password in the address', { url: 'http://a:b@127.0.0.1:2/api' }, 'the address has a user name or a password in it'],
+    ['a user name alone in the address', { url: 'http://a@127.0.0.1:2/api' }, 'the address has a user name or a password in it'],
     ['a port fetch does not ask', { url: 'http://127.0.0.1:1/api' }, 'the request failed; check the address, the token'],
   ])('for %s says what to check', async (_what, wrong, reason) => {
     const { url, token, appName } = { url: NOBODY, token: 'a-token', appName: 'an-app', ...wrong };

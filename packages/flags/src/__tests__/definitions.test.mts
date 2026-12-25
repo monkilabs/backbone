@@ -1,7 +1,7 @@
 import { evaluateFlags } from '@unleash/nextjs';
 import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from 'vitest';
 import { createGetDefinitions, UNLEASH_DEFINITIONS_TIMEOUT_MS, type GetDefinitionsConfig } from '../index.js';
-import { closeFlagServers, flagServer, halfAnAnswer, json, silentFlagServer } from './flag-server.mjs';
+import { closeFlagServers, endlessAnswer, flagServer, halfAnAnswer, json, silentFlagServer } from './flag-server.mjs';
 
 // The real @unleash/nextjs, asking a real server on this machine.
 
@@ -91,7 +91,7 @@ describe('a flag server that hangs', () => {
       'a signal that never fires': { fetchOptions: { signal: new AbortController().signal } },
       'a signal that fires much later': { fetchOptions: { signal: AbortSignal.timeout(600_000) } },
     };
-    const ask = using((await silentFlagServer()).url);
+    const ask = using((await flagServer(endlessAnswer)).url);
     const tooLate = await Promise.all(
       Object.entries(calls).map(async ([what, config]) => {
         const { result, ms } = await timed(() => ask(config));
@@ -107,6 +107,56 @@ describe('a flag server that hangs', () => {
     const { result, ms } = await timed(() => ask({ fetchOptions: { signal: AbortSignal.timeout(50) } }));
     expect(result).toEqual(SNAPSHOT);
     expect(ms).toBeLessThan(UNLEASH_DEFINITIONS_TIMEOUT_MS - 500);
+  });
+});
+
+describe('the time limit when the signal gets lost', () => {
+  // As in Next.js, which takes it off the request that renews a cached answer.
+  const { fetch } = globalThis;
+  let inits: (RequestInit & { dispatcher?: { dispatch: (...args: unknown[]) => boolean } })[];
+  beforeEach(() => {
+    inits = [];
+    vi.spyOn(globalThis, 'fetch').mockImplementation((url, init) => {
+      inits.push(init as (typeof inits)[number]);
+      return fetch(url, { ...init, signal: null });
+    });
+  });
+
+  it('still ends the request to a server that never answers, or stops halfway', async () => {
+    const silent = await silentFlagServer();
+    const started = performance.now();
+    const answers = await Promise.all([using(silent.url)(), using((await flagServer(halfAnAnswer)).url)()]);
+    expect(answers).toEqual([SNAPSHOT, SNAPSHOT]);
+    expect(performance.now() - started).toBeLessThan(10_000);
+    expect(logged()).toContain('(TypeError, UND_ERR_HEADERS_TIMEOUT: no full answer in time; ');
+    await silent.gone;
+  });
+
+  it("goes through the caller's own dispatcher, such as one for a proxy", async () => {
+    const { url } = await flagServer(json(LIVE));
+    await using(url)();
+    const usual = inits[0]!.dispatcher!;
+    const dispatch = vi.fn((...args: unknown[]) => usual.dispatch(...args));
+    await expect(using(url)({ fetchOptions: { dispatcher: { dispatch } } as object })).resolves.toEqual(LIVE);
+    expect(dispatch).toHaveBeenCalledTimes(1);
+    expect(dispatch.mock.calls[0]![0]).toMatchObject({ headersTimeout: 3_000, bodyTimeout: 3_000 });
+  });
+
+  it('adds nothing to the request where fetch shows no dispatcher, as in Jest', async () => {
+    const key = Symbol.for('undici.globalDispatcher.1');
+    const all = globalThis as unknown as Record<symbol, unknown>;
+    const usual = all[key];
+    vi.mocked(globalThis.fetch).mockImplementation(async (_url, init) => {
+      inits.push(init as (typeof inits)[number]);
+      return Response.json(LIVE);
+    });
+    all[key] = undefined;
+    try {
+      await expect(using(NOBODY)()).resolves.toEqual(LIVE);
+    } finally {
+      all[key] = usual;
+    }
+    expect(inits[0]).not.toHaveProperty('dispatcher');
   });
 });
 

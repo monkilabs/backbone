@@ -1,4 +1,5 @@
 import { getDefinitions } from '@unleash/nextjs';
+import { limitedDispatcher } from './dispatcher.js';
 import { reasonOf } from './reason.js';
 
 export type GetDefinitionsConfig = NonNullable<Parameters<typeof getDefinitions>[0]>;
@@ -61,11 +62,16 @@ export function createGetDefinitions({
     // sooner, and none can bring the endless wait back.
     const limit = AbortSignal.timeout(UNLEASH_DEFINITIONS_TIMEOUT_MS);
     const caller = config.fetchOptions?.signal;
+    const dispatcher = limitedDispatcher((config.fetchOptions as { dispatcher?: unknown } | undefined)?.dispatcher, UNLEASH_DEFINITIONS_TIMEOUT_MS);
     let reason: string;
     try {
       const live = await getDefinitions({
         ...config,
-        fetchOptions: { ...config.fetchOptions, signal: caller ? AbortSignal.any([caller, limit]) : limit },
+        fetchOptions: {
+          ...config.fetchOptions,
+          signal: caller ? AbortSignal.any([caller, limit]) : limit,
+          ...(dispatcher ? { dispatcher } : {}),
+        },
       });
       if (isUsable(live)) return live;
       // @unleash/nextjs hands over the body of a 401 or a 500 as if it were an answer.

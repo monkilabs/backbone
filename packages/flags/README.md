@@ -46,8 +46,10 @@ const definitions = await getDefinitionsWithFallback({ fetchOptions: { next: { r
 const toggles = definitions ? evaluateFlags(definitions).toggles : [];
 ```
 
-`revalidate` lets Next.js keep the answer for 30 seconds. Without it every page
-asks the flag server, and waits 3 seconds for one that hangs.
+`revalidate` lets Next.js keep an answer. After 30 seconds it still shows the one
+it has, and asks for a new one behind the page, so no page waits. Until there is
+an answer to keep, every page asks the flag server and waits up to 3 seconds for
+one that hangs. So does every page without `revalidate`.
 
 | The flag server | You get | In the log |
 |-----------------|---------|------------|
@@ -57,12 +59,17 @@ asks the flag server, and waits 3 seconds for one that hangs.
 | has no address (`UNLEASH_SERVER_API_URL` is not set) | the snapshot, or `null`. Nobody is asked | |
 
 - **The 3 seconds always hold.** A `signal` in `fetchOptions` can end the wait
-  sooner, not later.
+  sooner, not later. The request behind the page ends about as soon, though
+  Next.js takes the signal off it: it does not pile up on a flag server that
+  hangs, or hold up the end of `next start`. Next.js logs that failure itself.
+  In the edge runtime this request has no limit.
 - **It never throws.**
 - **A missing snapshot is not remembered.** The next call looks again. One that
   was found is kept.
-- **The log has no credentials in it.** The reason is the error's name and
-  message, without the token and without anything that looks like one.
+- **The log has only this package's own words in it.** The reason is an error's
+  name and code, such as `TypeError, ECONNREFUSED`, and what to check. It is
+  never the error's message, the address or what the server sent: fetch and
+  servers quote tokens there.
 
 It takes the options of `getDefinitions` in `@unleash/nextjs`, and reads the same
 environment: `UNLEASH_SERVER_API_URL`, `UNLEASH_SERVER_API_TOKEN` and, optional,
@@ -77,14 +84,18 @@ npx --no -- sync-unleash-flags src/lib/unleash-bootstrap.json
 ```
 
 The path is seen from where the command runs. `--no` keeps npx from fetching
-another package of that name when this one is not installed. Put the file in
-`.gitignore`.
+another package of that name when this one is not installed. Put
+`unleash-bootstrap.json*` in `.gitignore`. The star is for the temporary file
+that a killed run can leave next to it.
 
 The command exits 1 when there is no new snapshot, and leaves the file from
-before as it was. It refuses an answer without a `features` array, and it never
-prints what the server sent. In GitHub Actions the reason is also on the run's
-summary page: a warning, or an error when the server rejected the token, since
-only a person can replace it.
+before as it was, also when the disk is full. It refuses an answer without a
+`features` array. An array with nothing in it is written, with a warning: the
+token may be for another project or environment.
+
+The reasons it prints are its own words, as above. In GitHub Actions they are
+also on the run's summary page: a warning, or an error when the server rejected
+the token, since only a person can replace it.
 
 An old snapshot is better than no deploy, so let the step fail:
 
@@ -102,9 +113,9 @@ An old snapshot is better than no deploy, so let the step fail:
 when it is not set.
 
 `syncUnleashFlags({ file, url, token, appName })` from `@monkilabs/flags/sync`
-does the same from a script. It answers `{ features, segments }`, the two counts,
-or throws an `UnleashSyncError`, whose message is safe to print and whose
-`tokenRejected` is true for a 401 or 403.
+does the same from a script, without the warning. It answers
+`{ features, segments }`, the two counts, or throws an `UnleashSyncError`. That
+one is safe to log as a whole, and its `tokenRejected` is true for a 401 or 403.
 
 ## In the browser
 

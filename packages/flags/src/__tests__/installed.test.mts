@@ -205,7 +205,7 @@ describe('sync-unleash-flags', () => {
 
   it('does not repeat an argument it cannot use, since that can be a misplaced token', async () => {
     const secret = 'PASSWORD1-and-more';
-    for (const args of [[`--token=${secret}`], ['one.json', secret], [`-${secret}`]]) {
+    for (const args of [[`--${secret}`], [`--token=${secret}`], ['one.json', secret]]) {
       const { code, out, err } = await sync(NOBODY, {}, args);
       expect(code).toBe(2);
       expect(leaked(out + err, [secret])).toEqual([]);
@@ -300,6 +300,42 @@ describe('a Next.js app', () => {
     await stop(web);
     expect(web.process.signalCode).toBeNull();
     await expect(fetch(web.url)).rejects.toThrow('fetch failed');
+  });
+
+  it('shows a cached answer that is too old at once, and does not leave the request for a new one open', async () => {
+    let answer: RequestListener = ANSWER;
+    const web = await start((await flagServer((request, response) => answer(request, response))).url);
+    running.push(web);
+    const cached = `${web.url}/cached`;
+    expect(await visit(cached)).toMatchObject({ status: 200, on: ['on-the-server'] });
+
+    /** Visits once the answer is too old. The flag server hangs: `ended` is for the request behind the page. */
+    const visitLate = async () => {
+      await new Promise((resolve) => setTimeout(resolve, 1_500));
+      let asks = 0;
+      const ended = new Promise<void>((resolve) => {
+        answer = (_request, response) => {
+          asks += 1;
+          response.on('close', resolve);
+        };
+      });
+      const { ms, ...page } = await visit(cached);
+      expect(page).toEqual({ status: 200, on: ['on-the-server'] });
+      expect(ms).toBeLessThan(2_500);
+      await expect.poll(() => asks).toBe(1);
+      return { ended, asked: performance.now() };
+    };
+    // Next.js takes the signal off this request. fetch by itself waits for 5 minutes.
+    const first = await visitLate();
+    await first.ended;
+    expect(performance.now() - first.asked).toBeLessThan(15_000);
+
+    // Nor does it hold up the end of the server, which waits for such requests.
+    const second = await visitLate();
+    const exited = new Promise((resolve) => web.process.once('exit', resolve));
+    web.process.kill('SIGTERM');
+    await exited;
+    expect(performance.now() - second.asked).toBeLessThan(15_000);
   });
 
   it("sends the browser the provider with the build's address, and nothing of the server's half", () => {
