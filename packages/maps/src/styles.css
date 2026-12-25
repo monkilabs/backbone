@@ -1,0 +1,295 @@
+/*
+ * What <PoiMap> and <MapAttribution> look like, with MapLibre's own styles.
+ * An app imports this file once. Plain class names, no CSS module: a package's
+ * modules are compiled or not depending on the app's bundler.
+ *
+ * To restyle: set the custom properties below on `.mk-map` or on any element
+ * round it, per kind of place too (`.mk-map__marker[data-category='bar']`).
+ */
+@import 'maplibre-gl/dist/maplibre-gl.css';
+
+/* No specificity, so that the app's own class on the map wins wherever it is loaded. */
+:where(.mk-map) {
+  position: relative;
+  height: 100%;
+  min-height: 240px;
+}
+
+.mk-map {
+  --_marker: var(--mk-map-marker, #1d4ed8);
+  --_marker-ink: var(--mk-map-marker-ink, #ffffff);
+  --_surface: var(--mk-map-surface, #ffffff);
+  --_ink: var(--mk-map-ink, #1f2937);
+  --_line: var(--mk-map-line, #d1d5db);
+  /* Nothing in it may cover what the page puts over the map. */
+  isolation: isolate;
+  /* Not `hidden`, which still scrolls to a marker half past the edge when it gets focus. */
+  overflow: clip;
+  background: var(--_surface);
+  color: var(--_ink);
+}
+
+.mk-map[data-theme='dark'] {
+  --_marker: var(--mk-map-marker, #93c5fd);
+  --_marker-ink: var(--mk-map-marker-ink, #111827);
+  --_surface: var(--mk-map-surface, #1f2937);
+  --_ink: var(--mk-map-ink, #f3f4f6);
+  --_line: var(--mk-map-line, #4b5563);
+}
+
+.mk-map .mk-map__canvas {
+  position: absolute;
+  inset: 0;
+  font: inherit;
+}
+
+.mk-map :focus-visible {
+  outline: 3px solid var(--_ink);
+  outline-offset: 2px;
+  box-shadow: 0 0 0 2px var(--_surface);
+}
+
+/* Its outline goes inside: round the map it would be cut off. */
+.mk-map .maplibregl-canvas:focus-visible {
+  outline-offset: -5px;
+  box-shadow: none;
+}
+
+.mk-map button {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+/* ---- Markers: 44 px to tap, the sizes marker-layer.tsx counts with ---- */
+
+.mk-map__markers {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.mk-map .mk-map__marker {
+  /* Set again here, for the app's custom properties on one kind of marker. */
+  --_marker-own: var(--mk-map-marker, var(--_marker));
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: grid;
+  width: 44px;
+  height: 44px;
+  place-items: center;
+  border-radius: 22px;
+  color: var(--mk-map-marker-ink, var(--_marker-ink));
+  pointer-events: auto;
+}
+
+.mk-map .mk-map__marker:hover,
+.mk-map .mk-map__marker:focus-visible,
+.mk-map .mk-map__marker[data-selected] {
+  z-index: 1;
+}
+
+.mk-map .mk-map__marker--poi {
+  align-items: end;
+}
+
+.mk-map__marker--poi svg {
+  display: block;
+  overflow: visible;
+}
+
+.mk-map__marker--poi path {
+  fill: var(--_marker-own);
+  stroke: var(--_surface);
+  stroke-width: 1.5;
+}
+
+.mk-map__marker--poi circle {
+  fill: currentColor;
+}
+
+.mk-map__marker--poi[data-selected] path {
+  stroke: var(--_ink);
+  stroke-width: 3;
+}
+
+.mk-map__marker--cluster span {
+  display: grid;
+  box-sizing: border-box;
+  width: 38px;
+  height: 38px;
+  place-items: center;
+  border: 2px solid var(--_surface);
+  border-radius: 50%;
+  background: var(--_marker-own);
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1;
+}
+
+/* ---- The popup --------------------------------------------------------- */
+
+.mk-map__popup {
+  position: absolute;
+  z-index: 2;
+  top: 0;
+  left: 0;
+  display: flex;
+  box-sizing: border-box;
+  width: var(--mk-map-popup-width, 280px);
+  /* The gaps placement.ts keeps, and the column of the zoom buttons: 8 + 8 + 42 + 10. */
+  max-width: calc(100% - 68px);
+  /* From the top of the map to the credit, which map-popup.tsx measures. */
+  max-height: var(--_room);
+  border-radius: 12px;
+  background: var(--_surface);
+  box-shadow: 0 2px 10px rgb(0 0 0 / 0.3);
+}
+
+.mk-map__popup-body {
+  flex: 1;
+  min-width: 0;
+  overflow: auto;
+  border-radius: inherit;
+}
+
+/* The browser's own blue cannot be read on a dark popup. No specificity: the app's links win. */
+:where(.mk-map__popup a) {
+  color: inherit;
+}
+
+.mk-map .mk-map__close {
+  position: absolute;
+  z-index: 1;
+  top: 8px;
+  right: 8px;
+  display: grid;
+  width: 32px;
+  height: 32px;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--_surface);
+}
+
+.mk-map__name {
+  margin: 0;
+  padding: 14px 48px 14px 16px;
+  font-weight: 600;
+}
+
+.mk-map__list {
+  margin: 0;
+  padding: 8px 48px 8px 8px;
+  list-style: none;
+}
+
+.mk-map .mk-map__list button {
+  width: 100%;
+  min-height: 40px;
+  padding: 8px;
+  border-radius: 8px;
+  text-align: start;
+}
+
+.mk-map .mk-map__list button:hover {
+  text-decoration: underline;
+}
+
+/* ---- Controls ---------------------------------------------------------- */
+
+.mk-map__zoom {
+  position: absolute;
+  /* Over the popup, whatever an app does to either. */
+  z-index: 3;
+  top: 10px;
+  right: 10px;
+  display: grid;
+  border: 1px solid var(--_line);
+  border-radius: 8px;
+  background: var(--_surface);
+}
+
+.mk-map .mk-map__zoom button {
+  display: grid;
+  width: 40px;
+  height: 40px;
+  place-items: center;
+  border-radius: 8px;
+}
+
+.mk-map .mk-map__zoom button + button {
+  box-shadow: 0 -1px 0 var(--_line);
+}
+
+.mk-map .mk-map__zoom button:focus-visible {
+  z-index: 1;
+  box-shadow: 0 0 0 2px var(--_surface);
+}
+
+.mk-map .mk-map__zoom button[aria-disabled='true'] {
+  cursor: default;
+}
+
+.mk-map__zoom button[aria-disabled='true'] svg {
+  opacity: 0.35;
+}
+
+.mk-map__credit {
+  margin: 0;
+  color: inherit;
+  font-size: 11px;
+  line-height: 16px;
+}
+
+.mk-map .mk-map__credit {
+  position: absolute;
+  z-index: 1;
+  right: 0;
+  bottom: 0;
+  padding: 2px 6px;
+  border-top-left-radius: 6px;
+  background: var(--_surface);
+}
+
+.mk-map__credit a {
+  color: inherit;
+}
+
+.mk-map__unavailable {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  padding: 24px;
+  /* `safe`: a list longer than the map scrolls from its first line. */
+  align-content: safe center;
+  justify-items: center;
+  gap: 12px;
+  overflow: auto;
+}
+
+.mk-map__unavailable > [role='status'] {
+  text-align: center;
+}
+
+.mk-map .mk-map__skip {
+  position: absolute;
+  z-index: 4;
+  top: 10px;
+  left: 10px;
+  padding: 10px 14px;
+  border-radius: 8px;
+  background: var(--_surface);
+}
+
+.mk-map .mk-map__skip:not(:focus) {
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+}

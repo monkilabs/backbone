@@ -1,0 +1,30 @@
+Your code: 123456
+
+Welcome, Eva
+
+You get one month free. Questions? Write to us (hello@example.com).
+
+Confirm: https://example.com/a?b=1&c=2
+
+Or enter this code:
+
+Your code: 123456
+
+> Happy birthday!
+> Love, Grandma
+
+- A story every day
+- Two languages
+
+---
+
+Your order
+
+Plan: Plus
+Price: €9.99 a month
+Terms: Read them (https://example.com/terms)
+
+Settings: https://example.com/settings
+Unsubscribe: https://example.com/unsubscribe?t=abc
+© 2026 Example Ltd
+Main Street 1, 110 00 Prague

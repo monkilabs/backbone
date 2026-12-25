@@ -1,0 +1,14 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "rootDir": "src",
+    "outDir": "dist",
+    "declaration": true,
+    "noEmit": false,
+    // The language alone: with Node's types and the DOM left out, `process`,
+    // `crypto` or a `node:` import is an error here.
+    "types": []
+  },
+  "include": ["src/**/*"],
+  "exclude": ["src/__tests__"]
+}

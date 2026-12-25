@@ -183,6 +183,8 @@ password-reset/
 
 An Nx + Next.js scaffold is ready for units: `manifest.yaml` says which version of the manifesto for LLM-driven development it follows, and `docs/` holds skeletons for what no single unit can say (design, glossary, quality targets, data and threats, runbook). After `opencastle init`, agents know how to work with a `SPEC.md`, and the generated CI fails a pull request whose spec and tests disagree.
 
+It also keeps the record of who built what. A commit made by an AI agent gets the trailers `AI-Session` (a hash) and `AI-Tool` from `.githooks/prepare-commit-msg`; after a merge, CI fills in `unit.json` from them, and a pull request where one session wrote both a unit's code and its acceptance tests gets a warning. The hook knows Claude Code's session. For another tool, or for a subagent that writes the tests without having seen the code, name the session yourself: `AI_SESSION=<name> git commit …`.
+
 ## Share a spec between apps
 
 Two apps that need the same behaviour don't have to share code. They can share the spec and its tests, and each proves that its own code passes. That also works when their databases, tables or languages differ, or when one of them changed its copy on purpose.
@@ -317,6 +319,7 @@ my-app/
 ├── .env.d/ + .env.local.example + .envrc + .mcp.json
 ├── .githooks/pre-commit  # secret scan of the staged changes (needs the Infisical CLI)
 ├── .githooks/pre-push  # nx affected lint, workflow shells, typecheck, test, build
+├── .githooks/prepare-commit-msg  # names the AI session in an agent's commits, as a trailer
 ├── eslint.config.mjs   # typescript-eslint, react-hooks, storybook, module boundaries
 ├── coverage-baseline.json  # Coverage ratchet state (committed by coverage-baseline.yml)
 ├── scripts/            # nx-affected + nx-scope, verify-workflow-shells/-yaml, db-setup, e2e-backend
@@ -357,10 +360,12 @@ The preset ships a full pipeline of thin callers of the shared actions and
 reusable workflows in [monkilabs/.github](https://github.com/monkilabs/.github),
 each pinned to a commit: `ci.yml` runs `nx affected` lint → typecheck →
 coverage check (`coverage-ratchet`, floored at `main`'s baseline) → build,
-checks each unit's `SPEC.md` against its acceptance tests (`spec-check`), then
+checks each unit's `SPEC.md` against its acceptance tests (`spec-check`) and warns
+when one AI session wrote both a unit's code and its tests (`unit-record`), then
 calls `e2e.yml`, whose Playwright job runs the e2e projects the PR affects
 (`e2e-gate`), all with a read-only token; after a merge, `coverage-baseline.yml`
-raises the coverage baseline on `main`; `cache-maintenance.yml` deletes a closed
+raises the coverage baseline on `main` and fills in the changed units' `unit.json`;
+`cache-maintenance.yml` deletes a closed
 PR's caches, prunes superseded ones and keeps the Playwright browsers warm on
 `main`; `pin-check.yml` holds every action to a commit SHA; `secret-scan.yml`
 scans PRs, pushes to `main` and, weekly, the whole history for committed
@@ -479,6 +484,6 @@ node <path-to-backbone>/bin/cli.mjs my-app --preset fullstack
 
 `npm run dev` and `npm run test:watch` rebuild and rerun the tests as you edit. Every merge to `main` publishes a new version to npm, with the bump taken from the commit types (`.github/workflows/publish.yml`).
 
-[`packages/repo-tools`](packages/repo-tools/README.md) is a second npm package, `@monkilabs/repo-tools`: the scripts an Nx repository runs in CI and its git hooks. It has its own dependencies, checks and version, and nothing in backbone uses it.
+[`packages/`](packages/README.md) holds other npm packages: scripts and checks several apps share. Each has its own dependencies, checks and version, and nothing in backbone uses them.
 
 CI also runs a **scaffold smoke test** (`.github/workflows/scaffold-smoke.yml`, [docs/scaffold-smoke.md](docs/scaffold-smoke.md)). It scaffolds real projects from the packed CLI and installs, lints, type-checks, tests and builds them, so a template change that breaks generated repos fails the pull request.
