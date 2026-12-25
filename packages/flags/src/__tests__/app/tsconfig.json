@@ -1,0 +1,4 @@
+{
+  "compilerOptions": { "module": "esnext", "moduleResolution": "bundler", "jsx": "react-jsx", "allowJs": true, "noEmit": true, "resolveJsonModule": true, "esModuleInterop": true, "isolatedModules": true, "skipLibCheck": true },
+  "include": ["**/*.jsx"]
+}

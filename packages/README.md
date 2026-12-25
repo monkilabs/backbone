@@ -7,6 +7,7 @@ backbone's npm package does not ship them.
 | Package | What it is for |
 |---------|----------------|
 | [`@monkilabs/convex-kit`](convex-kit/README.md) | A strict in-memory Convex backend for tests, and helpers for errors, rate limits, unsubscribe links and alerts |
+| [`@monkilabs/flags`](flags/README.md) | Unleash feature flags for Next.js that a slow or missing flag server cannot take down |
 | [`@monkilabs/maps`](maps/README.md) | A MapLibre map over your own Protomaps extract, with places, clusters and popups |
 | [`@monkilabs/places`](places/README.md) | One model of a place, and the rules of an import that never undoes a correction |
 | [`@monkilabs/repo-tools`](repo-tools/README.md) | The scripts an Nx repository runs in CI and its git hooks |
