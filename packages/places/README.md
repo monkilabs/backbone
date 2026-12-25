@@ -299,12 +299,12 @@ function recordOf(doc: VenueDocument): PlaceRecord<Venue> | null {
 const CLOCK = /^([01]\d|2[0-3]):[0-5]\d$/;
 
 /** Hours stored as a row for each day, with flags for a closed day and a whole one, and midnight as `00:00`. */
-function hoursOf({ regular = [], timezone, notes }: VenueHours): OpeningHours {
+function hoursOf({ regular, timezone, notes }: VenueHours): OpeningHours {
   const days: OpeningHours['days'] = {};
-  for (const { day, isClosed, is24Hours, slots = [] } of regular) {
+  for (const { day, isClosed, is24Hours, slots } of regular ?? []) {
     if (!WEEKDAYS.includes(day)) continue;
-    const read = slots
-      .filter((s) => CLOCK.test(s.open) && CLOCK.test(s.close) && s.open !== s.close)
+    const read = (slots ?? [])
+      .filter((s) => CLOCK.test(s.open) && (CLOCK.test(s.close) || s.close === '24:00') && s.open !== s.close)
       .map(({ open, close }) => ({ open, close: close === '00:00' ? '24:00' : close }));
     if (isClosed) days[day] = [];
     else if (is24Hours) days[day] = [{ open: '00:00', close: '24:00' }];

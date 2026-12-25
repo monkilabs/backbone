@@ -48,7 +48,10 @@ element it renders, unless you say which that is:
 - Boundaries between the projects of a monorepo (`@nx/enforce-module-boundaries`).
 - Bans: an import, a call or an environment variable that is wrong in this app.
 - Vendored code and other folders to ignore.
-- Storybook's rules. Their plugin has to match the app's Storybook.
+- Storybook's rules. Their plugin has to match the app's Storybook. Its
+  recommended set looks for `.storybook/main.*` beside the config only: with one
+  config at the root of a monorepo, put `**/` before that pattern, or
+  `storybook/no-uninstalled-addons` runs for no package.
 
 ## Change a part
 

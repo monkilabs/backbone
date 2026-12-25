@@ -40,7 +40,10 @@ It answers `ok`, on purpose, for:
 - **Names reserved for testing** (`example.com`, `*.test`, `*.example`, …), so
   end-to-end tests can sign up. No code can reach one, so such an account can
   never be verified.
-- **A malformed address**, which your own validation refuses.
+- **A malformed address**, which your own validation refuses. That has to happen
+  on the server: a caller can skip the form. Text with two addresses in it, such as
+  `a@x.com (b@y.com)`, counts as the last one here, and a mail service may read it
+  another way.
 
 ## Options
 

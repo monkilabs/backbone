@@ -135,7 +135,8 @@ env-manifest [--check] [--out <file>] [--config <file>]
 
 It writes `env-manifest.json`, to be committed. Whoever sets the variables, on a
 server or in a secret store, can compare that list with it before a deploy
-misses a key.
+misses a key. Its first line names the script in your `package.json` that runs the
+command, so add the script before you write the file, or `--check` calls it stale.
 
 ```json
 {

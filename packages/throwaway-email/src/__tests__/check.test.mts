@@ -36,6 +36,13 @@ describe('the list', () => {
   it('reads the domain of an address, or none', () => {
     expect(emailDomain('Parent@Mail.Example.COM. ')).toBe('mail.example.com');
     expect(emailDomain('"a@b"@example.com')).toBe('example.com');
+    // Mail services take these forms too, and deliver to the address inside.
+    expect(emailDomain('Jo <jo@example.com>')).toBe('example.com');
+    expect(emailDomain('<jo@example.com.> ')).toBe('example.com');
+    expect(emailDomain('jo@example.com (Jo)')).toBe('example.com');
+    expect(emailDomain('jo@example.com;')).toBe('example.com');
+    expect(emailDomain('jo@bücher.example')).toBe('bücher.example');
+    expect(emailDomain('jo@>example.com')).toBeNull();
     expect(emailDomain('no-at-here')).toBeNull();
     expect(emailDomain('nobody@localhost')).toBeNull();
   });
