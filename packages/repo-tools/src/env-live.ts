@@ -21,38 +21,45 @@ export interface External {
 /** A reference: the identifier, or `ns.name` for a member of a namespace import. */
 export type Reference = ts.Identifier | ts.PropertyAccessExpression;
 
+/**
+ * An object that leads to the environment: `global` has the host (`globalThis`),
+ * `host` has the environment (`process`, `import.meta`), and `env` is it.
+ */
+export type Kind = 'global' | 'host' | 'env';
+
+const GLOBAL = /^(globalThis|global|window|self)$/;
+const PROCESS = /^(node:)?process$/;
+
 export class Live {
   readonly loaded = new Set<ts.SourceFile>();
-  /** `process.env`, `import.meta.env` and the like, wherever counted code names them. */
-  readonly envs = new Set<ts.Expression>();
-  /** `process` itself, named other than as `process.something`. */
-  readonly processes = new Set<ts.Expression>();
-  /** Modules loaded by a name that is worked out while running. */
-  readonly computedImports = new Set<ts.CallExpression>();
+  /** Where counted code first gets hold of an object that leads to the environment. What it does with it is for env-reads.ts. */
+  readonly sources = new Map<ts.Node, Kind>();
+  /** What counted code loads and nobody here can follow, with the reason. */
+  readonly blind = new Map<ts.Node, string>();
+  /** Imports that lead nowhere, and those the configuration says not to follow. */
+  readonly imports: Array<{ file: ts.SourceFile; specifier: string; lost?: string }> = [];
   readonly #references = new Map<ts.Node, Set<Reference>>();
-  readonly #members = new Map<string, Set<ts.PropertyAccessExpression>>();
+  /** Declarations somebody can use without naming them: what a module exports, when all of it is taken at once. */
+  readonly #taken = new Set<ts.Node>();
   /** How far a node has been counted: what runs as the module loads, or all of it. */
   readonly #counted = new Map<ts.Node, 'loading' | 'all'>();
   readonly #exports = new Map<ts.Symbol, Map<string, ts.Symbol>>();
   readonly #queue: Array<() => void> = [];
 
+  /** `exportsAreUsed`: whether the framework itself calls what an entry exports. */
   constructor(
     readonly source: Source,
     entries: readonly ts.SourceFile[],
+    exportsAreUsed: boolean,
   ) {
-    for (const file of entries) this.#use(file);
+    for (const file of entries) this.#use(file, exportsAreUsed);
     // A queue rather than recursion: a chain of modules can be longer than the stack.
     for (let next = this.#queue.pop(); next; next = this.#queue.pop()) next();
   }
 
-  /** Where counted code refers to what `declaration` declares. */
-  references(declaration: ts.Node): Reference[] {
-    return [...(this.#references.get(declaration) ?? [])];
-  }
-
-  /** Every `<something>.name` in counted code. */
-  members(name: string): ts.PropertyAccessExpression[] {
-    return [...(this.#members.get(name) ?? [])];
+  /** Where counted code refers to what `declaration` declares; `complete` is false when it can be reached without a reference. */
+  references(declaration: ts.Node): { all: Reference[]; complete: boolean } {
+    return { all: [...(this.#references.get(declaration) ?? [])], complete: !this.#taken.has(declaration) };
   }
 
   /** What an identifier, a property name or `ns.name` stands for: its declarations in this repository. */
@@ -65,9 +72,10 @@ export class Live {
     for (let at: ts.Node | undefined = this.source.checker.getSymbolAtLocation(id)?.declarations?.[0]; at; at = at.parent) {
       if (ts.isImportDeclaration(at) || ts.isImportEqualsDeclaration(at)) return this.#importedName(at, id);
       if (ts.isVariableDeclaration(at) && at.initializer) {
-        const call = inner(at.initializer);
-        const specifier = ts.isCallExpression(call) && isRequire(call) ? call.arguments[0] : undefined;
-        if (!specifier || !ts.isStringLiteral(specifier) || this.source.resolve(specifier.text, at.getSourceFile())) return undefined;
+        const value = inner(at.initializer);
+        const call = ts.isAwaitExpression(value) ? inner(value.expression) : value;
+        const specifier = ts.isCallExpression(call) && (isRequire(call) || isImport(call)) ? call.arguments[0] : undefined;
+        if (!specifier || !ts.isStringLiteral(specifier) || this.source.target(specifier.text, at.getSourceFile()).file) return undefined;
         if (ts.isIdentifier(at.name)) return { module: specifier.text, name: '*' };
         const element = at.name.elements.find((e) => ts.isBindingElement(e) && e.name.getText() === id.text) as ts.BindingElement | undefined;
         return { module: specifier.text, name: (element?.propertyName ?? id).getText() };
@@ -79,7 +87,7 @@ export class Live {
 
   #importedName(at: ts.ImportDeclaration | ts.ImportEqualsDeclaration, id: ts.Identifier): External | undefined {
     const specifier = ts.isImportDeclaration(at) ? at.moduleSpecifier : ts.isExternalModuleReference(at.moduleReference) ? at.moduleReference.expression : undefined;
-    if (!specifier || !ts.isStringLiteral(specifier) || this.source.resolve(specifier.text, at.getSourceFile())) return undefined;
+    if (!specifier || !ts.isStringLiteral(specifier) || this.source.target(specifier.text, at.getSourceFile()).file) return undefined;
     const module = specifier.text;
     if (ts.isImportEqualsDeclaration(at) || at.importClause?.name?.text === id.text) return { module, name: 'default' };
     const bindings = at.importClause?.namedBindings;
@@ -88,64 +96,88 @@ export class Live {
     return { module, name: (element?.propertyName ?? id).text };
   }
 
-  /** Whether an expression is Node's `process`. */
-  isProcess(expression: ts.Expression): boolean {
-    const e = inner(expression);
-    if (ts.isPropertyAccessExpression(e)) return e.name.text === 'process' && /^(globalThis|global|window|self)$/.test(e.expression.getText());
-    if (!ts.isIdentifier(e)) return false;
-    const external = this.external(e);
-    if (external) return /^(node:)?process$/.test(external.module) && external.name !== 'env';
-    return e.text === 'process' && this.declarations(e).length === 0;
+  /** What a name that nothing here declares leads to. `declare const process` declares nothing. */
+  #globalKind(id: ts.Identifier): Kind | undefined {
+    if (id.text !== 'process' && !GLOBAL.test(id.text)) return undefined;
+    if (this.declarations(id).some((declaration) => !isAmbient(declaration))) return undefined;
+    return id.text === 'process' ? 'host' : 'global';
   }
 
-  /** Whether an expression names the whole environment. */
-  isEnv(e: ts.Node): e is ts.Expression {
-    if (ts.isIdentifier(e)) {
-      const external = this.external(e);
-      return external !== undefined && external.name === 'env' && /^(node:)?process$/.test(external.module);
+  #kindOf(node: ts.Node): Kind | undefined {
+    if (ts.isMetaProperty(node)) return node.keywordToken === ts.SyntaxKind.ImportKeyword ? 'host' : undefined;
+    if (ts.isIdentifier(node)) {
+      const external = this.external(node);
+      if (external && PROCESS.test(external.module)) return external.name === 'env' ? 'env' : /^(default|\*)$/.test(external.name) ? 'host' : undefined;
+      return external ? undefined : this.#globalKind(node);
     }
-    const name = ts.isPropertyAccessExpression(e) ? e.name.text : ts.isElementAccessExpression(e) && ts.isStringLiteral(e.argumentExpression) ? e.argumentExpression.text : undefined;
-    if (name !== 'env') return false;
-    const of = (e as ts.PropertyAccessExpression | ts.ElementAccessExpression).expression;
-    return (ts.isMetaProperty(of) && of.keywordToken === ts.SyntaxKind.ImportKeyword) || this.isProcess(of);
+    if (ts.isCallExpression(node)) {
+      const [specifier] = node.arguments;
+      if (specifier && ts.isStringLiteralLike(specifier) && PROCESS.test(specifier.text) && (isRequire(node) || isImport(node))) return 'host';
+      // Vite's own way to read them in its configuration.
+      const external = this.external(root(node.expression));
+      return external?.module === 'vite' && (external.name === 'loadEnv' || memberOf(inner(node.expression)) === 'loadEnv') ? 'env' : undefined;
+    }
+    // `<anything>.process.env`: a cast or a copy can hide what it is.
+    const holder = outer(node).parent;
+    return memberOf(node) === 'process' && holder && memberOf(holder) === 'env' && (holder as ts.PropertyAccessExpression).expression === outer(node) ? 'host' : undefined;
   }
 
   // ─── Counting ─────────────────────────────────────────────────────────────
 
   /** A module something takes whole: an entry, or the target of `import()`. */
-  #use(file: ts.SourceFile): void {
+  #use(file: ts.SourceFile, taken = true): void {
     this.#load(file);
     const module = this.source.checker.getSymbolAtLocation(file);
-    if (module) for (const symbol of this.#exportsOf(module).values()) this.#countSymbol(symbol);
+    if (module) this.#useExports(module, taken);
+  }
+
+  #useExports(module: ts.Symbol, taken = true): void {
+    for (const symbol of this.#exportsOf(module).values()) {
+      this.#countSymbol(symbol);
+      if (taken) for (const declaration of this.#declared(symbol)) this.#taken.add(declaration);
+    }
+  }
+
+  /** Goes where an import leads: into the whole module, or only into what runs as it loads. */
+  #go(specifier: ts.StringLiteralLike, whole: boolean): void {
+    const from = specifier.getSourceFile();
+    const { file, lost, accepted } = this.source.target(specifier.text, from);
+    if (accepted) this.imports.push({ file: from, specifier: specifier.text });
+    else if (lost || (file?.isDeclarationFile && this.#declaresValues(file))) this.imports.push({ file: from, specifier: specifier.text, lost: lost ?? 'there are only its types' });
+    else if (file && !file.isDeclarationFile) whole ? this.#use(file) : this.#load(file);
+  }
+
+  #declaresValues(file: ts.SourceFile): boolean {
+    const module = this.source.checker.getSymbolAtLocation(file);
+    return module !== undefined && [...this.#exportsOf(module).values()].some(({ flags }) => (flags & ts.SymbolFlags.Value) !== 0);
   }
 
   #load(file: ts.SourceFile): void {
     if (this.loaded.has(file)) return;
     this.loaded.add(file);
     this.#queue.push(() => {
-      for (const statement of file.statements) this.#loadStatement(statement, file);
+      for (const statement of file.statements) this.#loadStatement(statement);
     });
   }
 
-  #loadStatement(statement: ts.Statement, file: ts.SourceFile): void {
+  #loadStatement(statement: ts.Statement): void {
     if (ts.isImportDeclaration(statement) || ts.isExportDeclaration(statement)) {
       const { moduleSpecifier } = statement;
       if (!moduleSpecifier || !ts.isStringLiteral(moduleSpecifier) || this.#isErased(statement)) return;
-      const target = this.source.resolve(moduleSpecifier.text, file);
-      if (target) this.#load(target);
+      if (ts.isExportDeclaration(statement) && PROCESS.test(moduleSpecifier.text)) this.blind.set(statement, 'it exports `process` again');
+      this.#go(moduleSpecifier, false);
       return;
     }
     if (ts.isImportEqualsDeclaration(statement)) {
       const { moduleReference: reference } = statement;
-      if (!statement.isTypeOnly && ts.isExternalModuleReference(reference) && ts.isStringLiteral(reference.expression)) {
-        const target = this.source.resolve(reference.expression.text, file);
-        if (target) this.#use(target);
-      }
+      if (!statement.isTypeOnly && ts.isExternalModuleReference(reference) && ts.isStringLiteral(reference.expression)) this.#go(reference.expression, true);
       return;
     }
     // These do nothing until something names them.
     if (ts.isFunctionDeclaration(statement)) return;
-    const declares = ts.isVariableStatement(statement) || ts.isClassDeclaration(statement) || ts.isExportAssignment(statement);
+    // `const server = listen(() => …)` is there for what it does, unless it is exported for somebody to use.
+    const kept = ts.isVariableStatement(statement) && (ts.getModifiers(statement) !== undefined || !statement.declarationList.declarations.some(({ initializer }) => initializer && ts.isCallExpression(inner(initializer))));
+    const declares = kept || ts.isClassDeclaration(statement) || ts.isExportAssignment(statement);
     this.#count(statement, declares ? 'loading' : 'all');
   }
 
@@ -177,33 +209,27 @@ export class Live {
     if (extent === 'loading' && this.#runsLater(node)) return;
     this.#counted.set(node, extent);
 
+    if (ts.isIdentifier(node) && !isReference(node)) return;
+    const kind = this.#kindOf(node);
+    if (kind) this.sources.set(node, kind);
     if (ts.isIdentifier(node)) {
-      if (isReference(node)) this.#refer(node);
+      this.#refer(node);
       return;
     }
-    if (ts.isPropertyAccessExpression(node)) {
-      const members = this.#members.get(node.name.text) ?? new Set();
-      this.#members.set(node.name.text, members.add(node));
-    }
-    if (this.isEnv(node)) this.envs.add(node);
     if (ts.isCallExpression(node)) this.#countImport(node);
     const url = urlSpecifier(node);
-    const worker = url === undefined ? undefined : this.source.resolve(url, node.getSourceFile());
-    if (worker) this.#use(worker);
+    if (url) this.#go(url, true);
 
     ts.forEachChild(node, (child) => this.#count(child, extent));
   }
 
-  /** `import('./x')` and `require('./x')`. */
+  /** `import('./x')` and `require('./x')`, and the calls a bundler turns into many of them. */
   #countImport(call: ts.CallExpression): void {
-    if (call.expression.kind !== ts.SyntaxKind.ImportKeyword && !isRequire(call)) return;
+    if (/^(import\.meta\.glob(Eager)?|require\.context)$/.test(call.expression.getText())) this.blind.set(call, CHOSEN);
+    if (!isImport(call) && !isRequire(call)) return;
     const [specifier] = call.arguments;
-    if (specifier && ts.isStringLiteralLike(specifier)) {
-      const target = this.source.resolve(specifier.text, call.getSourceFile());
-      if (target) this.#use(target);
-    } else if (!specifier || !/\.(json|css)`$/.test(specifier.getText())) {
-      this.computedImports.add(call);
-    }
+    if (specifier && ts.isStringLiteralLike(specifier)) this.#go(specifier, true);
+    else if (!specifier || !/\.(json|css)`$/.test(specifier.getText())) this.blind.set(call, CHOSEN);
   }
 
   /** A function a module makes as it loads, and does not call. */
@@ -220,20 +246,13 @@ export class Live {
   }
 
   #refer(id: ts.Identifier): void {
-    if (this.isProcess(id)) {
-      const e = outer(id);
-      const named = (ts.isPropertyAccessExpression(e.parent) || ts.isElementAccessExpression(e.parent)) && e.parent.expression === e;
-      if (!named && !ts.isTypeOfExpression(e.parent)) this.processes.add(id);
-      return;
-    }
-    if (this.isEnv(id)) this.envs.add(id);
     const symbol = this.#symbol(id);
     if (!symbol) return;
     if (symbol.flags & ts.SymbolFlags.ValueModule) {
       const { parent } = id;
       const member = ts.isPropertyAccessExpression(parent) && parent.expression === id ? this.#exportsOf(symbol).get(parent.name.text) : undefined;
       if (member) this.#countSymbol(member, parent as ts.PropertyAccessExpression);
-      else for (const each of this.#exportsOf(symbol).values()) this.#countSymbol(each);
+      else this.#useExports(symbol);
       return;
     }
     this.#countSymbol(symbol, id);
@@ -292,6 +311,19 @@ export class Live {
   }
 }
 
+const CHOSEN = 'the module is chosen while the code runs, so its reads are unknown';
+
+/** The name in `x.name` and `x['name']`. */
+export function memberOf(node: ts.Node): string | undefined {
+  if (ts.isPropertyAccessExpression(node)) return node.name.text;
+  return ts.isElementAccessExpression(node) && ts.isStringLiteralLike(node.argumentExpression) ? node.argumentExpression.text : undefined;
+}
+
+/** Whether it only says what is there, as `declare const process: …` does. */
+function isAmbient(declaration: ts.Node): boolean {
+  return ts.findAncestor(declaration, (at) => ts.canHaveModifiers(at) && !!ts.getModifiers(at)?.some(({ kind }) => kind === ts.SyntaxKind.DeclareKeyword)) !== undefined;
+}
+
 /** The expression with the parentheses, casts and `!` around it. */
 export function outer(node: ts.Node): ts.Node {
   let at = node;
@@ -314,6 +346,10 @@ export function inner(expression: ts.Expression): ts.Expression {
 export function root(expression: ts.Expression): ts.Expression {
   const e = inner(expression);
   return ts.isPropertyAccessExpression(e) || ts.isElementAccessExpression(e) || ts.isCallExpression(e) ? root(e.expression) : e;
+}
+
+function isImport(call: ts.CallExpression): boolean {
+  return call.expression.kind === ts.SyntaxKind.ImportKeyword;
 }
 
 function isRequire(call: ts.CallExpression): boolean {

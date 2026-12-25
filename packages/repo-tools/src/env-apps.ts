@@ -4,6 +4,7 @@
  */
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import path from 'node:path';
+import { readJson } from './workspace.js';
 
 export type Kind = 'next' | 'convex' | 'vite';
 
@@ -16,6 +17,8 @@ export interface App {
   runtime: string[];
   /** What the build itself runs. */
   build: string[];
+  /** HTML that names variables: Vite puts a value in place of `%VITE_X%`. */
+  pages: Array<{ file: string; names: string[] }>;
 }
 
 const CODE = '[cm]?[jt]sx?';
@@ -70,17 +73,18 @@ export function findApps(root: string): App[] {
     const name = dir === '.' ? 'web' : path.posix.basename(dir);
     if (dir === convexDir) {
       const functions = filesBelow(root, dir).filter((file) => isCode(file) && isConvexModule(file));
-      if (functions.length > 0) apps.push({ name: 'convex', kind: 'convex', dir, build: [], runtime: functions.map(at) });
+      if (functions.length > 0) apps.push({ name: 'convex', kind: 'convex', dir, build: [], runtime: functions.map(at), pages: [] });
     } else if (has('next')) {
       const runtime = filesBelow(root, dir).filter(
         (file) => isCode(file) && (NEXT_ROOT_FILE.test(file) || (/^(src\/)?app\//.test(file) && NEXT_APP_FILE.test(file)) || /^(src\/)?pages\//.test(file)),
       );
-      apps.push({ name, kind: 'next', dir, build: here.filter((file) => BUILD_FILE.test(file)).sort().map(at), runtime: runtime.map(at) });
+      apps.push({ name, kind: 'next', dir, build: here.filter((file) => BUILD_FILE.test(file)).sort().map(at), runtime: runtime.map(at), pages: [] });
     } else if (has('vite') && here.includes('index.html')) {
       const html = readFileSync(path.join(root, dir, 'index.html'), 'utf8');
       const scripts = [...html.matchAll(/<script\b[^>]*\bsrc=["']([^"']+)["']/g)].map(([, src]) => path.posix.join('.', src!)).filter((src) => existsSync(path.join(root, at(src))));
       // A Vite app has no runtime of its own: the build is what puts a value in it.
-      apps.push({ name, kind: 'vite', dir, runtime: [], build: [...here.filter((file) => BUILD_FILE.test(file)).sort(), ...scripts].map(at) });
+      const names = [...html.matchAll(/%([A-Z][A-Z0-9]*_[A-Z0-9_]*)%/g)].map(([, placeholder]) => placeholder!);
+      apps.push({ name, kind: 'vite', dir, runtime: [], build: [...here.filter((file) => BUILD_FILE.test(file)).sort(), ...scripts].map(at), pages: [{ file: at('index.html'), names }] });
     }
   }
   const twice = apps.find((app, i) => apps.findIndex(({ name }) => name === app.name) !== i);
@@ -91,13 +95,13 @@ export function findApps(root: string): App[] {
 /** Code in an app's own directory that the app could load: what `findApps` starts from should lead to it. */
 export function ownCode(root: string, app: App): string[] {
   return filesBelow(root, app.dir)
-    .filter((file) => isCode(file) && !TOOLING.test(file) && (app.dir !== '.' || /^(src|app|pages|lib|components)\//.test(file)))
+    .filter((file) => isCode(file) && !TOOLING.test(file) && (app.dir !== '.' || /^((src|app|pages|lib|components)\/|[^/]+$)/.test(file)))
     .map((file) => (app.dir === '.' ? file : `${app.dir}/${file}`));
 }
 
 function convexConfig(root: string): { functions?: string } {
   const file = path.join(root, 'convex.json');
-  return existsSync(file) ? (JSON.parse(readFileSync(file, 'utf8')) as { functions?: string }) : {};
+  return existsSync(file) ? (readJson(file) as { functions?: string }) : {};
 }
 
 /** `convex deploy` bundles every module of the directory, but a second dot marks one that is none. Its two config files are read apart. */

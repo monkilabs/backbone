@@ -142,13 +142,13 @@ misses a key.
   "apps": {
     "convex": {
       "runtime": {
-        "MAIL_API_KEY": { "required": true, "in": ["packages/mail/src/send.ts"] }
+        "MAIL_API_KEY": { "in": ["packages/mail/src/send.ts"] }
       }
     },
     "web": {
       "build": { "NEXT_PUBLIC_URL": { "in": ["apps/web/src/app/page.tsx"] } },
       "runtime": {
-        "SESSION_SECRET": { "required": true, "in": ["apps/web/src/lib/session.ts"] },
+        "SESSION_SECRET": { "in": ["apps/web/src/lib/session.ts"] },
         "TRACES_TOKEN": { "declared": "the exporter reads it by itself" }
       },
       "except": { "SEED_ALLOWED": "local development" }
@@ -158,32 +158,44 @@ misses a key.
 ```
 
 An app is a directory with a `next.config` file, the Convex directory, or a
-directory with a `vite.config` file and an `index.html`. It goes by its
-directory's name, or `web` when it is the whole repository. From its entry files
-the command follows the code: a variable of a shared package belongs to the app
-that calls the function reading it, not to every app that imports the package.
+directory with a `vite.config` file and an `index.html`, up to two levels below
+the root. It goes by its directory's name, or `web` when it is the whole
+repository. From its entry files the command follows the code: a variable of a
+shared package belongs to the app that calls the function reading it, not to
+every app that imports the package.
 
 - **`build`**: what the build must have. That is what `next.config` reads,
   every `process.env.NEXT_PUBLIC_X`, which Next.js replaces with its value, and
-  all a Vite app reads.
+  all a Vite app reads, `loadEnv()` and `%VITE_X%` in `index.html` included.
 - **`runtime`**: what the running server or Convex deployment must have. A
   `NEXT_PUBLIC_` variable read any other way, such as
   `const { NEXT_PUBLIC_X } = process.env`, is here, because Next.js leaves that
   as it is.
-- **`required`**: `true` when some code throws without the variable, or takes for
-  granted that it is set (`process.env.X!`). `false` when every read has an answer
-  of its own: a default, a feature that stays off, a request that is refused.
-  Absent when neither can be told.
 - **`in`**: the files that name it. With a wrapper, `read('X')`, that is the
   caller.
 
-It holds names, never a value or a default from the code, and neither a date nor
-a line number, so `env-manifest --check` can compare. `--check` writes nothing,
-lists what is different and exits 1.
+It does not say whether the code can do without a variable. It has neither a date
+nor a line number, so `env-manifest --check` can compare. `--check` writes
+nothing, lists what is different and exits 1.
 
-A name the command cannot work out, such as `process.env[name]` with a name from
-a request, is an error and nothing is written. An optional
-`env-manifest.config.json` in the root says what the code cannot:
+**It holds names, never a value or a default from the code.** Only text made of
+`A` to `Z`, digits and `_` counts as a name. All else it shows, in the file and in
+an error, is where something is: the file, the function's name, the path of an
+import. CI keeps its logs, so no other text of the code gets there.
+
+**It loses nothing in silence.** Wherever the code it follows gets hold of
+`process`, `import.meta` or their `env`, that ends in names or in an error, and
+on an error nothing is written. An error is
+
+- the environment going where the command does not follow it: into a copy, a
+  package, a field of a class;
+- a name it cannot work out. It follows constants, flat lists and tables, and
+  the parameters of plain functions. It does not follow a method, or anything
+  that is changed after it was made;
+- an import that leads to no code and to no package. Run `npm ci` first: before
+  that, a package of the repository itself looks like this too.
+
+An optional `env-manifest.config.json` in the root says what the code cannot:
 
 ```json
 {
@@ -195,31 +207,44 @@ a request, is an error and nothing is written. An optional
   ],
   "entries": { "web": ["apps/web/src/sw.ts"] },
   "unresolved": [
-    { "file": "apps/web/src/settings.ts", "code": "process.env[name]", "reason": "an admin page shows any of them" }
+    { "file": "apps/web/src/settings.ts", "in": "showSetting", "reason": "an admin page shows any of them" },
+    { "file": "packages/mail/src/index.ts", "import": "./templates.generated", "reason": "the build makes it; it reads no variable" }
   ]
 }
 ```
 
 - `declare` adds what a package reads by itself. `tier` is `runtime` unless it
-  says `build`, and `required` can be given.
+  says `build`.
 - `except` moves a variable that no deployment should set out of the two lists.
 - `entries` names a file the app starts from and nothing imports, such as a
   service worker. The command prints which files of an app read variables and are
   never reached.
-- `unresolved` accepts a read the command cannot follow, with the code as the
-  error shows it. Its names, if they are known, go into `declare`.
+- `unresolved` accepts an error, as it was printed: every such read in one
+  function (`in`), or one import (`import`), which is then not followed even when
+  the file is there. Both stay visible in the manifest. The names behind them, if
+  they are known, go into `declare`.
 
 An entry that no longer matches the code is an error, so the file cannot go stale
 unseen.
 
-What it does not see: what a package reads by itself, until you declare it; an
-app of any other kind; and a variable the build needs because a page is rendered
-as it is built, which is listed under `runtime` like every other. Left out are
-the names a framework sets: `NODE_ENV`, `NEXT_RUNTIME`, `NEXT_PHASE`,
-`CONVEX_CLOUD_URL`, `CONVEX_SITE_URL`, Vite's own (`MODE`, `DEV`, `PROD`, `SSR`,
-`BASE_URL`), and what `env` in `next.config` gives a value. Where it cannot tell
-whether code runs, it lists the variable. In a Vite app `process.env.X` is listed
-under `build`, though Vite replaces it only when `define` says so.
+What it does not see:
+
+- what a package reads by itself, until you declare it, and what a program that
+  the code starts reads;
+- code that is not reached from an app's entry files: scripts, a server of your
+  own, a worker started by its address. Add it to `entries`;
+- an app of any other kind, one deeper in the repository, and files that are not
+  JavaScript or TypeScript: MDX pages, inline scripts in `index.html`;
+- the environment reached through `window[name]`, or through `window` once it is
+  handed to a package.
+
+A variable the build needs because a page is rendered as it is built is under
+`runtime`, like every other. Left out are the names a framework sets: `NODE_ENV`,
+`NEXT_RUNTIME`, `NEXT_PHASE`, `CONVEX_CLOUD_URL`, `CONVEX_SITE_URL`, Vite's own
+(`MODE`, `DEV`, `PROD`, `SSR`, `BASE_URL`), and in the app's code what the `env`
+option of `next.config` gives a value. Where it cannot tell whether code runs, it
+lists the variable. In a Vite app `process.env.X` is listed under `build`, though
+Vite replaces it only when `define` says so.
 
 ## Move a repository to it
 

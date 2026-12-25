@@ -331,13 +331,11 @@ describe('env-manifest', () => {
       },
       "runtime": {
         "API_KEY": {
-          "required": true,
           "in": [
             "app/page.tsx"
           ]
         },
         "TITLE": {
-          "required": false,
           "in": [
             "app/page.tsx"
           ]
@@ -350,33 +348,42 @@ describe('env-manifest', () => {
     // The same bytes in a language that sorts "ch" after "h", and with values set.
     expect(manifest(['--check'], { LC_ALL: 'cs_CZ.UTF-8', API_KEY: 'a-secret' })).toEqual({ code: 0, out: '[env-manifest] env-manifest.json is current.\n', err: '' });
 
-    put('app/page.tsx', 'export default () => [process.env.NEXT_PUBLIC_URL, process.env.API_KEY, process.env.ADDED];\n');
+    put('app/page.tsx', "import { key } from './key';\nexport default () => [process.env.NEXT_PUBLIC_URL, key, process.env.ADDED];\n");
+    put('app/key.ts', 'export const key = process.env.API_KEY;\n');
     const after = manifest(['--check']);
     expect(after.code).toBe(1);
     expect(after.err).toBe('env-manifest.json is stale. Run `npm run docs:env` and commit the result:\n\n  + web, runtime: ADDED\n  ~ web, runtime: API_KEY\n  - web, runtime: TITLE\n');
     expect(written()).not.toContain('ADDED');
   });
 
-  it('writes nothing while a read cannot be followed, and takes the explanation', () => {
-    put('app/page.tsx', 'export default (name: string) => process.env[name];\n');
+  it('writes nothing while something cannot be followed, and takes the explanation', () => {
+    put('app/page.tsx', "import './gone';\nexport default function Page(name: string) {\n  return process.env[name] ?? 'a-default';\n}\n");
     const before = written();
-    const refused = manifest();
-    expect(refused.code).toBe(1);
-    expect(refused.err).toContain('\n\n  app/page.tsx: process.env[name]\n    the name is worked out in a way this command cannot follow (web, runtime)\n\n');
+    for (const args of [[], ['--check']]) {
+      const refused = manifest(args);
+      expect(refused.code).toBe(1);
+      expect(refused.err).toContain('\n\n  app/page.tsx: Page\n    the name is worked out in a way this command cannot follow (web, runtime)\n  app/page.tsx: import ./gone\n    there is no such code (web, runtime)\n\n');
+      expect(refused.out + refused.err).not.toMatch(/process\.env|a-default/);
+    }
     expect(written()).toBe(before);
 
-    put('env-manifest.config.json', { unresolved: [{ file: 'app/page.tsx', code: 'process.env[name]', reason: 'shows any of them' }] });
+    put('env-manifest.config.json', {
+      unresolved: [
+        { file: 'app/page.tsx', in: 'Page', reason: 'shows any of them' },
+        { file: 'app/page.tsx', import: './gone', reason: 'made by the build' },
+      ],
+    });
     expect(manifest(['--out', 'other.json']).code).toBe(0);
-    expect(readFileSync(path.join(app(), 'other.json'), 'utf8')).toContain('"app/page.tsx: process.env[name]": "shows any of them"');
+    expect(JSON.parse(readFileSync(path.join(app(), 'other.json'), 'utf8')).apps.web.unresolved).toEqual({ 'app/page.tsx: Page': 'shows any of them', 'app/page.tsx: import ./gone': 'made by the build' });
     put('empty.json', {});
     expect(manifest(['--config', 'empty.json']).code).toBe(1);
   });
 
   it('refuses options and files it does not understand', () => {
     expect(manifest(['--chekc']).err).toContain("env-manifest: Unknown option '--chekc'");
-    expect(manifest(['--config', 'gone.json']).err).toContain('env-manifest: gone.json could not be read as JSON');
+    expect(manifest(['--config', 'gone.json']).err).toContain('env-manifest: gone.json could not be read');
     put('broken.json', '{');
-    expect(manifest(['--check', '--out', 'broken.json']).err).toContain('broken.json could not be read as JSON');
+    expect(manifest(['--check', '--out', 'broken.json']).err).toContain('env-manifest: broken.json is not valid JSON\n');
   });
 
   it('is found by its name in the workspace that installed it', () => {

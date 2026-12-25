@@ -7,13 +7,12 @@ import path from 'node:path';
 import ts from 'typescript';
 import { findApps, ownCode, type App, type Kind } from './env-apps.js';
 import type { EnvConfig, Tier } from './env-config.js';
-import { Live } from './env-live.js';
-import { loadSource, type Source } from './env-program.js';
+import { Live, inner } from './env-live.js';
+import { loadSource } from './env-program.js';
 import { readsOf } from './env-reads.js';
+import { isPlain, nameText } from './env-values.js';
 
 export interface Variable {
-  /** Whether the code can do without it; absent when that cannot be told. */
-  required?: boolean;
   /** The files that name it. */
   in?: string[];
   /** In place of `in`: why the configuration says it is read. */
@@ -25,7 +24,7 @@ export interface AppManifest {
   runtime?: Record<string, Variable>;
   /** Read, and set on no deployment: name → why. */
   except?: Record<string, string>;
-  /** Reads nobody could follow: the code → what the configuration says about it. */
+  /** What nobody could follow: the file with the function or the import → what the configuration says about it. */
   unresolved?: Record<string, string>;
 }
 
@@ -48,7 +47,8 @@ const SET_BY_FRAMEWORK: Record<Kind, RegExp> = {
   vite: /^(NODE_ENV|MODE|DEV|PROD|SSR|BASE_URL)$/,
 };
 
-type Collected = Record<Tier, Map<string, { required: Array<boolean | undefined>; in: Set<string> }>>;
+type Collected = Record<Tier, Map<string, Set<string>>>;
+type Accepted = EnvConfig['unresolved'][number];
 
 /** `root` is absolute. */
 export function buildManifest(root: string, config: EnvConfig): Result {
@@ -56,51 +56,54 @@ export function buildManifest(root: string, config: EnvConfig): Result {
   if (apps.length === 0) throw new Error(`no Next.js, Convex or Vite app in ${root}: run this from the root of a repository that has one`);
   addEntries(root, apps, config);
 
+  const accepts = (file: string, what: Partial<Accepted>) => config.unresolved.find((entry) => entry.file === file && entry.in === what.in && entry.import === what.import);
   const source = loadSource(
     root,
     apps.flatMap((app) => [...app.build, ...app.runtime]).map((file) => path.join(root, file)),
+    (file, specifier) => accepts(file, { import: specifier }) !== undefined,
   );
   const manifest: Manifest = { apps: {} };
   const problems = new Set<string>();
   const notes = new Set<string>();
-  const explained = new Set<EnvConfig['unresolved'][number]>();
+  const used = new Set<Accepted>();
   const loaded = new Set<string>();
 
   for (const app of apps) {
     const collected: Collected = { build: new Map(), runtime: new Map() };
     const blind = new Map<string, string>();
-    const baked = bakedIn(app, source, root);
+    /** Nobody could follow this: it is explained, or it is a problem. */
+    const unfollowed = (file: string, what: Partial<Accepted>, why: string) => {
+      const place = `${file}: ${what.in ?? `import ${what.import}`}`;
+      const entry = accepts(file, what);
+      if (entry) blind.set(place, entry.reason);
+      if (entry) used.add(entry);
+      else problems.add(`${place}\n    ${why}`);
+    };
+    const add = (tier: Tier, name: string, file: string) => collected[tier].set(name, (collected[tier].get(name) ?? new Set()).add(file));
+    let baked = new Set<string>();
     for (const tier of ['build', 'runtime'] as const) {
-      const live = new Live(source, app[tier].map((file) => source.program.getSourceFile(path.join(root, file))!));
+      // Convex calls what it registers; a framework may call any export of an entry.
+      const live = new Live(source, app[tier].map((file) => source.program.getSourceFile(path.join(root, file))!), app.kind !== 'convex');
       for (const file of live.loaded) loaded.add(source.nameOf(file));
       const { reads, unresolved } = readsOf(live);
-      for (const read of reads) {
-        if (SET_BY_FRAMEWORK[app.kind].test(read.name) || (read.literal && baked.has(read.name))) continue;
+      for (const { name, file, literal } of reads) {
+        // What `env` in next.config gives a value. That is known after the build's own reads, which it does not serve.
+        if (SET_BY_FRAMEWORK[app.kind].test(name) || (literal && baked.has(name))) continue;
         // Next.js puts the value in place of `process.env.NEXT_PUBLIC_X` as it
         // builds, in the server's code too. Read any other way, it is not.
-        const inlined = app.kind === 'next' && read.literal && read.name.startsWith('NEXT_PUBLIC_');
-        const into = collected[inlined ? 'build' : tier];
-        const variable = into.get(read.name) ?? { required: [], in: new Set() };
-        variable.required.push(read.required);
-        into.set(read.name, { ...variable, in: variable.in.add(source.nameOf(read.file)) });
+        add(app.kind === 'next' && literal && name.startsWith('NEXT_PUBLIC_') ? 'build' : tier, name, source.nameOf(file));
       }
-      for (const { file, code, why } of unresolved) {
-        const name = source.nameOf(file);
-        const entry = config.unresolved.find((candidate) => candidate.file === name && candidate.code === code);
-        if (!entry) problems.add(`${name}: ${code}\n    ${why} (${app.name}, ${tier})`);
-        else {
-          explained.add(entry);
-          blind.set(`${name}: ${code}`, entry.reason);
-        }
-      }
+      for (const { file, in: place, why } of unresolved) unfollowed(source.nameOf(file), { in: place }, `${why} (${app.name}, ${tier})`);
+      for (const { file, specifier, lost } of live.imports) unfollowed(source.nameOf(file), { import: specifier }, `${lost ?? ''} (${app.name}, ${tier})`);
+      if (tier === 'build' && app.kind === 'next') baked = bakedIn(live);
     }
+    for (const { file, names } of app.pages) for (const name of names) add('build', name, file);
     manifest.apps[app.name] = { ...appManifest(app, collected, config), ...(blind.size > 0 && { unresolved: sorted(blind) }) };
   }
 
   for (const entry of config.unresolved) {
-    if (!explained.has(entry)) throw new Error(`the configuration explains \`${entry.code}\` in ${entry.file} under "unresolved", and there is no such read that needs it`);
+    if (!used.has(entry)) throw new Error(`the configuration explains ${entry.in ?? `the import ${entry.import}`} in ${entry.file} under "unresolved", and there is nothing there that needs it`);
   }
-  for (const missing of source.missing) notes.add(`not found, so not followed: ${missing}`);
   for (const file of apps.flatMap((app) => ownCode(root, app))) {
     if (!loaded.has(file) && namesEnvironment(path.join(root, file))) notes.add(`${file} reads the environment and no app loads it: dead code, or an entry for "entries"`);
   }
@@ -129,15 +132,13 @@ function appManifest(app: App, collected: Collected, config: EnvConfig): AppMani
   }
   for (const tier of ['build', 'runtime'] as const) {
     const variables = new Map<string, Variable>();
-    for (const [name, { required, in: files }] of collected[tier]) {
-      if (except.has(name)) continue;
-      const known = required.includes(true) ? true : required.includes(undefined) ? undefined : false;
-      variables.set(name, { ...(known !== undefined && { required: known }), in: [...files].sort() });
+    for (const [name, files] of collected[tier]) {
+      if (!except.has(name)) variables.set(name, { in: [...files].sort() });
     }
-    for (const { names, required, reason } of config.declare.filter((entry) => entry.app === app.name && entry.tier === tier)) {
+    for (const { names, reason } of config.declare.filter((entry) => entry.app === app.name && entry.tier === tier)) {
       for (const name of names) {
         if (variables.has(name)) throw new Error(`the configuration declares ${name}, and the code of "${app.name}" reads it at ${tier} by itself: take it out`);
-        variables.set(name, { ...(required !== undefined && { required }), declared: reason });
+        variables.set(name, { declared: reason });
       }
     }
     if (variables.size > 0) result[tier] = sorted(variables);
@@ -146,18 +147,51 @@ function appManifest(app: App, collected: Collected, config: EnvConfig): AppMani
   return result;
 }
 
-/** The names `next.config` gives a value with its `env` option: the build knows them, whatever sets the build's own. */
-function bakedIn(app: App, source: Source, root: string): Set<string> {
+/**
+ * The names `next.config` gives a value with its `env` option: the build knows
+ * them. It starts from what the file exports, so another `env` hides nothing.
+ */
+function bakedIn(live: Live): Set<string> {
   const names = new Set<string>();
-  if (app.kind !== 'next') return names;
-  const visit = (node: ts.Node) => {
-    if (ts.isPropertyAssignment(node) && node.name.getText() === 'env' && ts.isObjectLiteralExpression(node.initializer)) {
-      for (const { name } of node.initializer.properties) if (name && (ts.isIdentifier(name) || ts.isStringLiteral(name))) names.add(name.text);
+  const visit = (expression: ts.Expression): void => {
+    const e = inner(expression);
+    if (ts.isObjectLiteralExpression(e)) {
+      const env = e.properties.find((property) => property.name && nameText(property.name) === 'env');
+      const values = env && ts.isPropertyAssignment(env) ? inner(env.initializer) : undefined;
+      if (values && ts.isObjectLiteralExpression(values)) for (const { name } of values.properties) if (name && !ts.isComputedPropertyName(name)) names.add(nameText(name));
+    } else if (ts.isCallExpression(e)) {
+      // `withPlugin(config, options)`
+      if (e.arguments[0]) visit(e.arguments[0]);
+    } else if (isPlain(e)) returned(e.body).forEach(visit);
+    else if (ts.isIdentifier(e)) {
+      for (const declaration of live.declarations(e)) {
+        if (isPlain(declaration)) returned(declaration.body).forEach(visit);
+        else if (ts.isVariableDeclaration(declaration) && declaration.initializer) visit(declaration.initializer);
+      }
     }
+  };
+  for (const file of live.loaded) {
+    if (!/[\\/]next\.config\.\w+$/.test(file.fileName)) continue;
+    for (const statement of file.statements) {
+      if (ts.isExportAssignment(statement)) visit(statement.expression);
+      else if (isPlain(statement) && ts.getModifiers(statement)?.some(({ kind }) => kind === ts.SyntaxKind.DefaultKeyword)) returned(statement.body).forEach(visit);
+      else if (ts.isExpressionStatement(statement) && ts.isBinaryExpression(statement.expression) && statement.expression.left.getText() === 'module.exports') visit(statement.expression.right);
+    }
+  }
+  return names;
+}
+
+/** What a function returns, without what the functions inside it return. */
+function returned(body: ts.Node): ts.Expression[] {
+  if (!ts.isBlock(body)) return [body as ts.Expression];
+  const found: ts.Expression[] = [];
+  const visit = (node: ts.Node) => {
+    if (ts.isFunctionLike(node)) return;
+    if (ts.isReturnStatement(node) && node.expression) found.push(node.expression);
     ts.forEachChild(node, visit);
   };
-  for (const file of app.build.filter((name) => /(^|\/)next\.config\.\w+$/.test(name))) visit(source.program.getSourceFile(path.join(root, file))!);
-  return names;
+  visit(body);
+  return found;
 }
 
 /** Whether a file has `process.env` or `import.meta.env` in its code, and not only in a comment. */

@@ -3,7 +3,8 @@
  * its reason. An entry that no longer matches anything is an error
  * (env-collect.ts), so the file cannot go stale unseen.
  */
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync } from 'node:fs';
+import { readJson } from './workspace.js';
 
 export type Tier = 'build' | 'runtime';
 
@@ -11,26 +12,22 @@ export interface EnvConfig {
   /** App → files it starts from that no other file imports, such as a service worker. */
   entries: Record<string, string[]>;
   /** Variables something outside the code reads, such as an SDK. */
-  declare: Array<{ app: string; tier: Tier; names: string[]; required?: boolean; reason: string }>;
+  declare: Array<{ app: string; tier: Tier; names: string[]; reason: string }>;
   /** Variables the code reads and no deployment sets, on purpose. */
   except: Array<{ app: string; names: string[]; reason: string }>;
-  /** Reads the command cannot follow, as it printed them; the names they can have go into `declare`. */
-  unresolved: Array<{ file: string; code: string; reason: string }>;
+  /** What the command cannot follow: the reads in a function, or an import. The names they can have go into `declare`. */
+  unresolved: Array<{ file: string; in?: string; import?: string; reason: string }>;
 }
 
 const DEFAULT = 'env-manifest.config.json';
-const NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
+/** What a name must look like to be written down. Any other text may be a value that was taken for a name. */
+export const NAME = /^[A-Z][A-Z0-9_]*$/;
 
 export function readEnvConfig(file: string | undefined): EnvConfig {
   const config: EnvConfig = { entries: {}, declare: [], except: [], unresolved: [] };
   if (file === undefined && !existsSync(DEFAULT)) return config;
   const name = file ?? DEFAULT;
-  let raw: unknown;
-  try {
-    raw = JSON.parse(readFileSync(name, 'utf8'));
-  } catch (error) {
-    throw new Error(`${name} could not be read as JSON: ${error instanceof Error ? error.message : String(error)}`);
-  }
+  const raw = readJson(name);
   const wrong = (what: string): never => {
     throw new Error(`${name}: ${what}`);
   };
@@ -59,14 +56,16 @@ export function readEnvConfig(file: string | undefined): EnvConfig {
       return item;
     });
   };
-  config.declare = items('declare', declare, ['app', 'names', 'reason'], ['tier', 'required']).map((item, i) => {
-    const { tier = 'runtime', required } = item;
+  config.declare = items('declare', declare, ['app', 'names', 'reason'], ['tier']).map((item, i) => {
+    const { tier = 'runtime' } = item;
     if (tier !== 'build' && tier !== 'runtime') return wrong(`"declare" item ${i + 1}: "tier" is "build" or "runtime"`);
-    if (required !== undefined && typeof required !== 'boolean') return wrong(`"declare" item ${i + 1}: "required" is true or false`);
     return { ...item, tier } as EnvConfig['declare'][number];
   });
   config.except = items('except', except, ['app', 'names', 'reason']) as unknown as EnvConfig['except'];
-  config.unresolved = items('unresolved', unresolved, ['file', 'code', 'reason']) as unknown as EnvConfig['unresolved'];
+  config.unresolved = items('unresolved', unresolved, ['file', 'reason'], ['in', 'import']).map((item, i) => {
+    if ((typeof item.in === 'string') === (typeof item.import === 'string')) return wrong(`"unresolved" item ${i + 1} needs either "in", a function, or "import", as the code writes it`);
+    return item as unknown as EnvConfig['unresolved'][number];
+  });
   return config;
 }
 

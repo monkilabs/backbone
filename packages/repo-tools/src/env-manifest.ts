@@ -16,11 +16,10 @@
  * two runs of the same code: no date and no line number.
  */
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
-import path from 'node:path';
 import { parseArgs } from 'node:util';
 import { buildManifest, changes, type Manifest } from './env-collect.js';
 import { readEnvConfig } from './env-config.js';
-import { commandFor } from './workspace.js';
+import { commandFor, readJson } from './workspace.js';
 
 function main(args: string[]): number {
   const { values } = parseArgs({
@@ -35,7 +34,7 @@ function main(args: string[]): number {
   const { manifest, problems, notes } = buildManifest(process.cwd(), readEnvConfig(values.config));
   if (problems.length > 0) {
     console.error(`env-manifest cannot tell everything the code reads:\n\n${problems.map((problem) => `  ${problem}`).join('\n')}\n`);
-    console.error('Name the variables in the code, or explain the read in env-manifest.config.json ("unresolved", in the README).');
+    console.error('Name the variables in the code, or explain it in env-manifest.config.json ("unresolved", in the README).');
     return 1;
   }
   for (const note of notes) console.error(`[env-manifest] ${note}`);
@@ -52,16 +51,8 @@ function main(args: string[]): number {
     return 0;
   }
   console.error(`${values.out} is stale. Run \`${run}\` and commit the result:\n`);
-  for (const change of before === undefined ? ['it does not exist'] : changes(parse(before, values.out), manifest)) console.error(`  ${change}`);
+  for (const change of before === undefined ? ['it does not exist'] : changes({ apps: {}, ...(readJson(values.out) as Partial<Manifest>) }, manifest)) console.error(`  ${change}`);
   return 1;
-}
-
-function parse(content: string, file: string): Manifest {
-  try {
-    return { apps: {}, ...(JSON.parse(content) as Partial<Manifest>) };
-  } catch (error) {
-    throw new Error(`${path.basename(file)} could not be read as JSON: ${error instanceof Error ? error.message : String(error)}`);
-  }
 }
 
 try {

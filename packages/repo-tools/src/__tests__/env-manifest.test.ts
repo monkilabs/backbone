@@ -28,8 +28,8 @@ function write(files: Files): string {
 const EMPTY: EnvConfig = { entries: {}, declare: [], except: [], unresolved: [] };
 const build = (files: Files, config: Partial<EnvConfig> = {}) => buildManifest(write(files), { ...EMPTY, ...config });
 
-/** A repository that is one Next.js app. */
-const NEXT: Files = { 'next.config.js': 'module.exports = {};\n' };
+/** A repository that is one Next.js app, with one package installed. */
+const NEXT: Files = { 'next.config.js': 'module.exports = {};\n', 'package.json': '{ "dependencies": { "some-package": "1" } }' };
 function web(files: Files, config?: Partial<EnvConfig>): AppManifest {
   const { manifest, problems } = build({ ...NEXT, ...files }, config);
   expect(problems).toEqual([]);
@@ -38,8 +38,6 @@ function web(files: Files, config?: Partial<EnvConfig>): AppManifest {
 const names = (part: object | undefined) => Object.keys(part ?? {});
 /** What a route handler with this code reads while the app runs. */
 const reads = (code: string, files: Files = {}) => names(web({ 'app/api/route.ts': code, ...files }).runtime);
-/** Whether the code can do without `KEY`. */
-const required = (code: string, files: Files = {}) => web({ 'app/api/route.ts': code, ...files }).runtime?.KEY?.required;
 
 describe('the ways to read a variable', () => {
   const ways: Array<[string, string, string[]]> = [
@@ -47,12 +45,20 @@ describe('the ways to read a variable', () => {
     ["process.env['X']", "export const GET = () => process.env['BRACKETS'];", ['BRACKETS']],
     ['optional chaining', 'export const GET = () => process.env?.CHAINED;', ['CHAINED']],
     ['process of globalThis', 'export const GET = () => globalThis.process?.env?.GLOBAL;', ['GLOBAL']],
+    ['process of a cast', 'export const GET = () => [(globalThis as any).process.env.GLOBAL, (process as any).env.CAST, (process.env as any).INNER];', ['CAST', 'GLOBAL', 'INNER']],
+    ['process of another name for globalThis', 'const g = globalThis as any;\nconst { process: p } = g;\nexport const GET = () => [g.process.env.THROUGH, p.env.TAKEN];', ['TAKEN', 'THROUGH']],
+    ['process of anything else', "import { scope } from 'some-package';\nexport const GET = () => scope.process.env.FOREIGN;", ['FOREIGN']],
+    ['another name for process', 'const p = process;\nexport const GET = () => p.env.ALIASED;', ['ALIASED']],
+    ['a process that is only declared', 'declare const process: { env: Record<string, string> };\nexport const GET = () => process.env.DECLARED;', ['DECLARED']],
     ['process from node:process', "import process from 'node:process';\nexport const GET = () => process.env.IMPORTED;", ['IMPORTED']],
     ['env from node:process', "import { env } from 'node:process';\nexport const GET = () => env.IMPORTED;", ['IMPORTED']],
+    ['all of node:process', "import * as p from 'process';\nexport const GET = () => [p.env.STAR, (p as any).default.env.DEFAULT];", ['DEFAULT', 'STAR']],
+    ['process from require and import()', "export const GET = async () => [require('process').env.REQUIRED, (await import('node:process')).env.AWAITED];", ['AWAITED', 'REQUIRED']],
     ['destructuring', "export function GET() {\n  const { FIRST, SECOND: second, THIRD = 'x', ['FOURTH']: fourth } = process.env;\n  return [FIRST, second, THIRD, fourth];\n}", ['FIRST', 'FOURTH', 'SECOND', 'THIRD']],
     ['destructuring process', 'const { env: { NESTED }, env } = process;\nexport const GET = () => [NESTED, env.BESIDE];', ['BESIDE', 'NESTED']],
     ['another name for it', 'const env = process.env;\nexport const GET = () => env.ALIASED;', ['ALIASED']],
-    ['another name, assigned later', 'let env;\nenv = process.env;\nexport const GET = () => env.ALIASED;', ['ALIASED']],
+    ['another name, assigned later', 'let env, other;\nother = env = process.env;\nexport const GET = () => [env.ALIASED, other.CHAINED];', ['ALIASED', 'CHAINED']],
+    ['a place that is also written', "process.env.WRITTEN = 'x';\nprocess.env.FILLED ??= 'x';\nexport const GET = () => 1;", ['FILLED']],
     ['a parameter that defaults to it', 'const url = (env = process.env) => env.FROM_DEFAULT;\nexport const GET = () => url();', ['FROM_DEFAULT']],
     ['a function that gets it', 'const url = (env: any) => env.HANDED_ON;\nexport const GET = () => url(process.env);', ['HANDED_ON']],
     ['a function that returns it', 'const all = () => process.env;\nexport const GET = () => all().RETURNED;', ['RETURNED']],
@@ -60,11 +66,12 @@ describe('the ways to read a variable', () => {
     ['Object.hasOwn', "export const GET = () => Object.hasOwn(process.env, 'IS_SET');", ['IS_SET']],
     ['a wrapper that gets the name', "function read(name: string) {\n  return process.env[name];\n}\nexport const GET = () => [read('WRAPPED'), read('TOO')];", ['TOO', 'WRAPPED']],
     ['a wrapper around a wrapper', "const read = (name: string) => process.env[name];\nconst must = (key: string) => read(key) ?? fail(key);\ndeclare function fail(key: string): never;\nexport const GET = () => must('DEEP');", ['DEEP']],
-    ['a wrapper that is a method', "class Settings {\n  get(name: string) {\n    return process.env[name];\n  }\n}\nconst settings = new Settings();\nexport const GET = () => settings.get('METHOD');", ['METHOD']],
     ['a name in a constant', "const NAME = 'CONSTANT';\nexport const GET = () => process.env[NAME];", ['CONSTANT']],
     ['a name put together', "const read = (name: string) => process.env[`PREFIX_${name}`] ?? process.env['OLD_' + name];\nexport const GET = () => read('URL');", ['OLD_URL', 'PREFIX_URL']],
     ['either of two names', "export const GET = (on: boolean) => process.env[on ? 'WHEN_ON' : 'WHEN_OFF'];", ['WHEN_OFF', 'WHEN_ON']],
     ['a list of names, in a loop', "const NAMES = ['ONE', 'TWO'] as const;\nexport function GET() {\n  for (const name of NAMES) if (!process.env[name]) return name;\n}", ['ONE', 'TWO']],
+    ['a list of names, handed to a function that only reads it', "const NAMES = ['ONE', 'TWO'];\nconst missing = (names: readonly string[]) => names.filter((name) => !process.env[name]);\nexport const GET = () => [missing(NAMES), missing([...NAMES, 'THREE']), NAMES.join()];", ['ONE', 'THREE', 'TWO']],
+    ['a list of names, by its index', "const NAMES = ['ONE', 'TWO'];\nexport function GET() {\n  for (let i = 0; i < NAMES.length; i++) console.log(process.env[NAMES[i]]);\n}", ['ONE', 'TWO']],
     ['a list of names, in map()', "const read = (name: string) => process.env[name];\nexport const GET = () => ['ONE', 'TWO'].map(read).concat(['THREE'].map((name) => process.env[name]));", ['ONE', 'THREE', 'TWO']],
     ['a table of names', "const PRICE = { small: 'PRICE_SMALL', large: 'PRICE_LARGE' };\nexport const GET = (size: 'small' | 'large') => process.env[PRICE[size]];", ['PRICE_LARGE', 'PRICE_SMALL']],
     ['the keys of a table', "const LABELS = { FIRST_KEY: 'a', SECOND_KEY: 'b' };\nexport const GET = () => Object.keys(LABELS).filter((name) => !process.env[name]);", ['FIRST_KEY', 'SECOND_KEY']],
@@ -85,13 +92,17 @@ describe('the ways to read a variable', () => {
 
   it('import.meta.env in a Vite app', () => {
     const { manifest } = build({
-      'apps/phone/vite.config.ts': 'export default { base: process.env.BASE_PATH };',
-      'apps/phone/index.html': '<script type="module" src="/src/main.ts"></script>',
-      'apps/phone/src/main.ts': "const { VITE_TAKEN } = import.meta.env;\nconsole.log(import.meta.env.VITE_URL, import.meta.env['VITE_KEY'], VITE_TAKEN, import.meta.env.MODE);",
+      'apps/phone/package.json': '{ "devDependencies": { "vite": "8" } }',
+      'apps/phone/vite.config.ts': "import { loadEnv } from 'vite';\nexport default ({ mode }) => {\n  const env = loadEnv(mode, '.', '');\n  return { base: process.env.BASE_PATH, define: { KEY: env.LOADED } };\n};",
+      'apps/phone/index.html': '<title>%VITE_TITLE% %MODE% 100%</title><script type="module" src="/src/main.ts"></script>',
+      'apps/phone/src/main.ts': "const { VITE_TAKEN } = import.meta.env;\nconsole.log(import.meta.env.VITE_URL, import.meta.env['VITE_KEY'], VITE_TAKEN, import.meta.env.MODE, (import.meta as any).env.VITE_CAST);",
     });
     // The value is in the bundle once it is built, so a Vite app has nothing at runtime.
     expect(names(manifest.apps.phone)).toEqual(['build']);
-    expect(names(manifest.apps.phone!.build)).toEqual(['BASE_PATH', 'VITE_KEY', 'VITE_TAKEN', 'VITE_URL']);
+    expect(names(manifest.apps.phone!.build)).toEqual(['BASE_PATH', 'LOADED', 'VITE_CAST', 'VITE_KEY', 'VITE_TAKEN', 'VITE_TITLE', 'VITE_URL']);
+    expect(manifest.apps.phone!.build!.VITE_TITLE).toEqual({ in: ['apps/phone/index.html'] });
+    const later = build({ 'index.html': '', 'vite.config.ts': "export default async ({ mode }) => {\n  const { loadEnv } = await import('vite');\n  return { base: loadEnv(mode, '.').VITE_BASE };\n};", 'package.json': '{ "devDependencies": { "vite": "8" } }' });
+    expect(names(later.manifest.apps.web!.build)).toEqual(['VITE_BASE']);
   });
 
   it('nothing that only looks like one', () => {
@@ -100,50 +111,136 @@ describe('the ways to read a variable', () => {
       "const text = 'process.env.IN_A_STRING';",
       'type Env = typeof process.env.IN_A_TYPE;',
       'const request = { env: { OTHER: 1 } };',
+      "import { cwd } from 'process';",
       'process.env.WRITTEN = "1";',
       'delete process.env.DELETED;',
-      'export const GET = () => [text, request.env.OTHER, process.pid, process.env.NODE_ENV, process.env.NEXT_RUNTIME];',
+      'export const GET = () => [text, request.env.OTHER, cwd(), process.pid, import.meta.url, typeof process.env, !process.env, window.location, process.env.NODE_ENV, process.env.NEXT_RUNTIME];',
     ].join('\n');
     expect(web({ 'app/api/route.ts': code })).toEqual({});
   });
 });
 
-describe('a read that cannot be followed', () => {
-  const problems = (code: string, config?: Partial<EnvConfig>) => build({ ...NEXT, 'app/api/route.ts': code }, config).problems;
+const NOT_FOLLOWED = 'the name is worked out in a way this command cannot follow';
+const problemsOf = (code: string, files: Files = {}, config?: Partial<EnvConfig>) => build({ ...NEXT, 'app/api/route.ts': code, ...files }, config).problems;
 
-  const blind: Array<[string, string, string]> = [
-    ['a name from outside', 'export const GET = (request: Request) => process.env[request.url];', 'process.env[request.url]'],
-    ['a wrapper with one name from outside', "const read = (name: string) => process.env[name];\nexport const GET = (request: Request) => [read('KNOWN'), read(request.url)];", 'process.env[name]'],
-    ['a list that takes more', 'const more: string[] = [];\nexport const GET = () => [...more, ...load()].map((name) => process.env[name]);\ndeclare function load(): string[];', 'process.env[name]'],
-    ['the whole environment in a copy', 'export const GET = () => ({ ...process.env });', '...process.env'],
-    ['the whole environment for a package', "import { parse } from 'some-parser';\nexport const GET = () => parse(process.env);", 'parse(process.env)'],
-    ['the rest of a destructuring', 'const { KNOWN, ...rest } = process.env;\nexport const GET = () => [KNOWN, rest];', '{ KNOWN, ...rest }'],
-    ['process handed on', "import { start } from 'some-package';\nexport const GET = () => start(process);", 'start(process)'],
-    ['a module chosen while running', 'export const GET = (name: string) => import(name);', 'import(name)'],
+// Wherever the code gets hold of the environment, that ends in names or in a
+// problem. These hide it from the names.
+describe('nothing is lost', () => {
+  const READ = 'const read = (name: string) => process.env[name];';
+  const ways: Array<[string, string, Files?]> = [
+    ['a copy', 'const all = { ...process.env };\nexport const GET = () => all.HIDDEN;'],
+    ['Object.assign', 'const all = Object.assign({}, process.env);\nexport const GET = () => all.HIDDEN;'],
+    ['a package that gets it', "import { parse } from 'some-package';\nexport const GET = () => parse(process.env).HIDDEN;"],
+    ['a package that gets process', "import { start } from 'some-package';\nexport const GET = () => start(process);"],
+    ['a part of process by a name from outside', 'export const GET = (part: string) => (process as any)[part].HIDDEN;'],
+    ['the rest of a destructuring', 'const { KNOWN, ...rest } = process.env;\nexport const GET = () => [KNOWN, rest.HIDDEN];'],
+    ['a destructuring into what is there', 'let HIDDEN;\n({ HIDDEN } = process.env);\nexport const GET = () => HIDDEN;'],
+    ['a loop over it', 'export function GET() {\n  for (const name in process.env) console.log(name);\n}'],
+    ['a property', 'const holder = { env: process.env };\nexport const GET = () => holder.env.HIDDEN;'],
+    ['a list', 'export const GET = () => [process.env].map((env) => env.HIDDEN);'],
+    ['an attribute', 'export const GET = () => <div {...process.env} />;'],
+    ['a getter', 'const holder = {\n  get env() {\n    return process.env;\n  },\n};\nexport const GET = () => holder.env.HIDDEN;'],
+    ['a second name for the function that returns it', 'const all = () => process.env;\nconst also = all;\nexport const GET = () => [all().KNOWN, also().HIDDEN];'],
+    ['a generator', 'function* all() {\n  yield process.env;\n}\nexport const GET = () => [...all()][0].HIDDEN;'],
+    ['a field of a class', 'class Holder {\n  env = process.env;\n  get = () => this.env.HIDDEN;\n}\nexport const GET = () => new Holder().get();'],
+    ['a field made by a constructor', 'class Holder {\n  constructor(private env = process.env) {}\n  get = () => this.env.HIDDEN;\n}\nexport const GET = () => new Holder().get();'],
+    ['a constructor that gets it', 'class Holder {\n  constructor(readonly env: any) {}\n}\nexport const GET = () => new Holder(process.env).env.HIDDEN;'],
+    ['a default export', "import env from '../../lib';\nexport const GET = () => env.HIDDEN;", { 'lib/index.ts': 'export default process.env;' }],
+    ['module.exports', "const env = require('../../lib');\nexport const GET = () => env.HIDDEN;", { 'lib/index.js': 'module.exports = process.env;' }],
+    ['an export of process', "import { env } from '../../lib';\nexport const GET = () => env.HIDDEN;", { 'lib/index.ts': "export { env } from 'node:process';" }],
+    ['a module taken whole by import()', "export const GET = async () => (await import('../../lib')).env.HIDDEN;", { 'lib/index.ts': 'export const env = process.env;' }],
+    ['a member of a module by its name in brackets', "import * as lib from '../../lib';\nexport const GET = () => lib['env'].HIDDEN;", { 'lib/index.ts': 'export const env = process.env;' }],
   ];
-  it.each(blind)('is a problem: %s', (_what, code, shown) => {
-    const found = problems(code);
-    expect(found).toHaveLength(1);
-    expect(found[0]).toMatch(/^app\/api\/route\.ts: /);
-    expect(found[0]!.split('\n')[0]).toBe(`app/api/route.ts: ${shown}`);
-    expect(found[0]).toContain('(web, runtime)');
+  it.each(ways)('%s', (_way, code, files) => {
+    expect(problemsOf(code, files)).not.toEqual([]);
   });
 
-  it('still counts the names it does find', () => {
-    const { manifest } = build({ ...NEXT, 'app/api/route.ts': blind[1]![1] });
+  // Each has one name in plain sight, which must not pass for all of them.
+  const partly: Array<[string, string, Files?]> = [
+    ['a name from outside', `${READ}\nexport const GET = (request: Request) => [read('KNOWN'), read(request.url)];`],
+    ['a second name for the function', `${READ}\nconst also = read;\nexport const GET = () => [read('KNOWN'), also('HIDDEN')];`],
+    ['a function that is bound', `${READ}\nexport const GET = () => [read('KNOWN'), read.call(null, 'HIDDEN')];`],
+    ['a function taken with import()', "import { read } from '../../lib';\nexport const GET = async () => [read('KNOWN'), (await import('../../lib')).read('HIDDEN')];", { 'lib/index.ts': `export ${READ}` }],
+    ['a function that calls itself by another name', "const read = function self(name: string): any {\n  return process.env[name] ?? self('HIDDEN');\n};\nexport const GET = () => read('KNOWN');"],
+    ['a method called through an interface', "interface Get {\n  get(name: string): any;\n}\nclass Settings implements Get {\n  get(name: string) {\n    return process.env[name];\n  }\n}\nconst settings = new Settings();\nconst later = (some: Get) => some.get('HIDDEN');\nexport const GET = () => [settings.get('KNOWN'), later(settings)];"],
+    ['a method called through any', "const settings = { get: (name: string) => process.env[name] };\nconst later = (some: any) => some.get('HIDDEN');\nexport const GET = () => [settings.get('KNOWN'), later(settings)];"],
+    ['a parameter that is assigned again', "function read(name: string) {\n  name = 'PREFIX_' + name;\n  return process.env[name];\n}\nexport const GET = () => read('KNOWN');"],
+    ['a loop variable that is assigned again', "export function GET() {\n  for (let name of ['KNOWN']) {\n    name += '_HIDDEN';\n    console.log(process.env[name]);\n  }\n}"],
+    ['a variable that can change', "let name = 'KNOWN';\nexport const GET = () => process.env[name];"],
+    ['a list that grows', "const names = ['KNOWN'];\nnames.push('HIDDEN');\nexport const GET = () => names.map((name) => process.env[name]);"],
+    ['a list that grows under another name', "const names = ['KNOWN'];\nconst also = names;\nalso.push('HIDDEN');\nexport const GET = () => names.map((name) => process.env[name]);"],
+    ['a list that grows in a function', "const names = ['KNOWN'];\nconst more = (list: string[]) => list.push('HIDDEN');\nmore(names);\nexport const GET = () => names.map((name) => process.env[name]);"],
+    ['a list with an item replaced', "const names = ['KNOWN'];\nnames[0] = 'HIDDEN';\nexport const GET = () => names.map((name) => process.env[name]);"],
+    ['a list that takes more', 'export const GET = () => ["KNOWN", ...load()].map((name) => process.env[name]);\ndeclare function load(): string[];'],
+    ['a table that grows', "const table: any = { a: 'KNOWN' };\ntable.b = 'HIDDEN';\nexport const GET = (key: string) => process.env[table[key]];"],
+    ['a table with a computed key', "const table: any = { a: 'KNOWN', ...load() };\nexport const GET = (key: string) => process.env[table[key]];\ndeclare function load(): any;"],
+  ];
+  it.each(partly)('and one name does not hide another: %s', (_way, code, files) => {
+    expect(problemsOf(code, files).filter((problem) => problem.includes(NOT_FOLLOWED))).toHaveLength(1);
+  });
+
+  it('an import that leads nowhere', () => {
+    const problems = problemsOf("import { a } from './gone';\nimport { b } from '@/lib/b';\nimport { c } from '@demo/workspace-package';\nimport { d } from 'some-package';\nimport { e } from 'node:fs';\nimport './page.css';\nimport type { F } from './gone-too';\nimport { G } from './types';\nexport const GET = (g: G) => [a, b, c, d, e];", { 'app/api/types.d.ts': 'export type G = string;' });
+    expect(problems.map((problem) => problem.split('\n')[0])).toEqual(['app/api/route.ts: import ./gone', 'app/api/route.ts: import @/lib/b', 'app/api/route.ts: import @demo/workspace-package']);
+  });
+
+  it('an import with only types behind it', () => {
+    expect(problemsOf("import { make } from './made';\nexport const GET = () => make();", { 'app/api/made.d.ts': 'export declare const make: () => string;' })).toEqual(['app/api/route.ts: import ./made\n    there are only its types (web, runtime)']);
+  });
+
+  it('a package that gives a server other code than a browser', () => {
+    const root = write({
+      ...NEXT,
+      'app/page.tsx': "import { get } from '@demo/linked';\nexport default () => get();",
+      'packages/linked/package.json': '{ "name": "@demo/linked", "exports": { ".": { "react-server": "./server.ts", "default": "./index.ts" } } }',
+      'packages/linked/index.ts': 'export const get = () => process.env.IN_A_BROWSER;',
+      'packages/linked/server.ts': 'export const get = () => process.env.ON_A_SERVER;',
+    });
+    mkdirSync(path.join(root, 'node_modules/@demo'), { recursive: true });
+    symlinkSync('../../packages/linked', path.join(root, 'node_modules/@demo/linked'));
+    expect(buildManifest(root, EMPTY).problems).toEqual(['app/page.tsx: import @demo/linked\n    the package gives other code under the condition "react-server" (web, runtime)']);
+  });
+
+  it('a module chosen while running', () => {
+    expect(problemsOf('export const GET = (name: string) => import(name);')).toEqual(['app/api/route.ts: GET\n    the module is chosen while the code runs, so its reads are unknown (web, runtime)']);
+    const { problems } = build({ 'vite.config.ts': '', 'index.html': '<script src="/main.ts"></script>', 'main.ts': "import.meta.glob('./pages/*.ts');" });
+    expect(problems).toHaveLength(1);
+  });
+
+  it('but the names that are found are listed, and what a started program inherits is its own affair', () => {
+    const { manifest } = build({ ...NEXT, 'app/api/route.ts': partly[0]![1] });
     expect(names(manifest.apps.web!.runtime)).toEqual(['KNOWN']);
-  });
-
-  it('is accepted once the configuration explains that very read, and stays visible', () => {
-    const code = 'export const GET = (request: Request) => process.env[request.url];';
-    const entry = { file: 'app/api/route.ts', code: 'process.env[request.url]', reason: 'an admin page that shows one setting' };
-    expect(web({ 'app/api/route.ts': code }, { unresolved: [entry] }).unresolved).toEqual({ 'app/api/route.ts: process.env[request.url]': entry.reason });
-    expect(problems(`${code}\nexport const POST = (request: Request) => process.env[request.method];`, { unresolved: [entry] })).toHaveLength(1);
-    expect(() => problems('export const GET = () => 1;', { unresolved: [entry] })).toThrow('there is no such read that needs it');
-  });
-
-  it('is not one when a program the code starts inherits the environment', () => {
     expect(reads("import { execFileSync } from 'node:child_process';\nexport const GET = () => execFileSync('git', ['log'], { env: { ...process.env, LANG: process.env.OWN } });")).toEqual(['OWN']);
+  });
+});
+
+describe('what the configuration accepts', () => {
+  const CODE = "import { prompts } from './generated';\nexport const GET = (request: Request) => [prompts, process.env[request.url]];";
+  const read = { file: 'app/api/route.ts', in: 'GET', reason: 'an admin page that shows one setting' };
+  const generated = { file: 'app/api/route.ts', import: './generated', reason: 'made by the build' };
+
+  it('is a read by its function and an import by its name, and both stay visible', () => {
+    expect(web({ 'app/api/route.ts': CODE }, { unresolved: [read, generated] }).unresolved).toEqual({
+      'app/api/route.ts: GET': read.reason,
+      'app/api/route.ts: import ./generated': generated.reason,
+    });
+    expect(problemsOf(`${CODE}\nexport const POST = (request: Request) => process.env[request.method];`, {}, { unresolved: [read, generated] })).toHaveLength(1);
+    expect(() => problemsOf('export const GET = () => 1;', {}, { unresolved: [read] })).toThrow('explains GET in app/api/route.ts under "unresolved", and there is nothing there that needs it');
+    expect(() => problemsOf('export const GET = () => 1;', {}, { unresolved: [generated] })).toThrow('explains the import ./generated in app/api/route.ts');
+  });
+
+  it('is not followed when it is there, so the manifest is the same before the file is made and after', () => {
+    const made = { 'app/api/generated.ts': 'export const prompts = process.env.IN_WHAT_WAS_MADE;' };
+    const accepted = { unresolved: [read, generated] };
+    expect(web({ 'app/api/route.ts': CODE, ...made }, accepted)).toEqual(web({ 'app/api/route.ts': CODE }, accepted));
+  });
+
+  it('names the place, from the outside in', () => {
+    const places = (code: string) => problemsOf(code).map((problem) => problem.split('\n')[0]!.replace('app/api/route.ts: ', ''));
+    expect(places('class Settings {\n  get(name: string) {\n    return process.env[name];\n  }\n}\nexport const GET = () => new Settings();')).toEqual(['Settings.get']);
+    expect(places("import { action } from 'some-package';\nexport const send = action({ handler: (name: string) => ['a'].map(() => process.env[name]) });")).toEqual(['send.handler']);
+    expect(places('export default (name: string) => process.env[name];')).toEqual(['default']);
+    expect(places('declare const name: string;\nconsole.log(process.env[name]);')).toEqual(['top level']);
   });
 });
 
@@ -207,9 +304,14 @@ describe('which code counts', () => {
     expect(notes.map((note) => note.split(' ')[0])).toEqual(['lib/shape.ts', 'lib/sw.ts']);
   });
 
-  it('notes an import of its own code that leads nowhere', () => {
-    const { notes } = build({ ...NEXT, 'app/page.tsx': "import { prompts } from './prompts.generated';\nimport './page.css';\nexport default () => prompts;" });
-    expect(notes).toEqual(['not found, so not followed: ./prompts.generated in app/page.tsx']);
+  it('counts what a module starts as it loads, though nobody names the result', () => {
+    expect(reads("import '../../lib';\nexport const GET = () => 1;", { 'lib/index.ts': "import { listen } from 'some-package';\nconst stop = listen(() => process.env.LISTENING);" })).toEqual(['LISTENING']);
+  });
+
+  it('finds the aliases of jsconfig.json and of a tsconfig that is in parts', () => {
+    expect(reads("import { a } from '@/lib/a';\nexport const GET = () => a;", { 'jsconfig.json': '{ "compilerOptions": { "paths": { "@/*": ["./*"] } } }', 'lib/a.ts': 'export const a = process.env.BY_JSCONFIG;' })).toEqual(['BY_JSCONFIG']);
+    const parts = { 'tsconfig.json': '{ "files": [], "references": [{ "path": "./tsconfig.app.json" }] }', 'tsconfig.app.json': '{ "compilerOptions": { "paths": { "@/*": ["./*"] } } }' };
+    expect(reads("import { a } from '@/lib/a';\nexport const GET = () => a;", { ...parts, 'lib/a.ts': 'export const a = process.env.BY_A_PART;' })).toEqual(['BY_A_PART']);
   });
 });
 
@@ -223,6 +325,18 @@ describe('when a variable is read', () => {
     expect(names(app.build)).toEqual(['BASE_PATH', 'CI_COMMIT', 'NEXT_PUBLIC_KEY', 'NEXT_PUBLIC_URL']);
     // Next.js replaces `process.env.NEXT_PUBLIC_X` and no other way to write it.
     expect(names(app.runtime)).toEqual(['NEXT_PUBLIC_TAKEN', 'SECRET']);
+  });
+
+  it('by next.config itself, though its `env` gives the app that name, and no other `env` hides one', () => {
+    const page = 'export default () => [process.env.API_URL, process.env.NESTED];';
+    const configs = [
+      'export default { env: { API_URL: process.env.API_URL }, webpack: { env: { NESTED: 1 } } };',
+      'const config = { env: { API_URL: process.env.API_URL } };\nconst other = { env: { NESTED: 1 } };\nmodule.exports = withPlugin(config, other);\ndeclare const withPlugin: any;',
+      'export default async function config() {\n  return { env: { API_URL: process.env.API_URL } };\n}',
+    ];
+    for (const config of configs) {
+      expect(web({ 'next.config.ts': config, 'next.config.js': '', 'app/page.tsx': page })).toEqual({ build: { API_URL: { in: ['next.config.ts'] } }, runtime: { NESTED: { in: ['app/page.tsx'] } } });
+    }
   });
 
   it('by Convex always as it runs, NEXT_PUBLIC_ or not', () => {
@@ -242,33 +356,6 @@ describe('when a variable is read', () => {
   });
 });
 
-describe('whether the code can do without it', () => {
-  const answers: Array<[boolean | undefined, string, string]> = [
-    [true, 'an error is thrown', "export function GET() {\n  const key = process.env.KEY;\n  if (!key) throw new Error('KEY');\n  return key;\n}"],
-    [true, 'the fallback throws', "export const GET = () => process.env.KEY ?? fail('KEY');\nfunction fail(name: string): never {\n  throw new Error(name);\n}"],
-    [true, 'a wrapper throws', "const must = (name: string) => {\n  const value = process.env[name];\n  if (value === undefined) throw new Error(name);\n  return value;\n};\nexport const GET = () => must('KEY');"],
-    [true, '`!` says it is there', 'export const GET = () => new URL(process.env.KEY!);'],
-    [true, '`as string` says so too', 'export const GET = () => new URL(process.env.KEY as string);'],
-    [true, 'missing ones are collected, then thrown', "export function GET() {\n  const missing: string[] = [];\n  for (const name of ['KEY']) if (!process.env[name]) missing.push(name);\n  if (missing.length > 0) throw new Error(missing.join());\n}"],
-    [true, 'one read of two needs it', "export const GET = () => process.env.KEY ?? 'x';\nexport const POST = () => new URL(process.env.KEY!);"],
-    [false, 'there is a fallback', "export const GET = () => process.env.KEY ?? 'x';"],
-    [false, 'a destructuring has a default', "const { KEY = 'x' } = process.env;\nexport const GET = () => KEY;"],
-    [false, 'it is a switch', "export const GET = () => (process.env.KEY === '1' ? 'on' : 'off');"],
-    [false, 'the request is refused', "export function GET() {\n  const key = process.env.KEY;\n  if (!key) return new Response(null, { status: 503 });\n  return check(key);\n}\ndeclare function check(key: string): Response;"],
-    [false, 'a feature stays off', 'export function GET() {\n  const key = process.env.KEY;\n  if (key) start(key);\n}\ndeclare function start(key: string): void;'],
-    [undefined, 'a package gets whatever is there', "import { client } from 'some-package';\nexport const GET = () => client(process.env.KEY);"],
-    [undefined, 'null stands in for it', 'export const GET = () => process.env.KEY ?? null;'],
-  ];
-  it.each(answers)('%s: %s', (expected, _why, code) => {
-    expect(required(code)).toBe(expected);
-  });
-
-  it('is told apart for two calls of one wrapper', () => {
-    const app = web({ 'app/api/route.ts': "const read = (name: string) => process.env[name];\nexport const GET = () => [read('MUST')!, read('MAY') ?? 'x', read('OPEN')];" });
-    expect(app.runtime).toEqual({ MAY: { required: false, in: ['app/api/route.ts'] }, MUST: { required: true, in: ['app/api/route.ts'] }, OPEN: { in: ['app/api/route.ts'] } });
-  });
-});
-
 describe('the configuration', () => {
   const FILES: Files = { 'app/page.tsx': "export default () => process.env.TEST_SWITCH === '1';", 'lib/sw.ts': 'console.log(process.env.IN_A_SERVICE_WORKER);' };
 
@@ -277,14 +364,14 @@ describe('the configuration', () => {
       web(FILES, {
         entries: { web: ['lib/sw.ts'] },
         declare: [
-          { app: 'web', tier: 'runtime', names: ['SDK_URL', 'SDK_KEY'], required: true, reason: 'the SDK reads both' },
+          { app: 'web', tier: 'runtime', names: ['SDK_URL', 'SDK_KEY'], reason: 'the SDK reads both' },
           { app: 'web', tier: 'build', names: ['SDK_URL'], reason: 'and one as it builds' },
         ],
         except: [{ app: 'web', names: ['TEST_SWITCH'], reason: 'tests set it' }],
       }),
     ).toEqual({
       build: { SDK_URL: { declared: 'and one as it builds' } },
-      runtime: { IN_A_SERVICE_WORKER: { in: ['lib/sw.ts'] }, SDK_KEY: { required: true, declared: 'the SDK reads both' }, SDK_URL: { required: true, declared: 'the SDK reads both' } },
+      runtime: { IN_A_SERVICE_WORKER: { in: ['lib/sw.ts'] }, SDK_KEY: { declared: 'the SDK reads both' }, SDK_URL: { declared: 'the SDK reads both' } },
       except: { TEST_SWITCH: 'tests set it' },
     });
   });
@@ -300,7 +387,8 @@ describe('the configuration', () => {
 
   it('refuses a file it does not understand', () => {
     const refused = (content: string, message: string) => expect(() => readEnvConfig(path.join(write({ 'c.json': content }), 'c.json'))).toThrow(message);
-    refused('{', 'could not be read as JSON');
+    refused('{', 'c.json is not valid JSON');
+    expect(() => readEnvConfig('gone.json')).toThrow('gone.json could not be read');
     refused('[]', 'it must be an object');
     refused('{ "decalre": [] }', 'unknown key "decalre"');
     refused('{ "entries": { "web": "a.ts" } }', '"entries" must map an app to a list of files');
@@ -309,6 +397,8 @@ describe('the configuration', () => {
     refused('{ "except": [{ "app": "web", "names": ["A-B"], "reason": "x" }] }', '"except" item 1 needs "names", a list of variable names');
     refused('{ "declare": [{ "app": "web", "names": ["A"], "reason": "x", "tier": "deploy" }] }', '"tier" is "build" or "runtime"');
     refused('{ "declare": [{ "app": "web", "names": ["A"], "reason": "x", "value": "y" }] }', '"declare" item 1 has an unknown key "value"');
+    refused('{ "except": [{ "app": "web", "names": ["lower_case"], "reason": "x" }] }', '"except" item 1 needs "names", a list of variable names');
+    refused('{ "unresolved": [{ "file": "a.ts", "reason": "x" }] }', '"unresolved" item 1 needs either "in", a function, or "import"');
     expect(readEnvConfig(path.join(write({ 'c.json': '{ "//": "a note", "declare": [{ "app": "web", "names": ["A"], "reason": "x" }] }' }), 'c.json')).declare).toEqual([{ app: 'web', tier: 'runtime', names: ['A'], reason: 'x' }]);
   });
 });
@@ -320,12 +410,37 @@ describe('the manifest', () => {
     expect(JSON.stringify(manifest)).not.toMatch(/default-in-code|internal\.example|expected-value/);
   });
 
+  // What stands beside a name can be a default, and CI keeps its logs.
+  const LEAK = /sk_test|SECRET|internal/;
+  const beside: Array<[string, string]> = [
+    ['the values of a table', "const D = { API_KEY: 'sk_test_x', API_HOST: 'https://internal.example' };\nexport const GET = () => Object.entries(D).map((e) => process.env[e[0]] ?? e[1]);"],
+    ['a column of a list', "const ROWS = [['API_KEY', 'SECRET_X']];\nexport const GET = () => ROWS.map((row) => process.env[row[0]!] ?? row[1]);"],
+    ['a place in a row', "const ROW = ['API_KEY', 'SECRET_X'];\nexport const GET = () => process.env[ROW[0]!] ?? ROW[1];"],
+    ['a field of an item', "const ALL = [{ name: 'API_KEY', fallback: 'sk_test_x' }];\nexport const GET = () => ALL.map((one) => process.env[one.name] ?? one.fallback);"],
+    ['a text that is no name', "export const GET = (on: boolean) => process.env[on ? 'API_KEY' : 'sk_test_x'];"],
+    ['an argument beside the environment', "import { make } from 'some-package';\nexport const client = make(process.env, 'sk_test_x');\nexport const GET = () => client;"],
+    ['a quoted name for the function', "const table = { 'sk_test_x': (name: string) => process.env[name] };\nexport const GET = () => table;"],
+  ];
+  it.each(beside)('and says nothing more when it cannot follow: %s', (_what, code) => {
+    const { manifest, problems, notes } = build({ ...NEXT, 'app/api/route.ts': code });
+    expect(problems).toHaveLength(1);
+    expect(JSON.stringify([manifest, problems, notes])).not.toMatch(LEAK);
+  });
+
+  it('and quotes no file it cannot parse', () => {
+    for (const file of ['convex.json', 'package.json']) {
+      const broken = () => build({ ...NEXT, 'app/page.tsx': "import a from 'a';\nexport default a;", [file]: '{ "key": sk_test_x' });
+      expect(broken).toThrow(`${file} is not valid JSON`);
+      expect(broken).not.toThrow(LEAK);
+    }
+  });
+
   it('does not change when a line moves, and is sorted by code unit', () => {
-    const code = 'export default () => [process.env.b, process.env.B_2, process.env.B1, process.env.A];';
+    const code = 'export default () => [process.env.B_2, process.env.B1, process.env.A];';
     const before = build({ ...NEXT, 'app/page.tsx': code, 'app/a/page.tsx': code });
     const after = build({ ...NEXT, 'app/page.tsx': `// moved\n\n${code}`, 'app/a/page.tsx': code });
     expect(JSON.stringify(after.manifest)).toBe(JSON.stringify(before.manifest));
-    expect(names(before.manifest.apps.web!.runtime)).toEqual(['A', 'B1', 'B_2', 'b']);
+    expect(names(before.manifest.apps.web!.runtime)).toEqual(['A', 'B1', 'B_2']);
     expect(before.manifest.apps.web!.runtime!.A!.in).toEqual(['app/a/page.tsx', 'app/page.tsx']);
   });
 
