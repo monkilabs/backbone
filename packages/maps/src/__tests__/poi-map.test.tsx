@@ -186,12 +186,17 @@ describe("a place's popup", () => {
     expect(document.activeElement).toBe(marker('Bakery'));
   });
 
-  describe('beside the zoom buttons', () => {
+  describe('beside the zoom buttons and above the credit', () => {
     const buttons = { left: 748, width: 42 };
+    const credit = { top: 580 };
     beforeEach(() => {
+      credit.top = 580;
       const isButtons = (element: HTMLElement) => element.classList.contains('mk-map__zoom');
       vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockImplementation(function (this: HTMLElement) {
         return isButtons(this) ? buttons.width : 280;
+      });
+      vi.spyOn(HTMLElement.prototype, 'offsetTop', 'get').mockImplementation(function (this: HTMLElement) {
+        return this.classList.contains('mk-map__credit') ? credit.top : 0;
       });
       vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(200);
       vi.spyOn(HTMLElement.prototype, 'offsetLeft', 'get').mockImplementation(function (this: HTMLElement) {
@@ -226,8 +231,23 @@ describe("a place's popup", () => {
         expect(x).toBeGreaterThanOrEqual(8);
         expect(x + 280).toBeLessThanOrEqual(buttons.left - 8);
         expect(y).toBeGreaterThanOrEqual(8);
-        expect(y + 200).toBeLessThanOrEqual(600 - 8);
+        expect(y + 200).toBeLessThanOrEqual(credit.top - 8);
       }
+    });
+
+    it('leaves the credit in sight, also when that wraps to two lines, and is no taller than the room above it', async () => {
+      await show(library16);
+      press(marker('Library'));
+      const map = theMap();
+      const roomFor = () => dialog()?.style.getPropertyValue('--_room');
+      act(() => void map.panBy([0, -700]));
+      expect(popupAt()[1]).toBe(580 - 8 - 200);
+      expect(roomFor()).toBe('564px');
+      // A narrower map: the library moves it to its new size, and says so like any move.
+      credit.top = 564;
+      act(() => void map.panBy([0, 0]));
+      expect(popupAt()[1]).toBe(564 - 8 - 200);
+      expect(roomFor()).toBe('548px');
     });
 
     it('goes to the other side of its marker once the map is at rest, when it would cover it', async () => {

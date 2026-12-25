@@ -71,9 +71,9 @@ smoothly as with 40.
 The places are there as soon as the style is, before the first tile. A tile, a font or
 an icon that is slow, or never comes, does not hold them back.
 
-A popup stays whole and beside the zoom buttons. It moves with the map, but stops at
-the map's edges and at the column of the buttons, so its close button and theirs can
-always be reached.
+A popup stays whole, beside the zoom buttons and above the credit. It moves with the
+map, but stops at the map's edges, at the column of the buttons and at the credit, so
+its close button, theirs and the credit's links can always be reached.
 
 Restyle it with custom properties, on the map or anywhere round it:
 `--mk-map-marker`, `--mk-map-marker-ink`, `--mk-map-surface`, `--mk-map-ink`,

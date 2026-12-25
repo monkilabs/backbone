@@ -26,16 +26,17 @@ export interface Room {
 
 export type Side = 'above' | 'below';
 
-/** Between a popup and its marker, the map's edge and the zoom buttons. */
+/** Between a popup and its marker, the map's edge, the zoom buttons and the credit. */
 export const POPUP_GAP = 8;
 
 /**
  * The map without a gap along its edges, and without the whole column its zoom
  * buttons stand in: a popup that went under them, or over them, would take its
- * close button or theirs away.
+ * close button or theirs away. Nor the lines of the credit, which the basemap's
+ * licence wants to be seen.
  */
-export function roomIn({ width, height }: Size, buttonsLeft = width): Room {
-  return { left: POPUP_GAP, top: POPUP_GAP, right: buttonsLeft - POPUP_GAP, bottom: height - POPUP_GAP };
+export function roomIn({ width, height }: Size, { buttonsLeft = width, creditTop = height }: { buttonsLeft?: number; creditTop?: number }): Room {
+  return { left: POPUP_GAP, top: POPUP_GAP, right: buttonsLeft - POPUP_GAP, bottom: creditTop - POPUP_GAP };
 }
 
 /** The side it is on, unless it only fits on the other. */

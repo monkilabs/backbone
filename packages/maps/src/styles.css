@@ -144,7 +144,8 @@
   width: var(--mk-map-popup-width, 280px);
   /* The gaps placement.ts keeps, and the column of the zoom buttons: 8 + 8 + 42 + 10. */
   max-width: calc(100% - 68px);
-  max-height: calc(100% - 16px);
+  /* From the top of the map to the credit, which map-popup.tsx measures. */
+  max-height: var(--_room);
   border-radius: 12px;
   background: var(--_surface);
   box-shadow: 0 2px 10px rgb(0 0 0 / 0.3);

@@ -2,13 +2,14 @@ import { describe, expect, it } from 'vitest';
 import { heldIn, panToShow, popupPosition, popupSide, POPUP_GAP, roomIn } from '../react/placement.js';
 
 const popup = { width: 280, height: 160 };
-// Zoom buttons 42 px wide, 10 px from the right.
-const room = roomIn({ width: 390, height: 600 }, 338);
+// Zoom buttons 42 px wide, 10 px from the right, and no credit.
+const room = roomIn({ width: 390, height: 600 }, { buttonsLeft: 338 });
 
 describe('where a popup goes', () => {
-  it('has the map without its edges and without the column of the zoom buttons', () => {
+  it('has the map without its edges, the column of the zoom buttons and the lines of the credit', () => {
     expect(room).toEqual({ left: 8, top: 8, right: 330, bottom: 592 });
-    expect(roomIn({ width: 390, height: 600 })).toEqual({ left: 8, top: 8, right: 382, bottom: 592 });
+    expect(roomIn({ width: 390, height: 600 }, {})).toEqual({ left: 8, top: 8, right: 382, bottom: 592 });
+    expect(roomIn({ width: 390, height: 600 }, { buttonsLeft: 338, creditTop: 580 })).toEqual({ left: 8, top: 8, right: 330, bottom: 572 });
   });
 
   it('stands above its marker, and below it only when that is where it fits', () => {

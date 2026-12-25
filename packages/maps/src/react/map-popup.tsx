@@ -25,9 +25,9 @@ export interface MapPopupProps {
 
 /**
  * A dialog beside its marker. It moves with the map, and moves the map as it
- * opens to have room. When its marker goes past an edge or behind the zoom
- * buttons, it does not follow: all of it stays in view, and its close button
- * and theirs stay free.
+ * opens to have room. When its marker goes past an edge, behind the zoom
+ * buttons or to the credit, it does not follow: all of it stays in view, and so
+ * do they.
  */
 export function MapPopup({ map, at: { lat, lng }, onPin, label, closeLabel, onClose, takeFocus, hadFocus, children }: MapPopupProps): ReactNode {
   const ref = useRef<HTMLDivElement>(null);
@@ -42,11 +42,15 @@ export function MapPopup({ map, at: { lat, lng }, onPin, label, closeLabel, onCl
     const element = ref.current;
     if (!element) return;
     const size = () => ({ width: element.offsetWidth, height: element.offsetHeight });
+    const beside = (name: string) => {
+      const part = element.parentElement?.querySelector<HTMLElement>(`:scope > .mk-map__${name}`);
+      // An app may hide it.
+      return part?.offsetWidth ? part : undefined;
+    };
     const room = () => {
       const { clientWidth: width, clientHeight: height } = map.getContainer();
-      const buttons = element.parentElement?.querySelector<HTMLElement>('.mk-map__zoom');
-      // An app may hide them.
-      return roomIn({ width, height }, buttons?.offsetWidth ? buttons.offsetLeft : undefined);
+      // Measured, not known: the credit has two lines on a narrow map.
+      return roomIn({ width, height }, { buttonsLeft: beside('zoom')?.offsetLeft, creditTop: beside('credit')?.offsetTop });
     };
     const place = () => {
       const { x, y } = heldIn(popupPosition(anchor(), size(), side.current), size(), room());
@@ -54,6 +58,8 @@ export function MapPopup({ map, at: { lat, lng }, onPin, label, closeLabel, onCl
     };
     // The side is chosen while the map is at rest: under a finger the popup would jump over its marker.
     const settle = () => {
+      const { top, bottom } = room();
+      element.style.setProperty('--_room', `${bottom - top}px`);
       side.current = popupSide(anchor(), size(), room(), side.current);
       place();
     };
