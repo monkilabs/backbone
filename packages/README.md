@@ -7,6 +7,7 @@ backbone's npm package does not ship them.
 | Package | What it is for |
 |---------|----------------|
 | [`@monkilabs/convex-kit`](convex-kit/README.md) | A strict in-memory Convex backend for tests, and helpers for errors, rate limits, unsubscribe links and alerts |
+| [`@monkilabs/email-kit`](email-kit/README.md) | An email's layout, parts, plain text, unsubscribe headers and preview page, with every value escaped |
 | [`@monkilabs/flags`](flags/README.md) | Unleash feature flags for Next.js that a slow or missing flag server cannot take down |
 | [`@monkilabs/llm-pricing`](llm-pricing/README.md) | What a call to a model costs, from the vendors' published prices |
 | [`@monkilabs/maps`](maps/README.md) | A MapLibre map over your own Protomaps extract, with places, clusters and popups |
