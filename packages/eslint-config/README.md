@@ -5,7 +5,7 @@ tests, and what no lint should read. The plugins come with it. Your app picks th
 parts and keeps its own rules beside them.
 
 ```bash
-npm install --save-dev @monkilabs/eslint-config eslint typescript
+npm install --save-dev @monkilabs/eslint-config eslint@10 typescript
 ```
 
 ```js
@@ -37,7 +37,9 @@ export default [
 
 It is a floor, not a review. An icon button without a name passes: the plugin
 leaves `control-has-associated-label` off, because it also reports every empty
-table cell and a button named by its `title`. A component is not checked as the
+table cell and a button named by its `title`. `anchor-ambiguous-text` and the old
+`label-has-for` are off too. `lang`, `no-aria-hidden-on-focusable` and
+`prefer-tag-over-role` are not in the recommended set. A component is not checked as the
 element it renders, unless you say which that is:
 `{ settings: { 'jsx-a11y': { components: { Image: 'img' } } } }`.
 
@@ -70,14 +72,20 @@ Some cases that come up:
   `{ files: testFiles, rules: { '@typescript-eslint/no-explicit-any': 'off' } }`.
 - **Names that look like a hook.** `rules-of-hooks` goes by the name alone. A
   Playwright fixture ends with `await use(value)`, and a test helper may be called
-  `useFakeClock`. Rename it, or turn the rule off for the directory with your
-  fixtures.
+  `useFakeClock`. Rename it: `use` is a parameter, so any name will do. Or turn
+  the rule off for the `.ts` files of the directory with your fixtures. Leave it
+  on for `.tsx`, where real hooks are.
 - **`role="list"`.** `list-style: none` takes a list's role away in Safari, and
   `role="list"` brings it back, but the rule calls it redundant. Allow it with
   `'jsx-a11y/no-redundant-roles': ['error', { nav: ['navigation'], ul: ['list'], ol: ['list'] }]`.
-- **ESLint's own recommended rules.** Put `js.configs.recommended` after
-  `typescript`, not before. `typescript` turns off about twenty of those rules,
-  the ones the compiler checks as well, and the later part wins.
+- **ESLint's own recommended rules.** Put `js.configs.recommended` before
+  `typescript`. `typescript` turns off about twenty of them for TypeScript, where
+  the compiler checks the same or the rule is wrong: `no-undef` does not know
+  `JSX`, and `no-redeclare` reports an overload. If your app has some of them on
+  for TypeScript today, name those in a part of your own after `typescript`.
+- **`eslint-config-next`.** It registers jsx-a11y in a wrapper of its own, so
+  ESLint stops with `Cannot redefine plugin "jsx-a11y"`. Put Next's config first
+  and use its copy: `{ ...accessibility, plugins: {} }`.
 
 ## Versions
 
@@ -90,13 +98,15 @@ The plugins and the parser are dependencies of this package, not peers:
   package npm installs it with a warning.
 - The rules an app gets then depend on one version number, not on four.
 
-`eslint` and `typescript` are peers, since the app runs both itself.
+`eslint` and `typescript` are peers, since the app runs both itself. TypeScript
+goes from 5.0 to 6.0: typescript-eslint stops at once with TypeScript 7.
 
 A new rule, or a stricter one, is a new major version of this package. A plugin
 can still find more in a minor version of its own; the lockfile decides when.
 
 Do not register these plugins a second time. ESLint stops with
-`Cannot redefine plugin` when two copies share a name. A rule of your own needs no
+`Cannot redefine plugin` when two objects share a name, even from one installed
+copy. A rule of your own needs no
 second copy: `{ files: ['**/*.ts'], rules: { '@typescript-eslint/no-shadow': 'error' } }`
 works after `typescript`.
 
@@ -111,7 +121,9 @@ works after `typescript`.
    itself, so an Nx app keeps that one.
 4. Print the same files again and compare. No rule may have gone, or gone from
    `2` to `1`. Look at `tests` twice: leave it out if `require()` is an error in
-   your tests today.
+   your tests today. A folder that is no longer read does not show here: `ignores`
+   leaves out every `build`, `out` and `coverage`, so check that none of them
+   holds source, with `git ls-files | grep -E '(^|/)(build|out|coverage)/'`.
 5. Run the lint and fix what is new.
 
 [packages/README.md](https://github.com/monkilabs/backbone/blob/main/packages/README.md)

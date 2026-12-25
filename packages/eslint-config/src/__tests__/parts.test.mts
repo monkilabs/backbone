@@ -1,3 +1,4 @@
+import js from '@eslint/js';
 import type { Linter } from 'eslint';
 import { describe, expect, it } from 'vitest';
 import * as parts from '../index.js';
@@ -158,11 +159,19 @@ describe.each(versions)('%s', (_version, ESLint) => {
     expect(patterns.filter((pattern) => typeof pattern !== 'string' || !pattern.startsWith('**/'))).toEqual([]);
   });
 
-  it("keeps ESLint's own recommended rules when they come after `typescript`, as the README says", async () => {
-    const recommended = { rules: { 'no-dupe-keys': 'error' } } satisfies Linter.Config;
-    const code = 'export const a = { b: 1, b: 2 };';
-    expect(await lint('a.ts', code, [typescript, recommended])).toEqual(['error no-dupe-keys']);
-    expect(await lint('a.ts', code, [recommended, typescript])).toEqual([]);
+  it("goes with ESLint's own recommended rules before `typescript`, as the README says", async () => {
+    const code = `
+      export function size(of: string): number;
+      export function size(of: string[]): number;
+      export function size(of: string | string[]) { return of.length; }
+      export interface Pick { (item: string): void }
+      export enum Kind { One = 1 }
+      export const home = (_unused: number): JSX.Element | string => window.location.href + process.cwd();
+    `;
+    expect(await lint('a.ts', code, [js.configs.recommended, typescript])).toEqual([]);
+    expect(await lint('a.ts', code, [typescript, js.configs.recommended])).toContain('error no-redeclare');
+    expect(await lint('a.js', 'export const a = { b: 1, b: 2 };', [js.configs.recommended, typescript])).toEqual(['error no-dupe-keys']);
+    expect(await lint('a.ts', 'debugger;', [js.configs.recommended, typescript])).toEqual(['error no-debugger']);
   });
 
   it('has no rule that fails on the syntax of an app', async () => {

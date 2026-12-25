@@ -59,6 +59,16 @@ it('depends on every module it loads', () => {
   expect([...code.matchAll(/require\("([^"]+)"\)/g)].map((found) => found[1]).sort()).toEqual(Object.keys(dependencies).sort());
 });
 
+// npm's latest TypeScript is newer than typescript-eslint takes. Beyond that
+// range npm would install this package, and ESLint would stop at its first file.
+it('asks for a TypeScript that typescript-eslint works with', () => {
+  const peers = (file: string) => (JSON.parse(readFileSync(path.join(PACKAGE, file), 'utf8')) as { peerDependencies: Record<string, string> }).peerDependencies;
+  const below = (range: string) => /<\S+$/.exec(range)?.[0];
+  const { typescript } = peers('node_modules/@typescript-eslint/eslint-plugin/package.json');
+  expect(below(typescript!)).toBeDefined();
+  expect(below(peers('package.json').typescript!)).toBe(below(typescript!));
+});
+
 it('loads with require and, by name, with import', () => {
   write({
     'app.cjs': "console.log(JSON.stringify(Object.keys(require('@monkilabs/eslint-config')).sort()));",
