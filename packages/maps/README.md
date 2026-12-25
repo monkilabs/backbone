@@ -58,7 +58,8 @@ everywhere, because every library has its own order for a pair.
 | `selectedId`, `onSelect` | Whose popup is open. Without `selectedId` the map keeps track itself |
 | `renderPopup` | What a popup says, `(poi, close) => …`. Default: the name, linked to `href`. `null`: no popups |
 | `onBoundsChange` | `(bounds, visibleCount) => …`, once the map is at rest |
-| `messages` | The words on its controls. Default: English |
+| `messages` | The words on its controls, and the sentence shown when there is no map. Default: English |
+| `fallback` | What to show under that sentence, such as the places as links |
 | `mapOptions` | More of MapLibre's options, such as `scrollZoom: false` |
 | `install` | Adds your own layers under the markers |
 
@@ -66,6 +67,13 @@ Clusters come apart as the map zooms in. Places at one address never do, so that
 cluster opens a list of them. Only the markers in view are in the page: with
 10,000 places on a 1280 px screen that was 48, and on a laptop the map moved as
 smoothly as with 40.
+
+The places are there as soon as the style is, before the first tile. A tile, a font or
+an icon that is slow, or never comes, does not hold them back.
+
+A popup stays whole and beside the zoom buttons. It moves with the map, but stops at
+the map's edges and at the column of the buttons, so its close button and theirs can
+always be reached.
 
 Restyle it with custom properties, on the map or anywhere round it:
 `--mk-map-marker`, `--mk-map-marker-ink`, `--mk-map-surface`, `--mk-map-ink`,
@@ -82,6 +90,9 @@ Restyle it with custom properties, on the map or anywhere round it:
   Tab goes through them from north to south.
 - Enter opens the popup, a dialog named after the place, and moves focus into it.
   Escape or its close button closes it, and focus returns to the marker.
+- When the place of an open popup leaves `pois`, the popup closes, `onSelect` gets
+  `null`, and focus goes to what is left on that spot or to the map. The popup stays
+  closed when the place is back.
 - Enter on a cluster zooms in, and focus goes on to a marker it came apart into. A
   marker that joins a cluster hands its focus over in the same way. Focus never
   falls back to the top of the page.
@@ -89,8 +100,10 @@ Restyle it with custom properties, on the map or anywhere round it:
   `-` zoom it.
 - Markers and the zoom buttons are 40 px or more to tap. A drag, a pinch or a wheel
   that starts on a marker moves the map and opens nothing.
-- Without WebGL 2 there is a sentence instead of the map. Keep the list of places on
-  the page as well.
+- There is no map without WebGL 2, when the worker's file is missing, or when MapLibre
+  refuses the style. Then `messages.unavailable` stands in its place, announced to a
+  screen reader, with your `fallback` under it. Give one, or keep the list of places on
+  the page.
 
 ## Your own layers
 
@@ -114,8 +127,9 @@ const { map, ready, error } = useMapLibre({
 return <div className="map"><div ref={setContainer} /><MapAttribution /></div>;
 ```
 
-- `map` is there once `install` is done, `ready` is false again while a new style
-  loads, and `error` says why this device cannot draw a map.
+- `map` is there as soon as it has its style, whether or not its tiles have come.
+  `ready` says that `install` is done, and is false again while the style changes.
+  `error` says why there is no map: no WebGL 2, no worker, or a style MapLibre refused.
 - `options`, `bbox` and `northUp` are read as the map is built. To change one, give
   the element a new `key`.
 - The map stays north up and flat; `northUp: false` lets it turn and tilt.
@@ -135,6 +149,8 @@ basemapStyle({ ...basemap, colors: { light: { earth: '#f6f3ec', water: '#d3dde4'
 - `omitLayers` names layers to leave out. By default those are the icon of every
   shop, which looks like one of your markers, and house numbers.
 - `farTilesUrl` is a second extract, for the zooms below 13 (see `cut` below).
+- `attribution` is the credit in MapLibre's own control, for a map that shows that one.
+  `<PoiMap>` does not, so its `basemap` takes none.
 
 `resolveTilesUrl('/areas/north/basemap.pmtiles', { tilesUrl, localPrefix: '/areas/' })`
 is the path itself without a `tilesUrl`, for development, and
@@ -191,12 +207,16 @@ npx monkilabs-basemap check https://tiles.example.com/north/basemap.pmtiles --or
   tiles. It needs the [`pmtiles`](https://github.com/protomaps/go-pmtiles/releases) tool.
   The middle of a large city, 15 × 13 km, is about 45 MB. One file has to choose
   between detail and reach, so `--far-km` cuts a second one, wider and only for the
-  zooms below 13: pass it as `farTilesUrl`.
+  zooms below 13: pass it as `farTilesUrl`. The files are replaced together: when one
+  cannot be cut, both stay as they were.
 - **`assets`** downloads the fonts and icons, 1 MB, with their licences. Keep them in
   git and serve them yourself. `--ranges` adds alphabets. Labels in Devanagari need a
   font this does not get.
-- **`upload`** puts a file or a folder in an R2 bucket. It reads `R2_ACCOUNT_ID`,
-  `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY` and `R2_BUCKET` from the environment.
+- **`upload`** puts a file or a folder in an R2 bucket. It looks at every file first and
+  uploads none when one is not what its name says: an error page saved as
+  `basemap.pmtiles`, half an archive, a `.part` left by a cut that was stopped. It reads
+  `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY` and `R2_BUCKET` from the
+  environment.
 - **`check`** reads an extract at its public address, as the app does. It fails when the
   host sends no ranges, the upload is not whole, the area or the zooms fall short, the
   file is too large or not cacheable, or an app may not read it and its ETag (CORS).
@@ -234,10 +254,15 @@ import { fake, resetMapLibre } from '@monkilabs/maps/test';
 beforeEach(resetMapLibre);
 fake.maps[0].getZoom();   // the map the component made
 fake.webgl = false;       // a device that cannot draw one
+fake.tiles = false;       // a tile that never comes: no `load`, no `idle`
 ```
 
+`fake.worker` and `fake.style` are the other two ways to have no map.
+
 Map code imports `maplibre-gl`, which is ES modules only. For Jest this package has a
-CommonJS build beside the ES one; `require` finds it by itself.
+CommonJS build beside the ES one; `require` finds it by itself. The code of other
+packages in that build has its licences in `dist/THIRD-PARTY-NOTICES.txt`. TypeScript
+finds the types with `moduleResolution: node` as well.
 
 ## Move an app to it
 
@@ -257,7 +282,8 @@ For an app that already draws a Protomaps extract with a hook and layers of its 
 5. Map hook: `registerMapRuntime({ protocol })` at the top of the module if you read
    `pmtiles://` your own way, then `useMapLibre({ container, style, bbox, options, install, onError, onReconnect })`.
    The function that adds your layers is `install`; its second argument says whether the
-   map had them before. Hold the theme in state and build `style` from it with `useMemo`.
+   map had them before. What uses them waits for `ready`: `map` is there before they are.
+   Hold the theme in state and build `style` from it with `useMemo`.
    Delete the worker and protocol set-up, the effects that build, restyle and remove the
    map, and the reload after a lost connection. Give the map's element
    `key={area.id}` if the area can change.
@@ -267,8 +293,9 @@ For an app that already draws a Protomaps extract with a hook and layers of its 
 7. Keep offline storage, your layers, and the styles that place MapLibre's credit.
    Keep your Jest mapping of `maplibre-gl` too: the package takes whatever it names.
 
-What a user can notice: the default credit links to OpenStreetMap's copyright page. A
-change of theme while the map is still loading is applied, not dropped.
+What a user can notice: your layers are there before the first tile, not after the last.
+The default credit links to OpenStreetMap's copyright page. A change of theme while the
+map is still loading is applied, not dropped.
 
 ### From Leaflet
 
@@ -327,4 +354,5 @@ npm run typecheck && npm test
 The tests run on the stand-in for MapLibre. One of them checks that the stand-in has no
 method the real library lacks; another builds and packs the package, installs the tarball
 in a path with a space, and loads every entry from there. No test draws a map: after a
-change to the style, the worker or the React part, look at one in a browser.
+change to the style, the worker or the React part, look at one in a browser, on a narrow
+screen too, and once with a tiles host that does not answer.
