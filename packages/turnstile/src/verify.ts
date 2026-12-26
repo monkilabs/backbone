@@ -47,14 +47,20 @@ export type TurnstileResult =
 
 const failure = (reason: TurnstileFailure, detail: string): TurnstileResult => ({ ok: false, reason, detail });
 
+const text = (value: unknown): string | null => (typeof value === 'string' ? value : null);
+
 /** Node's fetch calls every fault of the network "fetch failed". Which one it was is in the error's cause. */
 function describeError(error: unknown): string {
-  if (!(error instanceof Error)) return String(error);
-  const cause = error.cause instanceof Error ? ((error.cause as { code?: unknown }).code ?? error.cause.message) : undefined;
-  return cause ? `${error.message} (${String(cause)})` : error.message;
+  // A caller's own fetch can throw anything, and this function never throws.
+  try {
+    if (!(error instanceof Error)) return String(error);
+    const cause = error.cause as { code?: unknown; message?: unknown } | null | undefined;
+    const why = text(cause?.code) || text(cause?.message);
+    return why ? `${error.message} (${why})` : error.message;
+  } catch {
+    return 'an error without a description';
+  }
 }
-
-const text = (value: unknown): string | null => (typeof value === 'string' ? value : null);
 
 /**
  * Asks Cloudflare whether a Turnstile token is good.

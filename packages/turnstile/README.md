@@ -26,7 +26,8 @@ if (!result.ok) {
 
 It never throws and never logs. It answers
 `{ ok: true, hostname, action }` or `{ ok: false, reason, detail }`, where
-`detail` is for your log and holds no secret.
+`detail` is for your log. It holds no secret and no token, unless a `fetch` of your
+own puts one in the error it throws.
 
 | `reason` | What happened | Whose problem |
 |----------|---------------|---------------|
