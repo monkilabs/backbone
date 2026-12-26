@@ -1,6 +1,6 @@
 {
   "name": "@monkilabs/turnstile",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Check a Cloudflare Turnstile token on the server, with an answer for every way it can go wrong, and tell one visitor behind Cloudflare from another",
   "type": "commonjs",
   "main": "./dist/index.js",

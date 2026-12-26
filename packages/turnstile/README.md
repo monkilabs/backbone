@@ -26,7 +26,8 @@ if (!result.ok) {
 
 It never throws and never logs. It answers
 `{ ok: true, hostname, action }` or `{ ok: false, reason, detail }`, where
-`detail` is for your log and holds no secret.
+`detail` is for your log. It holds no secret and no token, unless a `fetch` of your
+own puts one in the error it throws.
 
 | `reason` | What happened | Whose problem |
 |----------|---------------|---------------|
@@ -111,7 +112,8 @@ git grep -nE 'siteverify|cf-connecting-ip|x-forwarded-for|x-real-ip'
 3. Delete the file with the app's own `clientIp`, and import it from here.
    - It takes the headers: `clientIp(request.headers)`, not `clientIp(request)`.
    - Without an address it is undefined. Write `clientIp(headers) ?? 'unknown'`
-     where a text is stored, and send no `remoteip` made of that word.
+     where a text is stored, and send no `remoteip` made of that word. Store null
+     in an address column, such as Postgres `inet`, which refuses the word.
 4. Count rate limits under `visitorKey(headers)` in place of the address.
 
 [packages/README.md](https://github.com/monkilabs/backbone/blob/main/packages/README.md)

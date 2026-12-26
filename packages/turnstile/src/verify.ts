@@ -49,6 +49,19 @@ const failure = (reason: TurnstileFailure, detail: string): TurnstileResult => (
 
 const text = (value: unknown): string | null => (typeof value === 'string' ? value : null);
 
+/** Node's fetch calls every fault of the network "fetch failed". Which one it was is in the error's cause. */
+function describeError(error: unknown): string {
+  // A caller's own fetch can throw anything, and this function never throws.
+  try {
+    if (!(error instanceof Error)) return String(error);
+    const cause = error.cause as { code?: unknown; message?: unknown } | null | undefined;
+    const why = text(cause?.code) || text(cause?.message);
+    return why ? `${error.message} (${why})` : error.message;
+  } catch {
+    return 'an error without a description';
+  }
+}
+
 /**
  * Asks Cloudflare whether a Turnstile token is good.
  *
@@ -75,7 +88,7 @@ export async function verifyTurnstile(options: VerifyTurnstileOptions): Promise<
     status = response.status;
     answer = (await response.json()) as typeof answer;
   } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
+    const message = describeError(error);
     return failure('unavailable', status === undefined ? message : `HTTP ${status}: ${message}`);
   }
 

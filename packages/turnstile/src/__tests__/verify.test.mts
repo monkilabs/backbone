@@ -1,3 +1,5 @@
+import { once } from 'node:events';
+import { createServer, type AddressInfo } from 'node:net';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { verifyTurnstile } from '../index.js';
 
@@ -88,6 +90,36 @@ describe('no verdict from Cloudflare', () => {
     ['the verdict is a word', async () => Response.json({ success: 'true' }), 'HTTP 200: '],
   ])('when %s', async (_what, fetch, detail) => {
     await expect(verify(fetch)).resolves.toEqual({ ok: false, reason: 'unavailable', detail: expect.stringContaining(detail) });
+  });
+
+  // Node's fetch says "fetch failed" for every fault of the network, and puts which one in the cause.
+  it.each([
+    ['its code', Object.assign(new Error('getaddrinfo ENOTFOUND challenges.cloudflare.com'), { code: 'ENOTFOUND' }), 'fetch failed (ENOTFOUND)'],
+    ['its message when it has no code', new Error('bad port'), 'fetch failed (bad port)'],
+    ['nothing more when it says nothing', new Error(''), 'fetch failed'],
+    ['nothing more when it is no error', 'a word', 'fetch failed'],
+    ['its message when the code is empty', Object.assign(new Error('bad port'), { code: '' }), 'fetch failed (bad port)'],
+    ['its message when the code is no text', Object.assign(new Error('bad port'), { code: { a: 1 } }), 'fetch failed (bad port)'],
+  ])('and gives, of the cause, %s', async (_what, cause, detail) => {
+    const down = async () => { throw new TypeError('fetch failed', { cause }); };
+    await expect(verify(down)).resolves.toEqual({ ok: false, reason: 'unavailable', detail });
+  });
+
+  it.each([
+    ['whose cause cannot be read', Object.assign(new TypeError('fetch failed'), { cause: { get code() { throw new Error('no'); } } })],
+    ['that has no text', Object.create(null)],
+  ])('and still answers for an error %s', async (_what, error) => {
+    await expect(verify(async () => { throw error; })).resolves.toEqual({ ok: false, reason: 'unavailable', detail: 'an error without a description' });
+  });
+
+  it('names what the real fetch ran into', async () => {
+    const server = createServer().listen(0, '127.0.0.1');
+    await once(server, 'listening');
+    const { port } = server.address() as AddressInfo;
+    server.close();
+    await once(server, 'close');
+    const closed: typeof fetch = (_url, init) => fetch(`http://127.0.0.1:${port}/`, init);
+    await expect(verify(closed)).resolves.toEqual({ ok: false, reason: 'unavailable', detail: 'fetch failed (ECONNREFUSED)' });
   });
 
   it('when it takes too long', async () => {
