@@ -11,13 +11,21 @@ depends_on: []
 
 OPEN: who needs this, and what can they do with it?
 
+## Way in
+
+OPEN: how does somebody get here from the start page?
+
+<!-- Name the page and what they press. One test walks this path: a direct link proves that the page
+     exists, not that anybody can find it. Delete this section if nobody opens the unit themselves. -->
+
 ## Requirements
 
 <!-- One testable sentence each: when something happens, the system does something.
      Name the number, the rounding and what happens exactly at the edge: whoever
      writes the test sees only this file and the contract. Never reuse an ID. A test
      in acceptance/ starts its title with the ID it proves.
-     Name behaviour only: the language, the framework and the model belong in a decision record. -->
+     Name behaviour only, not how the code does it: that detail goes stale first. The language, the
+     framework and the model belong in a decision record. -->
 
 - {{prefix}}-1  When …, …
 

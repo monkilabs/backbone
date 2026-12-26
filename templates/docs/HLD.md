@@ -9,7 +9,8 @@ Who it is for, what it does for them, and what it will not do.
 
 What it looks and sounds like, and what somebody should think of it within ten
 seconds. Link a picture of the first finished screen once a person has approved
-it: every later screen is held to it.
+it, its look and its content: every later screen is held to it. When the pattern
+changes, show them again.
 
 ## 2. System overview
 

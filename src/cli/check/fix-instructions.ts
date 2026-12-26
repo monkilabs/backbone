@@ -67,7 +67,7 @@ Keep it truthful and short — structure over volume.`,
 
   manifest: `Add a manifest.yaml at the root that says which version of the manifesto for LLM-driven development this repo follows:
 \`\`\`yaml
-manifesto: "0.3"
+manifesto: "0.4"
 language: typescript   # the repo's main language
 exceptions: []
 \`\`\`
