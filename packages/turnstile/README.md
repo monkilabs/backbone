@@ -111,7 +111,8 @@ git grep -nE 'siteverify|cf-connecting-ip|x-forwarded-for|x-real-ip'
 3. Delete the file with the app's own `clientIp`, and import it from here.
    - It takes the headers: `clientIp(request.headers)`, not `clientIp(request)`.
    - Without an address it is undefined. Write `clientIp(headers) ?? 'unknown'`
-     where a text is stored, and send no `remoteip` made of that word.
+     where a text is stored, and send no `remoteip` made of that word. Store null
+     in an address column, such as Postgres `inet`, which refuses the word.
 4. Count rate limits under `visitorKey(headers)` in place of the address.
 
 [packages/README.md](https://github.com/monkilabs/backbone/blob/main/packages/README.md)

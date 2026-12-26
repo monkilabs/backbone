@@ -47,6 +47,13 @@ export type TurnstileResult =
 
 const failure = (reason: TurnstileFailure, detail: string): TurnstileResult => ({ ok: false, reason, detail });
 
+/** Node's fetch calls every fault of the network "fetch failed". Which one it was is in the error's cause. */
+function describeError(error: unknown): string {
+  if (!(error instanceof Error)) return String(error);
+  const cause = error.cause instanceof Error ? ((error.cause as { code?: unknown }).code ?? error.cause.message) : undefined;
+  return cause ? `${error.message} (${String(cause)})` : error.message;
+}
+
 const text = (value: unknown): string | null => (typeof value === 'string' ? value : null);
 
 /**
@@ -75,7 +82,7 @@ export async function verifyTurnstile(options: VerifyTurnstileOptions): Promise<
     status = response.status;
     answer = (await response.json()) as typeof answer;
   } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
+    const message = describeError(error);
     return failure('unavailable', status === undefined ? message : `HTTP ${status}: ${message}`);
   }
 
