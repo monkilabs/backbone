@@ -1,7 +1,9 @@
 # Runbook
 
 How to deploy {{projectName}}, undo a deploy and recover. Write a step down the
-first time someone needs it, and correct it after every incident.
+first time someone needs it, and correct it after every incident. An incident,
+or a problem somebody reports, also ends as a requirement in a `SPEC.md` and a
+test that names it.
 
 ## Deploy
 

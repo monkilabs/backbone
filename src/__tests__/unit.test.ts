@@ -66,6 +66,16 @@ describe('backbone unit', () => {
     expect(read('apps/web/src/about/SPEC.md')).toContain('risk: low');
   });
 
+  it('asks every unit how somebody gets to it, and what it stores', async () => {
+    await unit(PATH);
+    await unit('apps/web/src/about', '--risk', 'low');
+    for (const path of [PATH, 'apps/web/src/about']) {
+      // `OPEN:` stops the merge until somebody has answered.
+      expect(read(`${path}/SPEC.md`), path).toMatch(/^## Way in\n\nOPEN: .*start page\?/m);
+      expect(read(`${path}/SPEC.md`), path).toMatch(/^## Stored data\n\nOPEN: /m);
+    }
+  });
+
   it('adds a unit around code that is already there, and leaves that code alone', async () => {
     write(`${PATH}/index.ts`, 'export const kept = true;\n');
     write(`${PATH}/contract.ts`, 'export type Kept = true;\n');

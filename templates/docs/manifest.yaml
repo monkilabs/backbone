@@ -1,6 +1,6 @@
 # Which version of the manifesto for LLM-driven development this project
 # follows, and its own choices. Agents and tools look for this file.
-manifesto: "0.3"
+manifesto: "0.4"
 language: typescript   # a second language needs a decision record
 
 # The last time a unit's code was deleted and written again by a session that
@@ -8,7 +8,8 @@ language: typescript   # a second language needs a decision record
 # Do the first one early, while there are few units.
 last_rebuild: null
 
-# A rule this project does not follow yet. Each entry needs all four fields.
+# A rule this project does not follow, or cannot check yet. An empty list says
+# that every rule holds. Each entry needs all four fields.
 #   - rule: 8
 #     owner: jana
 #     reason: The acceptance tests came from the session that wrote the code.

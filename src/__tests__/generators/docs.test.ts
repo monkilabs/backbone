@@ -136,7 +136,11 @@ describe('generateDocs', () => {
     seed();
     const { generateDocs } = await import('../../cli/generators/docs.js');
     await generateDocs('my-project', OUT_DIR, makeOptions());
-    expect(vol.readFileSync(join(OUT_DIR, 'manifest.yaml'), 'utf8')).toMatch(/^manifesto: "\d+\.\d+"$/m);
+    const [version] = /^manifesto: "\d+\.\d+"$/m.exec(vol.readFileSync(join(OUT_DIR, 'manifest.yaml'), 'utf8') as string) ?? [];
+    expect(version).toBeDefined();
+    // `backbone check --fix-commands` tells an older repo to write the same one.
+    const { FIX_INSTRUCTIONS } = await import('../../cli/check/fix-instructions.js');
+    expect(FIX_INSTRUCTIONS.manifest).toContain(`\n${version}\n`);
     expect(vol.readFileSync(join(OUT_DIR, 'CLAUDE.md'), 'utf8')).toContain('npx @monkilabs/backbone unit <path>');
   });
 
