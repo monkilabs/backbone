@@ -21,7 +21,7 @@ The project's own instructions win: the Project Context loaded with these, the r
 - **Fail visibly** — surface errors; never swallow an exception.
 - **Comments say why**, not what.
 - **Git.** Never push to `main`: every change goes through a branch and a pull request (**git-workflow**).
-- **Memory: the team's or the user's.** The team's lessons load with these instructions (if they did not, read `.opencastle/LESSONS-LEARNED.md`); open the ones that touch your task. Save what you learn in your own memory, as you normally do: in Claude Code and VS Code, OpenCastle shares what is about the project with the team when the session ends, and leaves what is about the user. So save what is about the user (their preferences, role, habits, machine) as about the user. In any other assistant, record what you confirm about the project as a lesson. A procedure you had to work out — how to run, test or release something here — that no skill covers becomes a team skill, in the same change (**self-improvement**).
+- **Memory: the team's or the user's.** The team's lessons load with these instructions (if they did not, read `.opencastle/LESSONS-LEARNED.md`); open the ones that touch your task. Save what you learn in your own memory, as you normally do: in Claude Code and VS Code, OpenCastle shares what is about the project with the team when the session ends, and leaves what is about the user. So save what is about the user (their preferences, role, habits, machine) as about the user, and give a memory about another repository than the one this session started in a `repository: <its folder's name>` line in its frontmatter. In any other assistant, record what you confirm about the project as a lesson. A procedure you had to work out — how to run, test or release something here — that no skill covers becomes a team skill, in the same change (**self-improvement**).
 
 <!-- End of Coding Standards -->
 
@@ -150,7 +150,7 @@ No HTTP routes. CLI commands: `backbone <name> [flags]` scaffolds; `backbone che
 Each agent names the kind of model its work wants; pick a concrete model you can reach.
 
 - *(Premium)* Architect, Security Expert, Team Lead (OpenCastle) — Orchestration, architecture, security review — the hardest reasoning
-- *(Standard)* Data Engineer, Developer, DevOps & Release, Performance Expert, Researcher, Testing Expert, UI/UX Expert — Feature work, schemas, UI, tests — the bulk of the work
-- *(Economy)* Reviewer, Writer — Review passes, docs, copy — high volume, low ambiguity
+- *(Standard)* Data Engineer, Developer, DevOps & Release, Performance Expert, Researcher, Reviewer, Testing Expert, UI/UX Expert — Feature work, schemas, UI, tests, reviews — the bulk of the work
+- *(Economy)* Writer — Docs, copy, metadata — high volume, low ambiguity
 
 <!-- <<< OpenCastle managed <<< -->
