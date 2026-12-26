@@ -43,7 +43,8 @@ const page = window as { turnstile?: unknown };
 let width = 400;
 let resized: (() => void) | undefined;
 let cf: ReturnType<typeof cloudflare>;
-let Form: (props: { siteKey?: string }) => React.JSX.Element;
+type FormProps = { siteKey?: string; theme?: 'light' | 'dark'; language?: string; action?: string };
+let Form: (props: FormProps) => React.JSX.Element;
 let form: { renew: () => void };
 
 const scripts = () => Array.from(document.head.querySelectorAll('script'));
@@ -78,13 +79,13 @@ beforeEach(async () => {
   // Each test starts as a new page does: with no script asked for yet.
   vi.resetModules();
   const { TurnstileWidget, useTurnstile } = await import('../react.js');
-  Form = function Form({ siteKey }) {
+  Form = function Form({ siteKey, theme = 'dark', language = 'cs', action = 'sign-up' }) {
     const check = useTurnstile(siteKey);
     form = check;
     const { enabled, token, ready, problem } = check;
     return (
       <>
-        <TurnstileWidget check={check} theme="dark" language="cs" action="sign-up" className="check" />
+        <TurnstileWidget check={check} theme={theme} language={language} action={action} className="check" />
         <output>{JSON.stringify({ enabled, token, ready, problem })}</output>
       </>
     );
@@ -173,6 +174,59 @@ it('makes one widget when renew is called while the script is on its way', async
   expect(cf.calls).toEqual(['render w1']);
 });
 
+it.each<[string, FormProps, object]>([
+  ['site key', { siteKey: 'other' }, { sitekey: 'other' }],
+  ['theme', { siteKey: 'key', theme: 'light' }, { theme: 'light' }],
+  ['language', { siteKey: 'key', language: 'de' }, { language: 'de' }],
+  ['action', { siteKey: 'key', action: 'contact' }, { action: 'contact' }],
+])('starts over with a new %s, without the old token and trouble', async (_what, props, options) => {
+  const { rerender } = render(<Form siteKey="key" />);
+  await arrives('load');
+  act(() => only().callback('token-1'));
+  await act(async () => rerender(<Form {...props} />));
+  expect(only()).toMatchObject(options);
+  expect(state()).toMatchObject({ token: null, problem: null });
+
+  act(() => only()['error-callback']('300030'));
+  await act(async () => rerender(<Form siteKey="key" />));
+  expect(state()).toMatchObject({ problem: null });
+  act(() => only().callback('token-2'));
+  expect(state()).toMatchObject({ token: 'token-2' });
+});
+
+it('goes on and off with the site key', async () => {
+  const { rerender } = render(<Form />);
+  rerender(<Form siteKey="key" />);
+  await arrives('load');
+  act(() => only().callback('token-1'));
+  await act(async () => rerender(<Form />));
+  expect(cf.widgets.size).toBe(0);
+  expect(state()).toEqual({ enabled: false, token: null, ready: true, problem: null });
+});
+
+it.each([
+  ['throws', () => { throw new Error('Invalid input for parameter "action"'); }],
+  ['gives no widget', () => undefined],
+])('says that Cloudflare refused to make the widget when it %s, and tries again on renew', async (_how, refuse) => {
+  render(<Form siteKey="key" />);
+  const make = cf.api.render;
+  cf.api.render = refuse as unknown as typeof make;
+  await arrives('load');
+  expect(state()).toMatchObject({ ready: false, problem: 'render-failed' });
+
+  cf.api.render = make;
+  await act(async () => form.renew());
+  act(() => only().callback('token-1'));
+  expect(state()).toMatchObject({ token: 'token-1', problem: null });
+});
+
+it('is not misled by an element with the id "turnstile"', async () => {
+  page.turnstile = document.createElement('section');
+  render(<Form siteKey="key" />);
+  await arrives('load');
+  expect(cf.widgets.size).toBe(1);
+});
+
 it('is off without a site key: no script, no widget, and nothing to wait for', () => {
   const { container } = render(<Form siteKey="" />);
   expect(state()).toEqual({ enabled: false, token: null, ready: true, problem: null });
@@ -196,6 +250,13 @@ it('shares one script between two forms, and takes one that is there already', a
 
   await act(async () => void render(<Form siteKey="key" />));
   expect(scripts()).toHaveLength(1);
+  expect(cf.widgets.size).toBe(1);
+});
+
+it('uses a script that something else put on the page', async () => {
+  page.turnstile = cf.api;
+  await act(async () => void render(<Form siteKey="key" />));
+  expect(scripts()).toEqual([]);
   expect(cf.widgets.size).toBe(1);
 });
 
@@ -244,6 +305,40 @@ it('is compact where the form is narrow, and changes only when it has to', async
   expect(state()).toMatchObject({ token: null, ready: false });
 });
 
+it.each([
+  [300, 'flexible'],
+  [299, 'compact'],
+])('takes %i px for %s', async (wide, size) => {
+  width = wide;
+  render(<Form siteKey="key" />);
+  await arrives('load');
+  expect(only()['size']).toBe(size);
+});
+
+it('waits for a form that starts hidden, and keeps the token of one that is hidden', async () => {
+  width = 0;
+  render(<Form siteKey="key" />);
+  expect(scripts()).toEqual([]);
+  width = 400;
+  act(() => resized?.());
+  await arrives('load');
+  act(() => only().callback('token-1'));
+
+  width = 0;
+  act(() => resized?.());
+  width = 400;
+  act(() => resized?.());
+  expect(cf.calls).toEqual(['render w1']);
+  expect(state()).toMatchObject({ token: 'token-1', ready: true });
+});
+
+it('stops watching the size of a form that is gone', () => {
+  const { unmount } = render(<Form siteKey="key" />);
+  expect(resized).toBeDefined();
+  unmount();
+  expect(resized).toBeUndefined();
+});
+
 it('renders on the server with room for the widget', () => {
-  expect(renderToString(<Form siteKey="key" />)).toContain('<div class="check" style="min-height:65px;line-height:0">');
+  expect(renderToString(<Form siteKey="key" />)).toContain('<div class="check" style="width:100%;min-height:65px;line-height:0">');
 });

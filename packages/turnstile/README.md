@@ -66,7 +66,7 @@ always answer the hostname `example.com` and no action, so leave the two
 
 ## The widget in React
 
-`@monkilabs/turnstile/react` needs React 19, and nothing else.
+`@monkilabs/turnstile/react` needs React 18 or 19, and nothing else.
 
 ```tsx
 'use client';
@@ -75,11 +75,19 @@ import { TurnstileWidget, useTurnstile } from '@monkilabs/turnstile/react';
 const check = useTurnstile(process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY);
 
 async function submit(form: FormData) {
-  const answer = await send(form, check.token);
-  if (!answer.ok) check.renew();
+  try {
+    await send(form, check.token);
+  } finally {
+    check.renew();
+  }
 }
 
 <TurnstileWidget check={check} theme="light" language={locale} action="sign-up" />
+{check.problem && (
+  <p role="alert">
+    The security check did not load. <button type="button" onClick={check.renew}>Try again</button>
+  </p>
+)}
 <button disabled={!check.ready}>Send</button>
 ```
 
@@ -88,7 +96,7 @@ async function submit(form: FormData) {
 | `token` | What to send. Null until the widget gives one, and again once it expired |
 | `ready` | The form can be sent: there is a token, or no widget |
 | `renew()` | Drops the token and resets the widget. A token works once, and the widget does not know that it was used: call this after every submission the form stays open for |
-| `problem` | Why no token came: `script-failed` (offline, or a blocker), `unsupported` (the browser), or [Cloudflare's code](https://developers.cloudflare.com/turnstile/troubleshooting/client-side-errors/error-codes/). Null once a token comes. `renew()` also loads a script that failed |
+| `problem` | Why no token came: `script-failed` (offline, or a blocker), `render-failed` (Cloudflare refused the site key or the `action` as written), `unsupported` (the browser), or [Cloudflare's code](https://developers.cloudflare.com/turnstile/troubleshooting/client-side-errors/error-codes/). Null once a token comes. Show it, with a button that calls `renew()`, which also loads a script that failed: or the visitor has a form that cannot be sent |
 | `enabled` | False without a site key |
 
 **Without a site key the check is off**: no script, no widget, and `ready` is true
@@ -96,7 +104,8 @@ from the start. So a form can ship before its keys exist. Set the site key first
 the server's secret second: a server that checks refuses a form without the widget.
 
 The widget is as wide as its form, and Cloudflare's compact one where that is
-narrower than 300 px. A Content Security Policy needs
+narrower than 300 px. A form that is hidden and shown again keeps its token. An
+`action` takes letters, digits, `-` and `_`, 32 at most. A Content Security Policy needs
 `https://challenges.cloudflare.com` in `frame-src` and, without
 `'strict-dynamic'`, in `script-src`.
 

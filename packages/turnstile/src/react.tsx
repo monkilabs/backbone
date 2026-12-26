@@ -1,6 +1,6 @@
 'use client';
 
-import { type CSSProperties, type RefObject, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { type CSSProperties, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 const SCRIPT = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit';
 
@@ -8,6 +8,7 @@ const SCRIPT = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=exp
 const FLEXIBLE_MIN_WIDTH = 300;
 
 const SCRIPT_FAILED = 'script-failed';
+const RENDER_FAILED = 'render-failed';
 const UNSUPPORTED = 'unsupported';
 
 /** Kept free from the start, so the form does not jump when the widget comes. A line height would add to it. */
@@ -20,7 +21,11 @@ interface TurnstileApi {
   remove(widgetId: string): void;
 }
 
-const loaded = () => (window as { turnstile?: TurnstileApi }).turnstile;
+function loaded(): TurnstileApi | undefined {
+  const { turnstile } = window as { turnstile?: Partial<TurnstileApi> };
+  // An element with the id "turnstile" is a `window.turnstile` too.
+  return typeof turnstile?.render === 'function' ? (turnstile as TurnstileApi) : undefined;
+}
 
 let loading: Promise<TurnstileApi> | undefined;
 
@@ -53,7 +58,7 @@ interface Link {
   siteKey: string | undefined;
   setToken: (token: string | null) => void;
   setProblem: (problem: string | null) => void;
-  restart: RefObject<(() => void) | null>;
+  restart: { current: (() => void) | null };
 }
 
 export interface Turnstile {
@@ -65,8 +70,9 @@ export interface Turnstile {
   ready: boolean;
   /**
    * Why there is no token yet: `script-failed` (offline, or a blocker),
-   * `unsupported` (the browser), or one of Cloudflare's error codes. The widget
-   * keeps trying after most of those, and a token clears this.
+   * `render-failed` (Cloudflare's script refused the site key or the action as
+   * written), `unsupported` (the browser), or one of Cloudflare's error codes.
+   * The widget keeps trying after most of those, and a token clears this.
    */
   problem: string | null;
   /**
@@ -121,7 +127,11 @@ export function TurnstileWidget({ check, theme = 'auto', language = 'auto', acti
   useEffect(() => {
     const element = box.current;
     if (!element) return;
-    const measure = () => setSize(element.clientWidth < FLEXIBLE_MIN_WIDTH ? 'compact' : 'flexible');
+    const measure = () => {
+      // Hidden, as in a closed dialog: that says nothing of the size it will have, and the widget it has keeps its token.
+      if (element.clientWidth === 0) return;
+      setSize(element.clientWidth < FLEXIBLE_MIN_WIDTH ? 'compact' : 'flexible');
+    };
     measure();
     if (typeof ResizeObserver === 'undefined') return;
     const observer = new ResizeObserver(measure);
@@ -149,26 +159,31 @@ export function TurnstileWidget({ check, theme = 'auto', language = 'auto', acti
       }
       // Two calls can wait for one script: the second finds the first one's widget.
       if (gone || widgetId) return;
-      widgetId = api.render(element, {
-        sitekey: siteKey,
-        size,
-        theme,
-        language,
-        action,
-        // The token goes out with `token`, not in a hidden field of the form.
-        'response-field': false,
-        callback: (token: string) => {
-          setToken(token);
-          setProblem(null);
-        },
-        'expired-callback': () => setToken(null),
-        // "Handled": without it Cloudflare's script throws the code into the page as well.
-        'error-callback': (code: unknown) => {
-          failed(String(code));
-          return true;
-        },
-        'unsupported-callback': () => failed(UNSUPPORTED),
-      });
+      try {
+        widgetId = api.render(element, {
+          sitekey: siteKey,
+          size,
+          theme,
+          language,
+          action,
+          // The token goes out with `token`, not in a hidden field of the form.
+          'response-field': false,
+          callback: (token: string) => {
+            setToken(token);
+            setProblem(null);
+          },
+          'expired-callback': () => setToken(null),
+          // "Handled": without it Cloudflare's script throws the code into the page as well.
+          'error-callback': (code: unknown) => {
+            failed(String(code));
+            return true;
+          },
+          'unsupported-callback': () => failed(UNSUPPORTED),
+        });
+      } catch {
+        // It throws on a parameter it does not take, such as an action with a space.
+      }
+      if (!widgetId) failed(RENDER_FAILED);
     };
 
     restart.current = () => {
@@ -179,12 +194,13 @@ export function TurnstileWidget({ check, theme = 'auto', language = 'auto', acti
     return () => {
       gone = true;
       restart.current = null;
-      // The next widget starts without this one's token.
+      // The next widget starts without this one's token and trouble.
       setToken(null);
+      setProblem(null);
       if (api && widgetId) api.remove(widgetId);
     };
   }, [siteKey, size, theme, language, action, setToken, setProblem, restart]);
 
   if (!siteKey) return null;
-  return <div ref={box} className={className} style={{ minHeight: HEIGHT[size ?? 'flexible'], lineHeight: 0, ...style }} />;
+  return <div ref={box} className={className} style={{ width: '100%', minHeight: HEIGHT[size ?? 'flexible'], lineHeight: 0, ...style }} />;
 }
