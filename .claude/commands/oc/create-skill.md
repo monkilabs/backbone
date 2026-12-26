@@ -17,7 +17,7 @@ A skill you create is a team skill: one source file, compiled for every assistan
 | What | Where |
 |------|-------|
 | **The skill** | `.opencastle/skills/<name>/SKILL.md`, plus any companion files (e.g. `REFERENCE.md`) beside it |
-| **Compiled copies** | Written by `npx opencastle sync` into each assistant's skill directory, and listed in each assistant's skill index — never edit them; the next sync replaces them |
+| **Compiled copies** | Written by `npx -y opencastle@1.21.0 sync` into each assistant's skill directory, and listed in each assistant's skill index — never edit them; the next sync replaces them |
 
 Agents load a skill when a task matches its `description`, so the description is what makes it found.
 
@@ -31,8 +31,8 @@ Agents load a skill when a task matches its `description`, so the description is
 
 | Question | If Yes → |
 |----------|----------|
-| Does a compiled skill already cover this? (`npx opencastle explain` lists every skill) | Improve it instead of adding a second one. A team skill with the same name as one of OpenCastle's replaces it for every assistant — copy the compiled `SKILL.md` into `.opencastle/skills/<name>/` and edit it there |
-| Is it about a tool OpenCastle has an integration for? (`npx opencastle add --list`) | `npx opencastle add <pack>` installs that integration's skill; write a team skill only for what it lacks |
+| Does a compiled skill already cover this? (`npx -y opencastle@1.21.0 explain` lists every skill) | Improve it instead of adding a second one. A team skill with the same name as one of OpenCastle's replaces it for every assistant — copy the compiled `SKILL.md` into `.opencastle/skills/<name>/` and edit it there |
+| Is it about a tool OpenCastle has an integration for? (`npx -y opencastle@1.21.0 add --list`) | `npx -y opencastle@1.21.0 add <pack>` installs that integration's skill; write a team skill only for what it lacks |
 | Is it tied to a specific technology? | Technology-specific skill |
 | Would switching tech stacks invalidate this content? | Technology-specific skill |
 
@@ -41,7 +41,7 @@ Agents load a skill when a task matches its `description`, so the description is
 - Use `kebab-case`; the directory name is the skill's name
 - **Process skills:** descriptive domain name (e.g., `deploy-runbook`, `release-checklist`, `incident-triage`)
 - **Technology-specific skills:** lead with the technology (e.g., `supabase-rls`, `stripe-webhooks`)
-- Check `.opencastle/skills/` and `npx opencastle explain` to avoid overlap
+- Check `.opencastle/skills/` and `npx -y opencastle@1.21.0 explain` to avoid overlap
 
 ### Step 3: Create the Skill File
 
@@ -70,19 +70,31 @@ description: "<What the skill is for, in third person>. Use when <situation>, <s
 
 ### Step 4: Compile the Skill
 
-1. **Run `npx opencastle sync`** — compiles the skill for every assistant in the project and adds it to each skill index. It reports `Compiled this project's own sources`.
+1. **Run `npx -y opencastle@1.21.0 sync --yes`** — compiles the skill for every assistant in the project and adds it to each skill index. It reports `Compiled this project's own sources`.
 2. **Optional: load it by default** — to have an agent load the skill for every task rather than when a task matches it, add the skill name to that agent's `directSkills` array in `.opencastle/agents/skill-matrix.json` (agents are keyed by display name, e.g. `"Developer"`). Sync keeps this edit.
 3. **Commit** `.opencastle/skills/<skill-name>/` with the compiled files, so teammates get the skill on clone.
 
-### Step 5: Validate
+### Step 5: Try the Skill on a Fresh Agent
+
+You wrote the skill knowing the answer, so you cannot see what it leaves out. Give it to a sub-agent that has none of this conversation:
+
+1. Give it the path of the new `SKILL.md` and a real task the skill should cover, and nothing else: no hints, no summary of what you learned.
+2. Check the result yourself: run the command, open the file, look at the page. The sub-agent saying it worked proves nothing.
+3. If it went wrong, find the first step where it did, and change that step of the skill. Don't explain it to the sub-agent.
+4. Run `npx -y opencastle@1.21.0 sync --yes` and try again with a new sub-agent, until one gets it right with the skill alone.
+
+Choose a task that is safe to repeat: no deploy, no message to a person, no write to production data. When every task the skill covers is unsafe to repeat, have the sub-agent write down the commands it would run, and check those. In an assistant without sub-agents, use a new session.
+
+### Step 6: Validate
 
 - [ ] File created at `.opencastle/skills/<skill-name>/SKILL.md`
 - [ ] Frontmatter has `name` and `description` fields; `name` equals the directory name
 - [ ] Description is single line (no line breaks)
 - [ ] No overlap with existing skills
-- [ ] `npx opencastle sync --check` passes — the compiled copies match the source
-- [ ] `npx opencastle doctor` passes — it checks that every script and path a team skill names exists
+- [ ] `npx -y opencastle@1.21.0 sync --check` passes — the compiled copies match the source
+- [ ] `npx -y opencastle@1.21.0 doctor` passes — it checks that every script and path a team skill names exists
 - [ ] Description follows the rules in Step 3
+- [ ] A fresh agent did a matching task with the skill alone, and you checked the result (Step 5)
 
 ## Quality Guidelines
 

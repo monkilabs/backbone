@@ -1,7 +1,7 @@
 {
   "$comment": "Written by opencastle sync — do not edit. Change .opencastle/ (or a baseline) and run sync; opencastle review explains a change.",
   "lockfileVersion": 1,
-  "opencastle": "1.16.0",
+  "opencastle": "1.21.0",
   "targets": [
     "claude-code"
   ],
@@ -20,7 +20,7 @@
     {
       "id": "opencastle",
       "kind": "core",
-      "version": "1.16.0"
+      "version": "1.21.0"
     },
     {
       "id": "project",
@@ -60,7 +60,7 @@
     },
     "agents/reviewer": {
       "from": "opencastle",
-      "sha": "a1a7ed8c6705",
+      "sha": "e5fcb6181dc4",
       "description": "Mandatory fast reviewer: validates every agent delegation output before acceptance. Checks acceptance criteria, file partitions, regressions, type safety, security basics."
     },
     "agents/security-expert": {
@@ -70,7 +70,7 @@
     },
     "agents/team-lead": {
       "from": "opencastle",
-      "sha": "f882766999db",
+      "sha": "0c15e5bd2ac2",
       "description": "Coordinates work that spans several areas: plans it, hands each part to the specialist agent that fits, checks every result, and delivers one reviewed pull request."
     },
     "agents/testing-expert": {
@@ -90,8 +90,8 @@
     },
     "instructions/general": {
       "from": "opencastle",
-      "sha": "aa1ff4ee6c68",
-      "tokens": 525
+      "sha": "a2efa4dd66c3",
+      "tokens": 560
     },
     "instructions/project-context": {
       "from": "project",
@@ -100,7 +100,7 @@
     },
     "prompts/bootstrap-customizations": {
       "from": "opencastle",
-      "sha": "072c80356588",
+      "sha": "ebe30135c630",
       "description": "Completes the .opencastle/ project files on an existing codebase: checks what opencastle init read from the code, and fills in the \"Still to describe\" list at the end of each file by reading the code."
     },
     "prompts/brainstorm": {
@@ -110,22 +110,22 @@
     },
     "prompts/bug-fix": {
       "from": "opencastle",
-      "sha": "8ece6cb205bd",
+      "sha": "87b323e95eb2",
       "description": "Fix a bug in this session: reproduce it, find the root cause, fix it with a regression test, verify it, and open a pull request."
     },
     "prompts/convoy": {
       "from": "opencastle",
-      "sha": "5084790263af",
+      "sha": "09b218956da3",
       "description": "Plan work as a convoy — tasks that agents run in parallel, each in its own git worktree, merged onto one branch — with the experimental convoy engine, and hand the plan over to run."
     },
     "prompts/create-skill": {
       "from": "opencastle",
-      "sha": "c78b281ffc04",
+      "sha": "0e27938b500b",
       "description": "Scaffold new skill file with proper frontmatter, structure, registration. Use when adding new domain skill to AI configuration."
     },
     "prompts/implement-feature": {
       "from": "opencastle",
-      "sha": "f58fd0322e55",
+      "sha": "6d3af20eaa69",
       "description": "Implement a feature or change in this session — a roadmap item or a small follow-up: understand it, plan it to its size, build it with tests, verify it, have it reviewed, and open a pull request."
     },
     "prompts/resolve-pr-comments": {
@@ -165,7 +165,7 @@
     },
     "skills/fast-review": {
       "from": "opencastle",
-      "sha": "77e4086b8570",
+      "sha": "b5ee55996673",
       "description": "One independent reviewer checks a change against its acceptance criteria and answers PASS or FAIL before it is accepted. Use before accepting delegated work, before delivering a change, or when someo…"
     },
     "skills/frontend-design": {
@@ -185,12 +185,12 @@
     },
     "skills/nextjs-framework": {
       "from": "plugin:nextjs",
-      "sha": "51083f871f70",
+      "sha": "1dbf4ce937c9",
       "description": "Next.js App Router conventions, server and client components, data fetching, caching and route protection, by Next version. Use when building or debugging a Next.js app, its caching, middleware/proxy…"
     },
     "skills/nx-workspace": {
       "from": "plugin:nx",
-      "sha": "8321c2308ab7",
+      "sha": "9358e6b7cc8e",
       "description": "Nx workspace rules: running targets, affected commands, generators, project.json and the Nx MCP tools. Use when running or generating anything in an Nx monorepo, editing project.json, or reading its …"
     },
     "skills/panel-majority-vote": {
@@ -215,7 +215,7 @@
     },
     "skills/self-improvement": {
       "from": "opencastle",
-      "sha": "93e1fbde68fd",
+      "sha": "9eb048554286",
       "description": "Keeps the team's memory: where what you learned goes (your memory, shared with the team when it is about the project, a lesson in .opencastle/lessons/, or a team skill for a procedure), and how lesso…"
     },
     "skills/seo-patterns": {
@@ -243,6 +243,11 @@
       "sha": "867b81e93bf6",
       "description": "Type design in TypeScript: discriminated unions, branded types, narrowing, exhaustiveness and boundary validation. Use when modelling domain types, tightening strictness or generics, removing `as` ca…"
     },
+    "skills/unit-specs": {
+      "from": "opencastle",
+      "sha": "1b9fb272a071",
+      "description": "How to work on code that has a SPEC.md: the spec changes before the code, another session writes the acceptance tests, and a rebuild keeps everything but src/. Use when the code you are about to chan…"
+    },
     "skills/unslop": {
       "from": "opencastle",
       "sha": "3368351cec04",
@@ -250,7 +255,7 @@
     },
     "skills/validation-gates": {
       "from": "opencastle",
-      "sha": "843b702a79f2",
+      "sha": "dcaf8e0e5d0b",
       "description": "The checks a change passes before it is done or merged: secrets, the project's tests, lint and build, size, new dependencies, the browser for UI, the acceptance criteria, review, regression and a smo…"
     },
     "skills/vitest-testing": {
@@ -349,8 +354,8 @@
     }
   },
   "context": {
-    "tokens": 6063,
-    "instructions": 3521,
-    "index": 2542
+    "tokens": 6207,
+    "instructions": 3556,
+    "index": 2651
   }
 }

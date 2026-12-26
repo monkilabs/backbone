@@ -1,6 +1,6 @@
 # Lesson Categories & Severity
 
-The values `npx opencastle lesson` accepts. Anything else is refused.
+The values `npx -y opencastle@1.21.0 lesson` accepts. Anything else is refused.
 
 ## Categories
 
@@ -29,7 +29,7 @@ The values `npx opencastle lesson` accepts. Anything else is refused.
 
 ## What a lesson file looks like
 
-`npx opencastle lesson` writes `.opencastle/lessons/<id>.md`:
+`npx -y opencastle@1.21.0 lesson` writes `.opencastle/lessons/<id>.md`:
 
 ```markdown
 ---
