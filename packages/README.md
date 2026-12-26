@@ -16,7 +16,7 @@ backbone's npm package does not ship them.
 | [`@monkilabs/places`](places/README.md) | One model of a place, and the rules of an import that never undoes a correction |
 | [`@monkilabs/repo-tools`](repo-tools/README.md) | The scripts an Nx repository runs in CI and its git hooks |
 | [`@monkilabs/throwaway-email`](throwaway-email/README.md) | Refuse throwaway email addresses at sign-up |
-| [`@monkilabs/turnstile`](turnstile/README.md) | Check a Cloudflare Turnstile token on the server, and tell visitors apart |
+| [`@monkilabs/turnstile`](turnstile/README.md) | Check a Cloudflare Turnstile token on the server, show the widget in React, and tell visitors apart |
 
 ## Check a change
 

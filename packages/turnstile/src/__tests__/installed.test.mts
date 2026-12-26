@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -41,6 +41,14 @@ beforeAll(() => {
   run('npm', ['install', '--no-audit', '--no-fund', '--offline', path.join(temp, tarball)]);
   installed = path.join(app, 'node_modules', '@monkilabs', 'turnstile');
 }, 120_000);
+
+/** React, which an app that shows the widget has. */
+function addReact(): void {
+  mkdirSync(path.join(app, 'node_modules', '@types'), { recursive: true });
+  for (const name of ['react', '@types/react', 'csstype']) {
+    symlinkSync(path.join(PACKAGE, 'node_modules', name), path.join(app, 'node_modules', name));
+  }
+}
 
 afterAll(() => {
   if (temp) rmSync(temp, { recursive: true, force: true });
@@ -87,6 +95,31 @@ it.each([
   const compilerOptions = { ...options, target: 'es2022', lib: ['es2022', 'dom'], strict: true, noEmit: true, types: [], skipLibCheck: false };
   writeFileSync(path.join(app, 'tsconfig.json'), JSON.stringify({ compilerOptions, files: [file] }));
   run(process.execPath, [TSC, '-p', '.']);
+});
+
+it('has the widget for an app with React, marked as a client module', () => {
+  addReact();
+  expect(node('react.cjs', `console.log(JSON.stringify(Object.keys(require('@monkilabs/turnstile/react')).sort()));`)).toEqual(['TurnstileWidget', 'useTurnstile']);
+  // A Next.js server component may import it only with this among the first statements.
+  expect(readFileSync(path.join(installed, 'dist', 'react.js'), 'utf8')).toMatch(/^("use strict";\s*)?'use client';/);
+
+  writeFileSync(
+    path.join(app, 'form.tsx'),
+    `import { TurnstileWidget, useTurnstile, type Turnstile } from '@monkilabs/turnstile/react';
+     export function Form({ siteKey }: { siteKey: string | undefined }) {
+       const check: Turnstile = useTurnstile(siteKey);
+       return <form onSubmit={() => check.renew()}><TurnstileWidget check={check} theme="light" /><button disabled={!check.ready}>{check.problem}</button></form>;
+     }\n`,
+  );
+  for (const options of [
+    { module: 'esnext', moduleResolution: 'bundler' },
+    { module: 'nodenext', moduleResolution: 'nodenext' },
+    { module: 'commonjs', moduleResolution: 'node10' },
+  ]) {
+    const compilerOptions = { ...options, target: 'es2022', lib: ['es2022', 'dom'], jsx: 'react-jsx', strict: true, noEmit: true, types: [], skipLibCheck: true };
+    writeFileSync(path.join(app, 'tsconfig.json'), JSON.stringify({ compilerOptions, files: ['form.tsx'] }));
+    run(process.execPath, [TSC, '-p', '.']);
+  }
 });
 
 it('needs only Web APIs, as in Convex or an edge function', async () => {

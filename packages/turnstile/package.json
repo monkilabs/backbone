@@ -1,7 +1,7 @@
 {
   "name": "@monkilabs/turnstile",
-  "version": "1.0.1",
-  "description": "Check a Cloudflare Turnstile token on the server, with an answer for every way it can go wrong, and tell one visitor behind Cloudflare from another",
+  "version": "1.1.0",
+  "description": "Cloudflare Turnstile: check a token on the server, with an answer for every way it can go wrong, show the widget in React, and tell one visitor behind Cloudflare from another",
   "type": "commonjs",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
@@ -10,7 +10,18 @@
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
     },
+    "./react": {
+      "types": "./dist/react.d.ts",
+      "default": "./dist/react.js"
+    },
     "./package.json": "./package.json"
+  },
+  "typesVersions": {
+    "*": {
+      "react": [
+        "./dist/react.d.ts"
+      ]
+    }
   },
   "sideEffects": false,
   "scripts": {
@@ -19,8 +30,22 @@
     "test": "vitest run",
     "prepublishOnly": "npm run build"
   },
+  "peerDependencies": {
+    "react": "^18.0.0 || ^19.0.0"
+  },
+  "peerDependenciesMeta": {
+    "react": {
+      "optional": true
+    }
+  },
   "devDependencies": {
+    "@testing-library/react": "^16.3.3",
     "@types/node": "^22.20.7",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "jsdom": "^29.1.1",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
     "typescript": "^5.0.0",
     "vitest": "^4.1.12"
   },
