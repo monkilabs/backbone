@@ -96,7 +96,7 @@ async function submit(form: FormData) {
 | `token` | What to send. Null until the widget gives one, and again once it expired |
 | `ready` | The form can be sent: there is a token, or no widget |
 | `renew()` | Drops the token and resets the widget. A token works once, and the widget does not know that it was used: call this after every submission the form stays open for |
-| `problem` | Why no token came: `script-failed` (offline, or a blocker), `render-failed` (Cloudflare refused the site key or the `action` as written), `unsupported` (the browser), or [Cloudflare's code](https://developers.cloudflare.com/turnstile/troubleshooting/client-side-errors/error-codes/). Null once a token comes. Show it, with a button that calls `renew()`, which also loads a script that failed: or the visitor has a form that cannot be sent |
+| `problem` | Why no token came: `script-failed` (offline, or a blocker), `render-failed` (Cloudflare refused the site key or the `action` as written; its message is in the console), `unsupported` (the browser), or [Cloudflare's code](https://developers.cloudflare.com/turnstile/troubleshooting/client-side-errors/error-codes/). Null once a token comes. Show it, with a button that calls `renew()`, which also loads a script that failed: or the visitor has a form that cannot be sent |
 | `enabled` | False without a site key |
 
 **Without a site key the check is off**: no script, no widget, and `ready` is true

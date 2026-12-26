@@ -154,7 +154,7 @@ export function TurnstileWidget({ check, theme = 'auto', language = 'auto', acti
       try {
         api = await loadScript();
       } catch {
-        failed(SCRIPT_FAILED);
+        if (!gone) failed(SCRIPT_FAILED);
         return;
       }
       // Two calls can wait for one script: the second finds the first one's widget.
@@ -180,8 +180,9 @@ export function TurnstileWidget({ check, theme = 'auto', language = 'auto', acti
           },
           'unsupported-callback': () => failed(UNSUPPORTED),
         });
-      } catch {
-        // It throws on a parameter it does not take, such as an action with a space.
+      } catch (error) {
+        // It throws on a parameter it does not take, such as an action with a space. Its message says which one.
+        console.error(error);
       }
       if (!widgetId) failed(RENDER_FAILED);
     };

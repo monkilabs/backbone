@@ -204,15 +204,24 @@ it('goes on and off with the site key', async () => {
   expect(state()).toEqual({ enabled: false, token: null, ready: true, problem: null });
 });
 
+it('reports no trouble on a form that went off before the script failed', async () => {
+  const { rerender } = render(<Form siteKey="key" />);
+  rerender(<Form />);
+  await arrives('error');
+  expect(state()).toEqual({ enabled: false, token: null, ready: true, problem: null });
+});
+
 it.each([
   ['throws', () => { throw new Error('Invalid input for parameter "action"'); }],
   ['gives no widget', () => undefined],
-])('says that Cloudflare refused to make the widget when it %s, and tries again on renew', async (_how, refuse) => {
+])('says that Cloudflare refused to make the widget when it %s, and tries again on renew', async (how, refuse) => {
+  const log = vi.spyOn(console, 'error').mockImplementation(() => {});
   render(<Form siteKey="key" />);
   const make = cf.api.render;
   cf.api.render = refuse as unknown as typeof make;
   await arrives('load');
   expect(state()).toMatchObject({ ready: false, problem: 'render-failed' });
+  expect(log.mock.calls.flat().map(String)).toEqual(how === 'throws' ? ['Error: Invalid input for parameter "action"'] : []);
 
   cf.api.render = make;
   await act(async () => form.renew());
