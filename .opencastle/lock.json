@@ -1,7 +1,7 @@
 {
   "$comment": "Written by opencastle sync — do not edit. Change .opencastle/ (or a baseline) and run sync; opencastle review explains a change.",
   "lockfileVersion": 1,
-  "opencastle": "1.21.0",
+  "opencastle": "1.22.0",
   "targets": [
     "claude-code"
   ],
@@ -20,7 +20,7 @@
     {
       "id": "opencastle",
       "kind": "core",
-      "version": "1.21.0"
+      "version": "1.22.0"
     },
     {
       "id": "project",
@@ -100,7 +100,7 @@
     },
     "prompts/bootstrap-customizations": {
       "from": "opencastle",
-      "sha": "ebe30135c630",
+      "sha": "0d568ef644dd",
       "description": "Completes the .opencastle/ project files on an existing codebase: checks what opencastle init read from the code, and fills in the \"Still to describe\" list at the end of each file by reading the code."
     },
     "prompts/brainstorm": {
@@ -115,12 +115,12 @@
     },
     "prompts/convoy": {
       "from": "opencastle",
-      "sha": "09b218956da3",
+      "sha": "823a5bcae016",
       "description": "Plan work as a convoy — tasks that agents run in parallel, each in its own git worktree, merged onto one branch — with the experimental convoy engine, and hand the plan over to run."
     },
     "prompts/create-skill": {
       "from": "opencastle",
-      "sha": "0e27938b500b",
+      "sha": "55db7b5834d6",
       "description": "Scaffold new skill file with proper frontmatter, structure, registration. Use when adding new domain skill to AI configuration."
     },
     "prompts/implement-feature": {
@@ -215,7 +215,7 @@
     },
     "skills/self-improvement": {
       "from": "opencastle",
-      "sha": "9eb048554286",
+      "sha": "8d8d85b9a434",
       "description": "Keeps the team's memory: where what you learned goes (your memory, shared with the team when it is about the project, a lesson in .opencastle/lessons/, or a team skill for a procedure), and how lesso…"
     },
     "skills/seo-patterns": {
@@ -245,7 +245,7 @@
     },
     "skills/unit-specs": {
       "from": "opencastle",
-      "sha": "1b9fb272a071",
+      "sha": "a5e86cd21831",
       "description": "How to work on code that has a SPEC.md: the spec changes before the code, another session writes the acceptance tests, and a rebuild keeps everything but src/. Use when the code you are about to chan…"
     },
     "skills/unslop": {

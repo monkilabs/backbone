@@ -65,5 +65,5 @@ export const TEMPLATE_VERSIONS = {
   // than a version of their own. Raise it by hand to the release
   // `npm view opencastle version` prints; a generated repo's Dependabot then
   // moves its own copy, still exact (versioning-strategy: increase).
-  opencastle: '1.21.0',
+  opencastle: '1.22.0',
 } as const;

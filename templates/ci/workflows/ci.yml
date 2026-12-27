@@ -112,7 +112,7 @@ jobs:
       # a second, so it does not go through `nx affected`, and passes a repository
       # that has none.
       - name: Check specs against their tests
-        uses: monkilabs/.github/actions/spec-check@236a66979d595e39a6fed6fa54e6b41fa4cdb026 # monkilabs/.github#14
+        uses: monkilabs/.github/actions/spec-check@413e7e1b5a56152deab8d744f68fce7a2a8f366f # monkilabs/.github#19
 
       # Warns when a unit's record is blank, and when one AI session wrote both a
       # unit's code and its acceptance tests, which then prove little. The
@@ -122,7 +122,7 @@ jobs:
       # continue-on-error.
       - name: Report on the unit records
         continue-on-error: true
-        uses: monkilabs/.github/actions/unit-record@df6b60b833af5954e631a6ef333874f454630f0e # monkilabs/.github#17
+        uses: monkilabs/.github/actions/unit-record@413e7e1b5a56152deab8d744f68fce7a2a8f366f # monkilabs/.github#19
         with:
           mode: report
 

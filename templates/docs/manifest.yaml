@@ -1,17 +1,31 @@
 # Which version of the manifesto for LLM-driven development this project
-# follows, and its own choices. Agents and tools look for this file.
-manifesto: "0.4"
-language: typescript   # a second language needs a decision record
+# follows, and its own choices. Agents and tools look for this file, and a
+# person approves every change to it.
+manifesto: "0.5"
+language: typescript   # the default, from its decision record; a second one needs a record too
 
 # The last time a unit's code was deleted and written again by a session that
 # never saw the old one: { unit: area.unit-name, date: 2027-01-31, passed: true }.
-# Do the first one early, while there are few units.
+# Do the first one early, while there are few units. One that failed counts too,
+# because what it found goes into the spec.
 last_rebuild: null
 
-# A rule this project does not follow, or cannot check yet. An empty list says
-# that every rule holds. Each entry needs all four fields.
+# What this project does not follow, or cannot check yet: a `rule` of the
+# manifesto, for the whole project or only for the `units` you name, or a `gate`
+# nobody has built yet, one or several. Each entry needs an owner, a reason and
+# an end date. An empty list says that everything holds, so before the first
+# unit is merged, put in the first entry below: a fresh scaffold has none of
+# those gates.
+#   - gate: >-
+#       Spec moves along, Neutral specs, Fails first, Rebuild drill, Stray code, Generated files,
+#       Duplication and dead code, Sourced facts, Review, Held-out tests, Rebuilt unit, Stored data, Approval,
+#       Rendered result, Mutation score, Contract break, New dependency, Speed and size, the nightly score
+#     owner: jana
+#     reason: Not built yet. We add one a week, and delete its name here.
+#     until: 2027-06-30
 #   - rule: 8
 #     owner: jana
 #     reason: The acceptance tests came from the session that wrote the code.
 #     until: 2027-03-31
+#     units: [shop.basket]
 exceptions: []

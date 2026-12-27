@@ -7,14 +7,16 @@ depends_on: []
 
 # {{title}}
 
+<!-- A low-risk unit needs no more than this. Before anybody rebuilds it, it gets the spec and the
+     tests of a standard one. -->
+
 ## Purpose
 
 OPEN: who needs this, and what can they do with it?
 
-## Way in
-
-OPEN: how does somebody get here from the start page? Delete this section if nobody opens it themselves.
-
 ## Stored data
 
-OPEN: what does it keep, where, under which name and in what form? Write "Nothing." when it keeps nothing.
+OPEN: what does it keep, where, under which name and in what form?
+
+<!-- Delete this section when it keeps nothing. When it keeps something, add
+     "- {{prefix}}-1  Data that the last release stored can still be read." and a test in acceptance/. -->

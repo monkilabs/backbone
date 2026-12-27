@@ -3,5 +3,5 @@
 // write them from the spec, without reading src/. Each title starts with the ID
 // of the requirement it proves.
 describe('{{id}}', () => {
-  it.todo('{{prefix}}-1 …');
+  it.todo('{{prefix}}-2 …');
 });

@@ -6,7 +6,8 @@ beside its code. Update a document in the pull request that makes it untrue.
 | Doc | What it holds | Changes when |
 |---|---|---|
 | [HLD.md](HLD.md) | High-level design: who it is for, the parts, the main flows | A part or a service is added or removed |
-| [LLD.md](LLD.md) | Low-level design: the data model, rules that always hold, flows across units | One of those changes |
+| [LLD.md](LLD.md) | Low-level design: the data model, and rules that must hold across units | One of those changes |
+| `flows/` | The way a user takes through several units, as requirements with IDs | A step changes |
 <!-- >>> adrs -->
 | [architecture/](architecture/) | Decision records: what we chose, why, and what we rejected | Never: a new record replaces an old one |
 <!-- <<< adrs -->

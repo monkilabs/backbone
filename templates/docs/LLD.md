@@ -1,7 +1,7 @@
 # {{projectName}} — Low-Level Design
 
-> Skeleton — hold only what no single unit can tell you: the data model, rules
-> that always hold, and flows across units. What one unit does belongs in its
+> Skeleton — hold only what no single unit can tell you: the data model, and
+> rules that must hold across units. What one unit does belongs in its
 > `SPEC.md`; how its code works today belongs in the code.
 
 ## 1. Data model
@@ -30,9 +30,9 @@ keeps in the visitor's browser), who writes it, and what every reader may assume
 
 ## 2. Flows across units
 
-One subsection per flow that no unit owns alone: which units it passes through,
-in what order, and what happens when a step fails. A flow with requirements of
-its own gets a spec in `docs/flows/`.
+A flow that no unit owns alone gets a spec in `docs/flows/`: which units it
+passes through, in what order and what happens when a step fails, as requirements
+with IDs. Its tests are browser tests. List the flows here.
 
 ## 3. Frontend architecture
 

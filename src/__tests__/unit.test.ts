@@ -41,39 +41,37 @@ describe('backbone unit', () => {
 
     const spec = read(`${PATH}/SPEC.md`);
     expect(spec).toMatch(/^---\nid: features\.password-reset\nrisk: critical\nowner: identity team\ndepends_on: \[\]\n---\n\n# Password reset\n/);
-    expect(spec).toMatch(/^- PWR-1 {2}/m);
-    expect(read(`${PATH}/acceptance/password-reset.test.ts`)).toContain("it.todo('PWR-1 …')");
+    for (const id of ['PWR-1', 'PWR-2', 'PWR-3']) expect(spec).toMatch(new RegExp(`^- ${id} {2}`, 'm'));
+    expect(read(`${PATH}/acceptance/password-reset.test.ts`)).toContain("it.todo('PWR-2 …')");
     for (const file of filesIn(PATH)) expect(read(`${PATH}/${file}`), file).not.toContain('{{');
   });
 
-  it('records what made the unit, and leaves the rest to other tools', async () => {
+  it('leaves the record blank for the tools that fill it in', async () => {
     await unit(PATH);
-    const { version } = JSON.parse(readFileSync(new URL('../../package.json', import.meta.url), 'utf8')) as { version: string };
     expect(JSON.parse(read(`${PATH}/unit.json`))).toEqual({
       id: 'features.password-reset',
       spec: null,
-      built: { model: null, tool: null, date: null, generator: `@monkilabs/backbone@${version}`, edited_by_hand: null },
+      built: { model: null, tool: null, date: null },
       acceptance_tests_by: null,
       strength: null,
       parts: { tests: null, requirements: null, production: null, structure: null, rebuild: null },
     });
   });
 
-  it('asks a low-risk unit for a purpose and a contract only', async () => {
+  it('asks a low-risk unit only what it is for and what it stores', async () => {
     expect(await unit('apps/web/src/about', '--risk', 'low')).toBe(0);
     expect(filesIn('apps/web/src/about')).toEqual(['SPEC.md', 'contract.ts', 'src/index.ts', 'unit.json']);
-    expect(read('apps/web/src/about/SPEC.md')).not.toContain('## Requirements');
+    expect(read('apps/web/src/about/SPEC.md').match(/^## .+$/gm)).toEqual(['## Purpose', '## Stored data']);
     expect(read('apps/web/src/about/SPEC.md')).toContain('risk: low');
   });
 
-  it('asks every unit how somebody gets to it, and what it stores', async () => {
+  it('asks how somebody gets to a unit, and what each one stores', async () => {
     await unit(PATH);
     await unit('apps/web/src/about', '--risk', 'low');
-    for (const path of [PATH, 'apps/web/src/about']) {
-      // `OPEN:` stops the merge until somebody has answered.
-      expect(read(`${path}/SPEC.md`), path).toMatch(/^## Way in\n\nOPEN: .*start page\?/m);
-      expect(read(`${path}/SPEC.md`), path).toMatch(/^## Stored data\n\nOPEN: /m);
-    }
+    // `OPEN:` stops the merge until somebody has answered.
+    expect(read(`${PATH}/SPEC.md`)).toMatch(/^## Way in\n\n- PR-1 {2}OPEN: .*start page\?/m);
+    for (const path of [PATH, 'apps/web/src/about']) expect(read(`${path}/SPEC.md`), path).toMatch(/^## Stored data\n\nOPEN: /m);
+    expect(read(`${PATH}/SPEC.md`)).toMatch(/^- PR-3 {2}Data that the last release stored can still be read\.$/m);
   });
 
   it('adds a unit around code that is already there, and leaves that code alone', async () => {
