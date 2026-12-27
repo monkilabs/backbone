@@ -65,7 +65,7 @@ Never copy real secret values into the example file.`,
   'docs-dir': `Create a docs/ scaffold: docs/README.md as the index, docs/architecture/ with an overview of the system's main components (derived from the actual code structure), and an ADR template (docs/architecture/adr-0001-<first-real-decision>.md) recording one decision this repo has actually made.
 Keep it truthful and short — structure over volume.`,
 
-  manifest: `Add a manifest.yaml at the root that says which version of the manifesto for LLM-driven development this repo follows:
+  manifest: `Add a manifest.yaml at the root that says which version of Sengu, the manifesto for rebuildable software, this repo follows:
 \`\`\`yaml
 manifesto: "0.5"
 language: typescript   # the repo's main language

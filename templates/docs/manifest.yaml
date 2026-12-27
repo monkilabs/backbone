@@ -1,4 +1,4 @@
-# Which version of the manifesto for LLM-driven development this project
+# Which version of Sengu, the manifesto for rebuildable software, this project
 # follows, and its own choices. Agents and tools look for this file, and a
 # person approves every change to it.
 manifesto: "0.5"
