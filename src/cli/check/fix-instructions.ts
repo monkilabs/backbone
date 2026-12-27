@@ -67,11 +67,11 @@ Keep it truthful and short — structure over volume.`,
 
   manifest: `Add a manifest.yaml at the root that says which version of the manifesto for LLM-driven development this repo follows:
 \`\`\`yaml
-manifesto: "0.4"
+manifesto: "0.5"
 language: typescript   # the repo's main language
 exceptions: []
 \`\`\`
-Ask the user before you add an exception: each one names a rule, an owner, a reason and an end date.`,
+Ask the user before you add an exception: each one names a rule or a missing gate, an owner, a reason and an end date.`,
 
   'agent-layer': `Add the agent layer with OpenCastle, which writes the skills, the instructions and a .mcp.json with the MCP servers this repo's stack uses.
 Where package.json pins \`opencastle\`, run \`npx --no opencastle init --yes\`. Where it does not, add it as a devDependency at an exact version first, so everyone's syncs write the same files.

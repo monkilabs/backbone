@@ -35,13 +35,16 @@ It writes:
   unit.json      who built it and how it scores; only tools write it
   src/           the code, and its own unit tests
 
+Everything but src/ is kept when the code is written again. Texts, translations
+and pictures belong in content/ and migrations in migrations/: add them yourself.
+
 In a folder that already has code, it adds the spec, contract, tests and record
 around that code. It never overwrites a file.
 
 Options:
   --risk critical|standard|low   What a failure would cost (default: standard).
-                                 A low-risk unit gets a purpose and a contract,
-                                 with no requirements or acceptance tests.
+                                 A low-risk unit says what it is for and what
+                                 it stores, and gets no acceptance tests.
   --owner <name>                 The person or team who answers for the unit
   --id <id>                      Default: from the path, such as
                                  features.password-reset
@@ -146,12 +149,6 @@ async function entriesIn(dir: string): Promise<string[]> {
   }
 }
 
-/** This package's name and version, recorded as what made the unit. */
-async function generatorName(): Promise<string> {
-  const { name, version } = JSON.parse(await readFile(join(ROOT, 'package.json'), 'utf8')) as { name: string; version: string };
-  return `${name}@${version}`;
-}
-
 /** Whether the unit's tests run under Vitest, from the nearest package.json that names a runner. */
 async function usesVitest(root: string, path: string): Promise<boolean> {
   const parts = path.split('/');
@@ -202,7 +199,7 @@ export async function createUnit(root: string, options: UnitOptions): Promise<Un
   const record = {
     id,
     spec: null,
-    built: { model: null, tool: null, date: null, generator: await generatorName(), edited_by_hand: null },
+    built: { model: null, tool: null, date: null },
     acceptance_tests_by: null,
     strength: null,
     parts: { tests: null, requirements: null, production: null, structure: null, rebuild: null },

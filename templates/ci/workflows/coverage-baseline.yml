@@ -151,4 +151,4 @@ jobs:
     permissions:
       contents: write
       pull-requests: read
-    uses: monkilabs/.github/.github/workflows/unit-record.yml@df6b60b833af5954e631a6ef333874f454630f0e # monkilabs/.github#17
+    uses: monkilabs/.github/.github/workflows/unit-record.yml@413e7e1b5a56152deab8d744f68fce7a2a8f366f # monkilabs/.github#19
