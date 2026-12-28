@@ -56,6 +56,14 @@
     "typescript": "^5.0.0",
     "vitest": "^4.1.12"
   },
+  "overrides": {
+    "@unleash/nextjs": {
+      "semver": "^7.8.6"
+    },
+    "cacache": {
+      "glob": "^14.0.6"
+    }
+  },
   "engines": {
     "node": ">=22"
   },

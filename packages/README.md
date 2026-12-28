@@ -40,10 +40,10 @@ cd packages/<name> && npm version <patch|minor|major> --no-git-tag-version
 
 CI refuses the pull request without it, and refuses a version that is not higher
 or not a plain `1.2.3`. It builds the package before and after the change and
-compares what an app would get: the files npm would pack, and `package.json` with
-its dependencies, their ranges and its install scripts. A change to tests,
-comments, the README, `devDependencies` or the lockfile needs no new version. The
-merge to `main` publishes each version npm does not have yet.
+compares what an app would get: the files npm would pack, and `package.json`
+with its dependencies, their ranges and its install scripts. A change to tests,
+comments, the README, `devDependencies`, `overrides` or the lockfile needs no
+new version. The merge to `main` publishes each version npm does not have yet.
 
 The same merge also releases backbone, as every merge does, and the commit type
 sets backbone's next version. Use `build(<name>):` for a change that is only in a

@@ -294,6 +294,13 @@ describe('Require a new version for a change to what it ships', () => {
     expect(r.out).toContain('ships what it shipped before');
   });
 
+  it('passes other overrides: npm reads them only in the package it installs, never in a dependency', () => {
+    const overrides = { yaml: { other: '^1.0.0' } };
+    const r = pullRequest({ ...INSTALLED, ...npmPackage('alpha', '1.0.0', { dependencies }) }, npmPackage('alpha', '1.0.0', { dependencies, overrides }));
+    expect(r.code, r.out).toBe(0);
+    expect(r.out).toContain('ships what it shipped before');
+  });
+
   it('passes a new package, and one the pull request does not touch', () => {
     const added = pullRequest(npmPackage('alpha'), npmPackage('beta'), 'beta');
     expect(added.code, added.out).toBe(0);
