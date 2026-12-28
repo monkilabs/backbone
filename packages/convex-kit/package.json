@@ -172,6 +172,21 @@
     "typescript": "^5.0.0",
     "vitest": "^4.1.12"
   },
+  "overrides": {
+    "@jest/reporters": {
+      "glob": "^14.0.6"
+    },
+    "jest-config": {
+      "glob": "^14.0.6"
+    },
+    "jest-runtime": {
+      "glob": "^14.0.6"
+    },
+    "test-exclude": {
+      "glob": "^14.0.6",
+      "minimatch": "^11.0.10"
+    }
+  },
   "engines": {
     "node": ">=22"
   },

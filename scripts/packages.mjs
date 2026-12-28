@@ -115,7 +115,8 @@ function plan(base) {
  * What an app gets from the package in `dir`, by path: the files its own
  * `files` names, after a build, as npm packs them. npm adds a README, a licence
  * and package.json to every package. The first two can wait for the next
- * version. Of package.json, only what an app never meets is left out. Its
+ * version. Of package.json, only what an app never meets is left out, `overrides`
+ * among it: npm reads them in the package it installs, not in a dependency. Its
  * dependencies count with their ranges: the ones tested here are the ones an app
  * should get, and dependabot.yml leaves a range alone while it still fits.
  */
@@ -128,7 +129,7 @@ function shipped(dir) {
     if (/^(readme|licen[cs]e)(\.[a-z]+)?$/i.test(file)) continue;
     files.set(file, `${mode} ${readFileSync(path.join(dir, file), 'base64')}`);
   }
-  const { version, devDependencies, scripts = {}, ...seen } = manifest(dir);
+  const { version, devDependencies, overrides, scripts = {}, ...seen } = manifest(dir);
   // The scripts npm runs in an app that installs the package.
   const { preinstall, install, postinstall } = scripts;
   return files.set('package.json', JSON.stringify({ ...seen, scripts: { preinstall, install, postinstall } }));
