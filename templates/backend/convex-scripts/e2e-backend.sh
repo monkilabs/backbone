@@ -86,6 +86,10 @@ attempts="${E2E_BACKEND_ATTEMPTS:-3}"
 for attempt in $(seq 1 "$attempts"); do
   # `convex dev` owns the local backend process, so it keeps running (in the
   # background, for the rest of the job) rather than using --once.
+  # The log is emptied here first: the redirect below runs in the background
+  # process, so the first read could come before the file exists, or still find
+  # the last attempt's error in it.
+  : >"$log"
   nohup env "${no_inherited_deployment[@]}" CONVEX_AGENT_MODE=anonymous \
     npx convex dev --local-cloud-port "$port" --local-site-port "$site_port" --typecheck disable --tail-logs disable \
     >"$log" 2>&1 &
