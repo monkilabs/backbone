@@ -56,9 +56,7 @@ bin/cli.mjs → dist/cli/index.js main()
        mkdtemp dir, then rename it to ./<name> (no partial output on failure)
 ```
 
-Generator order in `create.ts` is a contract — later generators read what earlier ones wrote: monorepo (creates root `package.json`) → framework, mobile, packages → backend (mutates root `package.json`) → shared libs (fullstack preset only) → CMS → e2e → Vitest (Turborepo/Astro) → deployment → Stripe → Sentry → env setup → GitHub Actions (always) → docs → README (always) → the web app's own name (`--app-name`: every generator writes `apps/web`, and `app-name.ts` renames it) → Turborepo cleanup. The CLI makes no network calls; it only reads `templates/` and writes files. The one exception is `--setup-db`, on request and after the scaffold is written: `src/cli/setupDb.ts` runs `npm install` and the new project's `npm run db:setup` (`templates/backend/convex-scripts/db-setup.mjs`).
-
-Versions used in more than one place live in `src/cli/versions.ts` (`TEMPLATE_VERSIONS`); `versions.test.ts` keeps `templates/nx/package.json` in agreement, and `backbone check` compares an existing repo with them.
+The order of the generators in `create.ts` is a contract, and versions used in more than one place live in `src/cli/versions.ts`: `.claude/rules/cli-pipeline.md`, which loads with the files it covers. The CLI makes no network calls, but for `--setup-db` on request.
 
 ## Tech Stack
 
@@ -94,12 +92,7 @@ What every change needs, from a fresh clone to done. It is derived from `package
 
 - **Setup:** `npm ci`, on Node 22, the version every workflow runs this repo's code on and the major of the `engines` floor in `package.json`. An Nx scaffold asks for a newer one (`templates/nx/package.json`): use Node 24 to install and test one. There is no `prepare` script and nothing else to install.
 - **Done check:** `npm run verify:workflow-shells && npx tsc --noEmit && npm test`. A change is done when this passes. It is the `check` job of `ci.yml`, step for step, and `publish.yml` runs the typecheck and the tests again before it publishes. It needs no environment values and no build. A change to a package under `packages/` has its own as well, the `check` job of `packages.yml`: `cd packages/<name> && npm ci && npm run typecheck && npm test`, on Node 22 and 24.
-- **What CI runs beyond it:**
-  - `scaffold-smoke.yml` builds and packs the CLI, scaffolds from the tarball, then installs, lints, type-checks, tests and builds the result; the `fullstack` and `static-site` variants also run their web E2E. A change under `src/`, `templates/`, `bin/` or `assets/` runs all seven variants, any other change one (`docs/scaffold-smoke.md`). To run one by hand: `.opencastle/stack/testing-config.md`, *Primary Test App*.
-  - `secret-scan.yml` scans every pull request and every push to `main`, and the full history weekly.
-  - `ci.yml` and the smoke test skip drafts, and pull requests that change only docs and agent files.
-  - `packages.yml` runs for changes under `packages/`, for the packages they touch, and refuses one that changes what a package ships without a new version. After a merge it publishes each version npm lacks. It pushes no tag and no commit: `publish.yml` counts from the newest tag, and its header says what a second release commit would break. A new package needs no change to it (`packages/README.md`).
-  - A merge to `main` publishes: `publish.yml` runs on every push to `main` but its own release commit, with no path filter. The commit subjects since the last tag set the bump: `feat` a minor, `!` right after an unscoped type (`feat!:`) a major, anything else a patch, so a `docs:` merge publishes a patch. It tests and builds, pushes a release commit and tag, publishes to npm and creates a GitHub release.
+- **What CI runs beyond it:** a scaffold built from the packed CLI (`scaffold-smoke.yml`: all seven variants when `src/`, `templates/`, `bin/` or `assets/` change, else one), the packages a change touches (`packages.yml` refuses one that changes what a package ships without a new version), and a secret scan. `ci.yml` and the smoke test skip drafts, and changes to docs and agent files only. A merge to `main` publishes: `feat` a minor, `feat!:` a major, anything else a patch, a `docs:` merge included. What each does: `.opencastle/stack/deployment-config.md`, *What CI runs beyond the done check*.
 - **Secrets:** this repo's code reads no secret and no env file, so there is no local file to fill in. The real value is one GitHub Actions repository secret, `ALERT_WEBHOOK_URL`, where the weekly secret scan reports a failure. Never read, print or set it. `publish.yml` publishes to npm with trusted publishing, the run's own OIDC token, so no npm token is stored. The package is public and every merge publishes it, so a real value in a file it ships (`files` in `package.json`) is public within minutes.
 - **Hands off:**
   - `main`, the version and releases. Every change goes through a branch and a pull request, and its commit type sets the next version. Never run `npm version`, `npm publish`, `git tag` or `gh release`, or edit `version` in `package.json`: `publish.yml` does all of it after a merge. The versions to raise by hand are those of the packages under `packages/`, with `npm version <bump> --no-git-tag-version` in the package's directory. `node scripts/packages.mjs publish-new` publishes: it is the owner's.
@@ -140,7 +133,7 @@ No HTTP routes. CLI commands: `backbone <name> [flags]` scaffolds; `backbone che
 | E2E templates | playwright-testing | `templates/apps/web-e2e/`, `templates/apps/mobile-e2e/`, `src/cli/generators/playwright.ts` |
 | Email template | resend-email | `templates/packages/email/`, `templates/backend/convex/ResendOTP*.ts`, `email.ts` |
 | The packages under `packages/` | typescript-best-practices, testing-workflow | `packages/`, `scripts/packages.mjs`, `.github/workflows/packages.yml` |
-| This repo's CI + release | github-platform | `.github/workflows/`, `.github/dependabot.yml`, `scripts/verify-workflow-shells.mjs` |
+| This repo's CI + release | github-platform | `.opencastle/stack/deployment-config.md`, `.github/workflows/`, `.github/dependabot.yml`, `scripts/verify-workflow-shells.mjs` |
 | Generated CI/CD + deploy seam | deployment-infrastructure | `templates/ci/`, `src/cli/generators/github-actions.ts`, `dokku.ts` |
 
 ---
