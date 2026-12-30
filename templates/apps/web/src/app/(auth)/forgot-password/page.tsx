@@ -87,7 +87,7 @@ export default function ForgotPasswordPage() {
       title="Forgot Password"
       description="Enter your email to receive a password reset code."
     >
-      <form noValidate onSubmit={handleSubmit(onSubmit)}>
+      <form method="post" noValidate onSubmit={handleSubmit(onSubmit)}>
         {error && <FormAlert type="error" message={error} />}
         <Input
           label="Email"
@@ -163,7 +163,7 @@ function ResetCodeStep({ email, onChangeEmail }: { email: string; onChangeEmail:
       title="Reset Password"
       description="Enter the code from the email and choose a new password."
     >
-      <form noValidate onSubmit={handleSubmit(onSubmit)}>
+      <form method="post" noValidate onSubmit={handleSubmit(onSubmit)}>
         {error ? (
           <FormAlert type="error" message={error} />
         ) : (

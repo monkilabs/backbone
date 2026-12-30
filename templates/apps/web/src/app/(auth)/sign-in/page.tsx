@@ -124,7 +124,7 @@ export default function SignInPage() {
         title="Verify Email"
         description={`Enter the code we sent to ${email}.`}
       >
-        <form noValidate onSubmit={onVerify}>
+        <form method="post" noValidate onSubmit={onVerify}>
           {error && <FormAlert type="error" message={error} />}
           {notice && <FormAlert type="success" message={notice} />}
           <Input
@@ -159,7 +159,7 @@ export default function SignInPage() {
       title="Sign In"
       description="Welcome back! Enter your details to continue."
     >
-      <form noValidate onSubmit={handleSubmit(onSubmit)}>
+      <form method="post" noValidate onSubmit={handleSubmit(onSubmit)}>
         {error && <FormAlert type="error" message={error} />}
         <Input
           label="Email"

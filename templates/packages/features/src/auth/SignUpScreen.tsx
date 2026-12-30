@@ -98,7 +98,7 @@ export function SignUpScreen() {
 
   return (
     <AuthCard title={t('signUp')} description={t('createAccount')}>
-      <form noValidate onSubmit={handleSubmit(onSubmit)}>
+      <form method="post" noValidate onSubmit={handleSubmit(onSubmit)}>
         {error && <FormAlert type="error" message={authError(error)} />}
         {/* Autofill purposes (WCAG 1.3.5); new-password lets a password
             manager offer a strong one and save it. */}

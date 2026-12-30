@@ -208,6 +208,12 @@ export default [
           selector: "CallExpression[callee.property.name='catch'] > FunctionExpression[params.length=0]",
           message: "Don't discard the error. Accept it — `.catch((error) => …)` — and handle it, log it, or say why it is safe to ignore.",
         },
+        // A form works before the page's scripts load, and then sends as plain
+        // HTML: by GET unless it says otherwise, with its fields in the address.
+        {
+          selector: 'JSXOpeningElement[name.name="form"]:not(:has(> JSXAttribute[name.name="method"]))',
+          message: 'Give the form a method: method="post", or method="get" for a search whose fields belong in the address.',
+        },
       ],
     },
   },
