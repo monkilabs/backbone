@@ -55,7 +55,9 @@ function brand(): Brand {
 
 /** A staging deployment writes to real inboxes, so its subjects say where they are from. */
 function marked(subject: string): string {
-  return /^https?:\/\/staging\./i.test(process.env.SITE_URL ?? '') ? `[staging] ${subject}` : subject;
+  // SITE_URL on a Convex deployment, NEXT_PUBLIC_SITE_URL in the web app.
+  const site = process.env.SITE_URL ?? process.env.NEXT_PUBLIC_SITE_URL ?? '';
+  return /^https?:\/\/staging\./i.test(site) ? `[staging] ${subject}` : subject;
 }
 
 /**

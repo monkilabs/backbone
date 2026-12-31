@@ -2,10 +2,14 @@
 import { SAMPLES } from '../samples';
 import { passwordResetEmail, verificationCodeEmail, welcomeEmail } from '../templates';
 
-const siteUrl = process.env.SITE_URL;
-afterEach(() => {
-  if (siteUrl === undefined) delete process.env.SITE_URL;
-  else process.env.SITE_URL = siteUrl;
+const ownEnv = process.env;
+beforeEach(() => {
+  process.env = { ...ownEnv };
+  delete process.env.SITE_URL;
+  delete process.env.NEXT_PUBLIC_SITE_URL;
+});
+afterAll(() => {
+  process.env = ownEnv;
 });
 
 /** The first words in the body, hidden ones too: what an inbox list shows after the subject. */
@@ -62,10 +66,11 @@ describe.each(Object.keys(SAMPLES))('the %s email', (name) => {
     expect(text.trimEnd().endsWith(line)).toBe(true);
   });
 
-  it('says in its subject that it comes from staging', () => {
-    process.env.SITE_URL = 'https://example.com';
+  it.each(['SITE_URL', 'NEXT_PUBLIC_SITE_URL'])('says in its subject that it comes from staging, by %s', (variable) => {
+    process.env[variable] = 'https://example.com';
     const { subject } = build('en');
-    process.env.SITE_URL = 'https://staging.example.com';
+    expect(subject).not.toContain('staging');
+    process.env[variable] = 'https://staging.example.com';
     expect(build('en').subject).toBe(`[staging] ${subject}`);
   });
 });
