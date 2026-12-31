@@ -16,5 +16,6 @@ out/
 ios/
 android/
 coverage/
+tmp/
 test-results/
 playwright-report/

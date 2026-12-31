@@ -2,6 +2,7 @@ import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { vol } from 'memfs';
 import { join, dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { TEMPLATE_VERSIONS } from '../../cli/versions.js';
 
 vi.mock('node:fs', async () => {
   const { fs } = await import('memfs');
@@ -17,6 +18,7 @@ const TEMPLATE_DIR = resolve(dirname(__filename), '../../../templates/packages/e
 const OUT_DIR = '/test-output';
 
 const TEMPLATE_FILES = {
+  [join(OUT_DIR, 'package.json')]: JSON.stringify({ name: 'x', scripts: { build: 'b' }, devDependencies: { tsx: '^4.1.0' } }),
   [join(TEMPLATE_DIR, 'package.json')]: JSON.stringify({
     name: '{{scope}}/email',
     version: '0.0.1',
@@ -83,5 +85,17 @@ describe('generateEmailLib', () => {
       vol.readFileSync(join(OUT_DIR, 'packages', 'email', 'package.json'), 'utf8') as string,
     );
     expect(pkg.name).toBe('@cool-startup/email');
+  });
+
+  it('gives the root package.json the layout package and the preview script', async () => {
+    vol.fromJSON(TEMPLATE_FILES);
+    const { generateEmailLib } = await import('../../cli/generators/email-lib.js');
+    await generateEmailLib('my-project', OUT_DIR);
+
+    const pkg = JSON.parse(vol.readFileSync(join(OUT_DIR, 'package.json'), 'utf8') as string);
+    expect(pkg.dependencies).toEqual({ '@monkilabs/email-kit': TEMPLATE_VERSIONS.emailKit });
+    expect(pkg.scripts).toEqual({ build: 'b', 'emails:preview': 'tsx packages/email/preview.ts' });
+    // What the workspace pins stays.
+    expect(pkg.devDependencies).toEqual({ tsx: '^4.1.0' });
   });
 });

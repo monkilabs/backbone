@@ -417,7 +417,7 @@ function buildReadme(projectName: string, options: CliOptions): string {
       lines.push('  ui/           Shared UI components (with Storybook)');
     }
     if (packages.emailLib) {
-      lines.push('  email/        Email templates and Resend client');
+      lines.push('  email/        Email templates and Resend client (npm run emails:preview shows every email)');
     }
     if (packages.llmLib) {
       lines.push('  llm/          LLM client library');

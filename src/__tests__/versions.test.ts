@@ -36,6 +36,10 @@ describe('TEMPLATE_VERSIONS ↔ templates/nx/package.json consistency', () => {
     expect(pkg.devDependencies['typescript']).toBe(TEMPLATE_VERSIONS.typescript);
   });
 
+  it('tsx matches the workspace template', () => {
+    expect(pkg.devDependencies['tsx']).toBe(TEMPLATE_VERSIONS.tsx);
+  });
+
   // `backbone check` tells an existing repo it is behind by these.
   it.each([
     ['next', TEMPLATE_VERSIONS.next],

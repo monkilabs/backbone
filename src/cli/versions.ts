@@ -45,6 +45,9 @@ export const TEMPLATE_VERSIONS = {
   // (2.110 reports a 5xx as AuthRetryableFetchError). backbone's devDependency
   // matches, so its tests run the version generated apps install.
   supabaseJs: '^2.120.1',
+  // The layout of every email. backbone's devDependency matches, so its tests
+  // run the templates on the release generated apps install.
+  emailKit: '^1.0.0',
   next: '^16.0.0',
   react: '^19.0.0',
   tailwindcss: '^4.0.0',
@@ -57,6 +60,7 @@ export const TEMPLATE_VERSIONS = {
   astrojsCheck: '^0.9.0',
   vitest: '^4.0.0',
   typescript: '^5.0.0',
+  tsx: '^4.0.0',
   turbo: '^2.0.0',
   // EXACT, the one entry without a caret. `opencastle init` and `sync` write
   // files whose content changes between releases, so two people on different

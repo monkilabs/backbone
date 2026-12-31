@@ -107,7 +107,7 @@ Every prompt has a matching flag; any flag skips its prompt. `--preset` (or `--y
 | **E2E Testing** | Playwright, Cypress |
 | **Deployment** | Vercel, Netlify, Cloudflare, Dokku, GitHub Pages (a static export), None |
 | **Mobile** | Ionic + Capacitor, Expo, None |
-| **Packages** | UI library (React), Email library (Resend), LLM library |
+| **Packages** | UI library (React), Email library (Resend, laid out with [`@monkilabs/email-kit`](packages/email-kit/README.md)), LLM library |
 | **Payments** | Stripe, None |
 | **Observability** | Sentry, None |
 | **Languages** | `en` (default), or a list such as `en,cs` (Nx + Next.js) |

@@ -55,7 +55,7 @@ export const sendTransactionalEmail = internalAction({
 
     const locale = await ctx.runQuery(internal.email.getUserLocale, { userId });
 
-    const getTemplate = (): { subject: string; html: string } => {
+    const getTemplate = () => {
       switch (type) {
         case 'welcome':
           return welcomeEmail(data?.name ?? '', locale);
@@ -74,6 +74,7 @@ export const sendTransactionalEmail = internalAction({
       to: email,
       subject: template.subject,
       html: template.html,
+      text: template.text,
       apiKey,
       from,
       idempotencyKey,

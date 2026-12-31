@@ -1,9 +1,17 @@
 /** @jest-environment node */
+import { SAMPLES } from '../samples';
 import { passwordResetEmail, verificationCodeEmail, welcomeEmail } from '../templates';
 
-/** The body's first element, when it holds only text. */
-function firstBodyElement(html: string): string | undefined {
-  return /<body[^>]*>\s*(<[a-z0-9]+[^>]*>[^<]*<\/[a-z0-9]+>)/.exec(html)?.[1];
+const siteUrl = process.env.SITE_URL;
+afterEach(() => {
+  if (siteUrl === undefined) delete process.env.SITE_URL;
+  else process.env.SITE_URL = siteUrl;
+});
+
+/** The first words in the body, hidden ones too: what an inbox list shows after the subject. */
+function firstText(html: string): string | undefined {
+  const body = html.slice(html.indexOf('<body'));
+  return />\s*([^<\s][^<]*)</.exec(body)?.[1]?.trim();
 }
 
 describe.each([
@@ -18,19 +26,15 @@ describe.each([
   });
 
   // Inbox previews and phone notifications show the body's first text.
-  it('opens the body with a hidden line holding the code', () => {
-    const first = firstBodyElement(email.html);
-    expect(first).toMatch(/^<div style="display: none;[^"]*">[^<]*: 24681357<\/div>$/);
+  it('opens the body with a line holding the code', () => {
+    expect(firstText(email.html)).toMatch(/: 24681357/);
   });
 
-  it('sends a plain-text part that opens with the code, then its expiry', () => {
-    const [codeLine, expiry] = email.text.split('\n');
-    expect(codeLine).toMatch(/: 24681357$/);
-    expect(expiry).toMatch(/expires in 15 minutes/);
-  });
-
-  it('keeps the code in the HTML body as well', () => {
+  it('has the code and its expiry in the body and in the plain text', () => {
     expect(email.html.split('24681357')).toHaveLength(3);
+    expect(email.html).toContain('expires in 15 minutes');
+    expect(email.text).toMatch(/^24681357$/m);
+    expect(email.text).toContain('expires in 15 minutes');
   });
 
   it('falls back to English for a language it has no text for', () => {
@@ -39,10 +43,29 @@ describe.each([
 });
 
 describe('the welcome email', () => {
-  it('escapes the name it greets', () => {
-    const { subject, html } = welcomeEmail('<Ada>', 'en');
+  it('escapes the name it greets in the HTML, and leaves the plain text as it is', () => {
+    const { subject, html, text } = welcomeEmail('<Ada>', 'en');
     expect(subject).toBe('Welcome!');
     expect(html).toContain('Welcome, &lt;Ada&gt;!');
     expect(html).not.toContain('<Ada>');
+    expect(text).toContain('Welcome, <Ada>!');
+  });
+});
+
+describe.each(Object.keys(SAMPLES))('the %s email', (name) => {
+  const build = SAMPLES[name]!;
+
+  it('says who sends it at the end, in both versions', () => {
+    const line = `© ${new Date().getUTCFullYear()} {{projectName}}`;
+    const { html, text } = build('en');
+    expect(html).toContain(line);
+    expect(text.trimEnd().endsWith(line)).toBe(true);
+  });
+
+  it('says in its subject that it comes from staging', () => {
+    process.env.SITE_URL = 'https://example.com';
+    const { subject } = build('en');
+    process.env.SITE_URL = 'https://staging.example.com';
+    expect(build('en').subject).toBe(`[staging] ${subject}`);
   });
 });
