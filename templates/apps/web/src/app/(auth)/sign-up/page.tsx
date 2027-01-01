@@ -141,7 +141,7 @@ export default function SignUpPage() {
         title="Verify Email"
         description={`Enter the code we sent to ${email}.`}
       >
-        <form noValidate onSubmit={onVerify}>
+        <form method="post" noValidate onSubmit={onVerify}>
           {error && <FormAlert type="error" message={error} />}
           {notice && <FormAlert type="success" message={notice} />}
           <Input
@@ -176,7 +176,7 @@ export default function SignUpPage() {
       title="Sign Up"
       description="Create your account to get started."
     >
-      <form noValidate onSubmit={handleSubmit(onSubmit)}>
+      <form method="post" noValidate onSubmit={handleSubmit(onSubmit)}>
         {error && <FormAlert type="error" message={error} />}
         <div>
           <Input

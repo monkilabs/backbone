@@ -100,7 +100,7 @@ export function SignInScreen() {
 
   return (
     <AuthCard title={t('signIn')} description={t('welcomeBack')}>
-      <form noValidate onSubmit={handleSubmit(onSubmit)}>
+      <form method="post" noValidate onSubmit={handleSubmit(onSubmit)}>
         {error && <FormAlert type="error" message={authError(error)} />}
         {/* Autofill purposes, so browsers and password managers fill the
             form instead of the user typing it all (WCAG 1.3.5). */}

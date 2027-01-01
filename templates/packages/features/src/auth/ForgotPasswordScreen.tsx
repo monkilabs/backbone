@@ -95,7 +95,7 @@ export function ForgotPasswordScreen() {
 
   return (
     <AuthCard title={t('resetPassword')} description={t('forgotPasswordDescription')}>
-      <form noValidate onSubmit={handleSubmit(onSubmit)}>
+      <form method="post" noValidate onSubmit={handleSubmit(onSubmit)}>
         {error && <FormAlert type="error" message={authError(error)} />}
         <Input
           label={t('email')}
@@ -167,7 +167,7 @@ function ResetCodeStep({ email, onChangeEmail }: { email: string; onChangeEmail:
 
   return (
     <AuthCard title={t('resetPassword')} description={t('resetCodeDescription')}>
-      <form noValidate onSubmit={handleSubmit(onSubmit)}>
+      <form method="post" noValidate onSubmit={handleSubmit(onSubmit)}>
         {error ? (
           <FormAlert type="error" message={authError(error)} />
         ) : (

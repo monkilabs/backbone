@@ -205,6 +205,18 @@ describe('templates/nx/eslint.config.mjs rules', () => {
     expect(config).toContain("...storybook.configs['flat/recommended']");
   });
 
+  // A form works before the page's scripts load, and then sends as plain HTML.
+  it('requires a method on every form, and every template form has one', () => {
+    expect(config).toContain(
+      `selector: 'JSXOpeningElement[name.name="form"]:not(:has(> JSXAttribute[name.name="method"]))'`,
+    );
+    const forms = readdirSync(TEMPLATES, { recursive: true, encoding: 'utf8' })
+      .filter((file) => file.endsWith('.tsx') && !file.includes('node_modules'))
+      .flatMap((file) => [...read(file).matchAll(/<form\b(?:=>|[^>])*>/g)].map(([tag]) => `${file}: ${tag}`));
+    expect(forms.length).toBeGreaterThan(0);
+    expect(forms.filter((form) => !form.includes(' method="post"'))).toEqual([]);
+  });
+
   it('bans catch handlers that discard the error', () => {
     expect(config).toContain(
       "selector: \"CallExpression[callee.property.name='catch'] > ArrowFunctionExpression[params.length=0]\"",

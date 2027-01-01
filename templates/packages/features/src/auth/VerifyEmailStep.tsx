@@ -74,7 +74,7 @@ export function VerifyEmailStep({ email, onResend, onChangeEmail }: VerifyEmailS
 
   return (
     <AuthCard title={t('verifyEmail')} description={t('codeSentTo', { email })}>
-      <form noValidate onSubmit={onVerify}>
+      <form method="post" noValidate onSubmit={onVerify}>
         {error && <FormAlert type="error" message={authError(error)} />}
         {notice && <FormAlert type="success" message={notice} />}
         <Input
