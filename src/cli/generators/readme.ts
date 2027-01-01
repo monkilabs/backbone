@@ -417,7 +417,7 @@ function buildReadme(projectName: string, options: CliOptions): string {
       lines.push('  ui/           Shared UI components (with Storybook)');
     }
     if (packages.emailLib) {
-      lines.push('  email/        Email templates and Resend client');
+      lines.push('  email/        Email templates and Resend client (npm run emails:preview shows every email)');
     }
     if (packages.llmLib) {
       lines.push('  llm/          LLM client library');
@@ -672,6 +672,7 @@ function buildRichReadme(projectName: string, options: CliOptions, hasTranslatio
     '- Lint (typescript-eslint, react-hooks, jsx-a11y, module boundaries): `npm run lint`',
     '- E2E: `npx nx e2e web-e2e`' + (hasMobile ? ' / `npx nx e2e mobile-e2e`' : ''),
     ...(packages.uiLib ? ['- Storybook: `npx nx storybook ui`'] : []),
+    ...(packages.emailLib ? ['- See every email, light and dark: `npm run emails:preview`, then open `tmp/emails.html`'] : []),
     '- Project graph: `npx nx graph`',
     ...(multiLanguage
       ? ['- Translations: `npx nx run web:i18n-sync` (see [scripts/tolgee/README.md](scripts/tolgee/README.md))']
