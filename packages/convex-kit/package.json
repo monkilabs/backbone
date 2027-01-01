@@ -174,17 +174,20 @@
   },
   "overrides": {
     "@jest/reporters": {
-      "glob": "^14.0.6"
+      "glob": "^15.0.5"
     },
     "jest-config": {
-      "glob": "^14.0.6"
+      "glob": "^15.0.5"
     },
     "jest-runtime": {
-      "glob": "^14.0.6"
+      "glob": "^15.0.5"
     },
     "test-exclude": {
-      "glob": "^14.0.6",
-      "minimatch": "^11.0.10"
+      "glob": "^15.0.5",
+      "minimatch": "^11.0.25"
+    },
+    "convex": {
+      "ws": "^8.23.2"
     }
   },
   "engines": {
