@@ -27,6 +27,7 @@ const RESERVED_PROJECT_NAMES = new Set([
   'bin', 'tmp', 'temp', 'cache', 'coverage',
   'check', // subcommand
   'unit', // subcommand
+  'light', // subcommand
 ]);
 
 /** Returns true if the name passes the regex and is not a reserved name. */

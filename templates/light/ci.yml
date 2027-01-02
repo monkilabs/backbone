@@ -1,0 +1,93 @@
+# The checks of a repository that holds one package, in one job.
+#
+# WHEN. Pull requests to main, once they are marked ready: a draft runs nothing.
+# A commit pushed straight to main runs too, because no pull request checked it.
+# A merged pull request does not run a second time. Its commit says "(#12)" or
+# "Merge pull request #12", and that is what the job's `if:` looks for.
+#
+# WHAT. `lint`, `test` and `build` have to be in package.json: without one of
+# them the run fails. `typecheck` runs once there is such a script. The browser
+# tests run once there is a Playwright config, so a repository without one never
+# pays for the browser.
+name: CI
+
+on:
+  pull_request:
+    branches:
+      - main
+    types: [opened, synchronize, reopened, ready_for_review]
+    # A change to notes and agent files only needs no check. Later patterns win.
+    paths:
+      - '**'
+      - '!*.md'
+      - '!docs/**'
+      - '!.opencastle/**'
+      - '!.claude/**'
+      - '!LICENSE'
+  push:
+    branches:
+      - main
+    paths:
+      - '**'
+      - '!*.md'
+      - '!docs/**'
+      - '!.opencastle/**'
+      - '!.claude/**'
+      - '!LICENSE'
+
+# A newer push to a pull request cancels the run it makes stale. Pushes to main
+# wait instead: a merge, which runs nothing, must not cancel the run of a commit
+# that was pushed straight there.
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: Check
+    if: >-
+      github.event_name == 'pull_request' && !github.event.pull_request.draft ||
+      github.event_name == 'push' && !contains(github.event.head_commit.message, '(#') &&
+      !startsWith(github.event.head_commit.message, 'Merge pull request #')
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 15
+    permissions:
+      contents: read
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Typecheck
+        run: npm run typecheck --if-present
+
+      - name: Test
+        run: npm test
+
+      - name: Build
+        run: npm run build
+
+      - name: Install the browser for the browser tests
+        if: hashFiles('playwright.config.*') != ''
+        run: npx playwright install --with-deps chromium
+
+      - name: Browser tests
+        if: hashFiles('playwright.config.*') != ''
+        run: npx playwright test

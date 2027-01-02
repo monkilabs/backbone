@@ -1,6 +1,6 @@
 import { CONFIG_FILE, type CheckConfig } from './config.js';
 import type { FixCommandsResult } from './fix-commands.js';
-import { describeProfiles, formatSharedSpecs, type CheckReport, type CheckResult } from './report.js';
+import { describeRepo, formatSharedSpecs, type CheckReport, type CheckResult } from './report.js';
 import { BACKBONE_VERSION } from './shared-specs.js';
 
 /** What `--app` finds: where the repo has left the baseline and nobody wrote down why. */
@@ -34,7 +34,7 @@ export function findDrift({ results }: CheckReport, { exceptions, problems }: Ch
 
 /** Shorter than the audit: what needs somebody, and the id to name in an exception. */
 export function formatDrift(report: CheckReport, drift: Drift): string {
-  const lines = [`Backbone ${BACKBONE_VERSION} — ${report.targetDir}`, `Profiles: ${describeProfiles(report)}`, ''];
+  const lines = [`Backbone ${BACKBONE_VERSION} — ${report.targetDir}`, ...describeRepo(report), ''];
   const section = (title: string, entries: string[]): void => {
     if (entries.length > 0) lines.push(title, ...entries.map((entry) => `  ${entry}`), '');
   };
@@ -78,6 +78,7 @@ export function reportAsJson(report: CheckReport, passed: boolean, drift?: Drift
     mode: drift ? 'app' : 'audit',
     passed,
     profiles: report.profiles,
+    ...(report.layout !== undefined && { layout: report.layout }),
     checks: report.results.map((result) => ({
       id: result.id,
       label: result.label,

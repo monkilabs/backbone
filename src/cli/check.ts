@@ -1,8 +1,8 @@
 import { readdir } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
-import { CONFIG_FILE, ConfigError, parseProfiles, readConfig } from './check/config.js';
-import { checkCoverage, checkGroups, type DependabotVerdict } from './check/dependabot.js';
+import { CONFIG_FILE, ConfigError, parseProfiles, readConfig, type Layout } from './check/config.js';
+import { checkCoverage, checkGroups, workspacePatterns, type DependabotVerdict } from './check/dependabot.js';
 import { findDrift, formatDrift, reportAsJson } from './check/drift.js';
 import { writeFixCommands } from './check/fix-commands.js';
 import { detectProfiles, type Profile } from './check/profiles.js';
@@ -19,6 +19,10 @@ no installed packages.
 
 Required checks must pass for a repo to meet the baseline; recommended
 checks flag golden-path conveniences worth adopting.
+
+A repo that holds one package on purpose says so in <path>/backbone.json, and
+the checks for a monorepo don't apply to it: { "layout": "single-package" }.
+\`backbone light\` writes that file, the CI workflow and the rest.
 
 Options:
   --app            For the CI of an app that has settled in: every check counts,
@@ -87,6 +91,8 @@ interface CheckDefinition {
   level: CheckLevel;
   /** Only for repos with one of these parts. */
   profiles?: readonly Profile[];
+  /** Asks for a monorepo, so it says nothing about a repo declared to hold one package. */
+  monorepoOnly?: true;
   run(dir: string, repo: Repo): Promise<Verdict>;
 }
 
@@ -134,17 +140,19 @@ const CHECKS: CheckDefinition[] = [
     id: 'monorepo-config',
     label: 'Monorepo tool configured (nx.json or turbo.json)',
     level: 'required',
+    monorepoOnly: true,
     async run(dir) {
       const found = await firstExisting(dir, ['nx.json', 'turbo.json']);
       return found
         ? { passed: true }
-        : { passed: false, detail: 'neither nx.json nor turbo.json found' };
+        : { passed: false, detail: `neither nx.json nor turbo.json found. One package on purpose? Write { "layout": "single-package" } into ${CONFIG_FILE}` };
     },
   },
   {
     id: 'apps-dir',
     label: 'apps/ directory with at least one app',
     level: 'required',
+    monorepoOnly: true,
     async run(dir) {
       const apps = await subdirectories(join(dir, 'apps'));
       return apps.length > 0
@@ -156,6 +164,7 @@ const CHECKS: CheckDefinition[] = [
     id: 'packages-dir',
     label: 'packages/ directory with at least one shared library',
     level: 'required',
+    monorepoOnly: true,
     async run(dir) {
       const packages = await subdirectories(join(dir, 'packages'));
       return packages.length > 0
@@ -398,6 +407,15 @@ export function checkIds(): string[] {
 export interface CheckOptions {
   /** What the repo is, when it isn't left to its files. */
   profiles?: { names: Profile[]; from: string };
+  layout?: Layout;
+}
+
+/** What makes a repo a monorepo, or undefined: then it can be declared to hold one package. */
+export async function monorepoSign(targetDir: string, repo: Repo): Promise<string | undefined> {
+  const tool = await firstExisting(targetDir, ['nx.json', 'turbo.json']);
+  if (tool) return tool;
+  const patterns = await workspacePatterns(repo);
+  return patterns.length > 0 ? `the workspaces ${patterns.join(', ')}` : undefined;
 }
 
 /** With no profile known, no check is left out: a repo this can't place still gets the whole audit. */
@@ -408,17 +426,20 @@ export async function runChecks(targetDir: string, options: CheckOptions = {}): 
   const repo = await readRepo(targetDir);
   const { names: profiles, from: profilesFrom } = options.profiles ?? { names: detectProfiles(repo), from: 'found in the repo' };
   const results: CheckResult[] = [];
+  const verdictOf = async (check: CheckDefinition): Promise<Verdict> => {
+    if (check.monorepoOnly && options.layout === 'single-package') return notApplicable(`for a monorepo, and ${CONFIG_FILE} says this repo is one package`);
+    if (!appliesTo(check, profiles)) return notApplicable(`for ${check.profiles!.join(' and ')}, and this repo is ${profiles.join(', ')}`);
+    return check.run(targetDir, repo);
+  };
   for (const check of CHECKS) {
     const { id, label, level } = check;
-    const verdict = appliesTo(check, profiles)
-      ? await check.run(targetDir, repo)
-      : notApplicable(`for ${check.profiles!.join(' and ')}, and this repo is ${profiles.join(', ')}`);
-    results.push({ id, label, level, ...verdict });
+    results.push({ id, label, level, ...(await verdictOf(check)) });
   }
   return {
     targetDir,
     profiles,
     profilesFrom,
+    ...(options.layout !== undefined && { layout: options.layout }),
     results,
     sharedSpecs: await findSharedSpecs(repo),
     requiredFailed: results.filter((r) => r.level === 'required' && !r.passed).length,
@@ -469,13 +490,17 @@ export async function checkCommand(argv: string[]): Promise<number> {
     config = await readConfig(targetDir);
     if (args.profile !== undefined) profiles = { names: parseProfiles(args.profile.split(',').map((name) => name.trim()), '--profile'), from: '--profile' };
     else if (config.profiles) profiles = { names: config.profiles, from: CONFIG_FILE };
+    if (config.layout) {
+      const sign = await monorepoSign(targetDir, await readRepo(targetDir));
+      if (sign) throw new ConfigError(`${CONFIG_FILE} says this repo is one package, but it has ${sign}. Delete \`layout\`.`);
+    }
   } catch (error) {
     if (!(error instanceof ConfigError)) throw error;
     console.error(`Error: ${error.message}`);
     return 1;
   }
 
-  const report = await runChecks(targetDir, { profiles });
+  const report = await runChecks(targetDir, { profiles, layout: config.layout });
   const drift = args.app ? findDrift(report, config) : undefined;
   const passed = drift ? drift.passed : report.requiredFailed === 0;
 

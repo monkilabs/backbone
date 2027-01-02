@@ -30,6 +30,9 @@ npx @monkilabs/backbone check ../my-repo
 
 # Add a feature whose code can be rebuilt from its spec and tests
 npx @monkilabs/backbone unit packages/features/src/password-reset
+
+# A small app of one package, in any stack: add CI, the secret scan and updates
+npx @monkilabs/backbone light
 ```
 
 Then:
@@ -162,6 +165,31 @@ What only a server can do is left out: the Content-Security-Policy with its nonc
 
 `--app-name universe` puts the web app in `apps/universe`, its browser tests in `apps/universe-e2e`, and uses the name in every target, workflow and document. Use it when the repository will hold more than one site.
 
+## Start small: one package
+
+A small site, a tool or a prototype doesn't need a monorepo. Make the package with whatever fits, then add the baseline to it:
+
+```bash
+npm create vite@latest star-site -- --template react-ts
+cd star-site
+npm install
+npx @monkilabs/backbone light
+```
+
+`backbone light` writes six files and changes no code:
+
+| File | What it does |
+|---|---|
+| `.github/workflows/ci.yml` | One job: lint, typecheck, tests, build, and the browser tests where there is a Playwright config. It runs for a pull request marked ready, and for a commit pushed straight to `main` |
+| `.github/workflows/secret-scan.yml`, `.infisical-scan.toml` | The secret scan and its settings |
+| `.github/workflows/pin-check.yml` | Keeps every action pinned to a commit |
+| `.github/dependabot.yml` | Updates once a month, grouped. Left out where Renovate is set up |
+| `backbone.json` | `{ "layout": "single-package" }`, so that [`backbone check`](#check-an-existing-repo) doesn't ask for a monorepo |
+
+It never overwrites a file, so it is as good for a repo that has grown without any of this. At the end it lists what is still missing, such as a `test` script or an `.env` line in `.gitignore`. It works in any repo with one `package.json` at the root and npm, and refuses a monorepo.
+
+An app with accounts, stored data or payments wants the `fullstack` preset from the start.
+
 ## Add a unit
 
 A **unit** is a folder whose code can be deleted and built again from what is left, by a person or by a later model. `backbone unit` writes one:
@@ -231,6 +259,8 @@ Each failed check names exactly what's missing, so the report doubles as a remed
 
 A check for a part the repo doesn't have is not applicable, and never a failure. The parts, or profiles, are `web`, `mobile`, `convex` and `supabase`. They are read from the repo's packages and config files; `--profile web,convex` or `backbone.json` sets them by hand.
 
+A repo that holds [one package](#start-small-one-package) on purpose says so in `backbone.json`: `{ "layout": "single-package" }`. Then the checks for a monorepo tool, `apps/` and `packages/` are not applicable, and all the others stay. A repo with `nx.json`, `turbo.json` or workspaces can't say that.
+
 The report also lists the [shared specs](#share-a-spec-between-apps) and the test files that import each one. Whether they pass, the app's own tests say.
 
 ### Hold an app to the baseline in its CI
@@ -259,7 +289,7 @@ Install Backbone as a dev dependency at an exact version for this. A new version
 | `0` | Every required check passes. With `--app`: every check that applies passes or has a written exception, and `backbone.json` needs no correction |
 | `1` | Anything else, a wrong option or an unreadable `backbone.json` included |
 
-`--json` prints the report for a script, with or without `--app`: `passed`, `profiles`, `sharedSpecs`, and for each check its `id`, `level`, `status` (`pass`, `fail`, `excepted` or `not-applicable`) and `detail`.
+`--json` prints the report for a script, with or without `--app`: `passed`, `profiles`, `layout` where the repo declares one, `sharedSpecs`, and for each check its `id`, `level`, `status` (`pass`, `fail`, `excepted` or `not-applicable`) and `detail`.
 
 ### Let Claude fix the failures
 

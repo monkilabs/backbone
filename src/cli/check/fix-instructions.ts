@@ -20,9 +20,11 @@ export const FIX_INSTRUCTIONS: Record<string, string> = {
 Inspect the workspace first to find how these are really run (Nx: \`nx run-many -t lint\` / \`nx run-many -t test\` / \`nx build <main-app>\`; Turborepo: \`turbo lint\` etc.; plain workspaces: the underlying tools directly).
 Wire the missing scripts to the repo's actual tooling — never add placeholder scripts that exit 0 without doing anything. If package.json is broken JSON, repair it while preserving all existing content.`,
 
-  'monorepo-config': `The repo has neither nx.json nor turbo.json. The default is Nx.
+  'monorepo-config': `The repo has neither nx.json nor turbo.json. First find out whether it should be a monorepo.
+If it holds one package and the user wants to keep it that way (a small site or tool, with no second app and nothing to share), don't restructure it: run \`npx @monkilabs/backbone light\`, which declares that in backbone.json. Then the checks for apps/ and packages/ don't apply either. Ask the user when the repo doesn't say.
+Otherwise the default is Nx.
 If the repo already has multiple apps/packages or npm workspaces, add Nx with \`npx nx@latest init\` and commit the generated nx.json, then make sure \`npm run lint/test/build\` still work.
-If it is a single-app repo, this is a structural migration: propose the target layout (apps/<name> + packages/) to the user before moving files, then execute the minimal restructure — do not rewrite application code.`,
+If it is a single-app repo that is meant to grow, this is a structural migration: propose the target layout (apps/<name> + packages/) to the user before moving files, then execute the minimal restructure — do not rewrite application code.`,
 
   'apps-dir': `Create an apps/ directory containing the repo's application(s).
 Find the current app entry point(s) and move each app into apps/<name>/, updating build tool configs, tsconfig paths, and CI references so lint/test/build still pass afterward.
