@@ -56,14 +56,16 @@ const PACKAGE_ALIASES: Record<string, keyof PackageOptions> = {
 export const USAGE = `Usage: backbone <project-name> [options]
        backbone check [path] [options]
        backbone unit <path>
+       backbone light [path]
 
 Scaffold a production-ready monorepo. Without flags, every choice is prompted
 interactively. Any option given as a flag skips its prompt.
 
 The check subcommand audits an existing repo against the baseline the fullstack
 preset meets. The unit subcommand adds a unit: a folder with a spec, a contract
-and acceptance tests, whose code can be rebuilt from them. Run either with
---help for details.
+and acceptance tests, whose code can be rebuilt from them. The light subcommand
+adds the baseline to a repo that holds one package, such as a small site. Run any
+of them with --help for details.
 
 Options:
   --preset fullstack           The golden path (Nx + Next.js + Convex

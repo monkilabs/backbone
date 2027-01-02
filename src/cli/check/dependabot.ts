@@ -56,7 +56,8 @@ function matches(pattern: string, path: string): boolean {
   return new RegExp(`^${source}$`).test(path);
 }
 
-async function workspacePatterns(repo: Repo): Promise<string[]> {
+/** The folders npm or pnpm workspaces name; none in a repo of one package. */
+export async function workspacePatterns(repo: Repo): Promise<string[]> {
   const declared = repo.packages.find(({ dir }) => dir === '')?.json.workspaces;
   const npm = stringsIn(Array.isArray(declared) ? declared : declared?.packages);
   let pnpm: string[] = [];

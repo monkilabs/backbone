@@ -1,0 +1,70 @@
+# Dependency updates, once a month, in as few pull requests as possible: each
+# one runs the whole CI.
+#
+# Majors are left out of the version updates. They often need a change in the
+# code, so somebody does one on purpose, by hand. Security updates ignore that
+# rule, the schedule and the cooldown. They are a repository setting, off by
+# default: Settings → Code security.
+#
+# The day of the month comes from the repository's name, so that several
+# repositories don't all open their pull requests at the same hour. The cooldown
+# skips releases younger than five days: most broken ones are pulled by then.
+version: 2
+
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: cron
+      cronjob: '0 6 {{dependabotDay}} * *'
+      timezone: Europe/Prague
+    cooldown:
+      default-days: 5
+    open-pull-requests-limit: 5
+    versioning-strategy: increase
+    commit-message:
+      prefix: fix(deps)
+      prefix-development: chore(deps-dev)
+    ignore:
+      - dependency-name: '*'
+        update-types:
+          - version-update:semver-major
+    groups:
+      # A security fix that needs a new major stays out of the group and comes
+      # as its own pull request.
+      security:
+        applies-to: security-updates
+        update-types:
+          - minor
+          - patch
+        patterns:
+          - '*'
+      minor-and-patch:
+        update-types:
+          - minor
+          - patch
+
+  # The workflows name each action by commit, with its version in a comment.
+  # Dependabot updates the two together.
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: cron
+      cronjob: '0 6 {{dependabotDay}} * *'
+      timezone: Europe/Prague
+    cooldown:
+      default-days: 5
+    open-pull-requests-limit: 3
+    commit-message:
+      prefix: fix(ci)
+    groups:
+      security:
+        applies-to: security-updates
+        update-types:
+          - minor
+          - patch
+        patterns:
+          - '*'
+      actions:
+        patterns:
+          - '*'

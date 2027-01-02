@@ -1,3 +1,4 @@
+import type { Layout } from './config.js';
 import type { Profile } from './profiles.js';
 import type { SharedSpecUse } from './shared-specs.js';
 
@@ -20,15 +21,19 @@ export interface CheckReport {
   profiles: Profile[];
   /** Where the profiles come from: `found in the repo`, `backbone.json` or `--profile`. */
   profilesFrom: string;
+  /** What backbone.json says about the repo's shape, when it says so. */
+  layout?: Layout;
   results: CheckResult[];
   sharedSpecs: SharedSpecUse[];
   requiredFailed: number;
   recommendedFailed: number;
 }
 
-/** `web, convex (found in the repo)`. */
-export const describeProfiles = ({ profiles, profilesFrom }: CheckReport): string =>
-  profiles.length === 0 ? 'none found' : `${profiles.join(', ')} (${profilesFrom})`;
+/** What the repo is held to: `Profiles: web, convex (found in the repo)`, and its layout when it has declared one. */
+export const describeRepo = ({ profiles, profilesFrom, layout }: CheckReport): string[] => [
+  `Profiles: ${profiles.length === 0 ? 'none found' : `${profiles.join(', ')} (${profilesFrom})`}`,
+  ...(layout === undefined ? [] : [`Layout: ${layout} (backbone.json)`]),
+];
 
 export function formatSharedSpecs({ sharedSpecs }: CheckReport): string[] {
   return [
@@ -38,7 +43,7 @@ export function formatSharedSpecs({ sharedSpecs }: CheckReport): string[] {
 }
 
 export function formatReport(report: CheckReport): string {
-  const lines: string[] = [`Backbone baseline — ${report.targetDir}`, `Profiles: ${describeProfiles(report)}`, ''];
+  const lines: string[] = [`Backbone baseline — ${report.targetDir}`, ...describeRepo(report), ''];
   const applicable = report.results.filter((r) => !r.notApplicable);
   for (const level of ['required', 'recommended'] as const) {
     lines.push(level === 'required' ? 'Required:' : 'Recommended:');

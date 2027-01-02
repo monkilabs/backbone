@@ -5,6 +5,9 @@ import { readIfExists } from './repo.js';
 /** What a repo decided about its own check. Committed, so that the reasons are reviewed with the code. */
 export const CONFIG_FILE = 'backbone.json';
 
+/** `single-package`: one package at the root, on purpose. Left out, the repo is held to the monorepo the preset makes. */
+export type Layout = 'single-package';
+
 export interface Exception {
   check: string;
   reason: string;
@@ -12,6 +15,7 @@ export interface Exception {
 
 export interface CheckConfig {
   profiles?: Profile[];
+  layout?: Layout;
   exceptions: Exception[];
   /** Entries that count for nothing until somebody corrects them. */
   problems: string[];
@@ -44,11 +48,14 @@ export async function readConfig(targetDir: string): Promise<CheckConfig> {
     throw new ConfigError(`${CONFIG_FILE} is not valid JSON: ${error instanceof Error ? error.message : String(error)}`);
   }
   if (!isRecord(config)) throw new ConfigError(`${CONFIG_FILE} is not a JSON object.`);
-  const { $schema: _schema, profiles, exceptions = [], ...rest } = config;
+  const { $schema: _schema, profiles, layout, exceptions = [], ...rest } = config;
   if (profiles !== undefined && !Array.isArray(profiles)) throw new ConfigError(`${CONFIG_FILE}: \`profiles\` is not a list.`);
+  if (layout !== undefined && layout !== 'single-package') {
+    throw new ConfigError(`${CONFIG_FILE}: \`layout\` is "single-package" or left out, got ${JSON.stringify(layout)}.`);
+  }
   if (!Array.isArray(exceptions)) throw new ConfigError(`${CONFIG_FILE}: \`exceptions\` is not a list.`);
 
-  const problems = Object.keys(rest).map((key) => `\`${key}\` means nothing here; the file holds \`profiles\` and \`exceptions\`.`);
+  const problems = Object.keys(rest).map((key) => `\`${key}\` means nothing here; the file holds \`profiles\`, \`layout\` and \`exceptions\`.`);
   const usable: Exception[] = [];
   exceptions.forEach((entry: unknown, index) => {
     const { check, reason } = isRecord(entry) ? entry : {};
@@ -57,5 +64,10 @@ export async function readConfig(targetDir: string): Promise<CheckConfig> {
     else if (usable.some((other) => other.check === check)) problems.push(`\`${check}\` has more than one exception. Keep one.`);
     else usable.push({ check, reason: reason.trim() });
   });
-  return { ...(profiles && { profiles: parseProfiles(profiles, CONFIG_FILE) }), exceptions: usable, problems };
+  return {
+    ...(profiles && { profiles: parseProfiles(profiles, CONFIG_FILE) }),
+    ...(layout !== undefined && { layout }),
+    exceptions: usable,
+    problems,
+  };
 }

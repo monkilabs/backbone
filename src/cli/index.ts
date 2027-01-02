@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { setupDatabase } from './setupDb.js';
 import { checkCommand } from './check.js';
 import { unitCommand } from './unit.js';
+import { lightCommand } from './light.js';
 
 export async function main(): Promise<void> {
   const argv = process.argv.slice(2);
@@ -15,6 +16,10 @@ export async function main(): Promise<void> {
   }
   if (argv[0] === 'unit') {
     process.exitCode = await unitCommand(argv.slice(1));
+    return;
+  }
+  if (argv[0] === 'light') {
+    process.exitCode = await lightCommand(argv.slice(1));
     return;
   }
 

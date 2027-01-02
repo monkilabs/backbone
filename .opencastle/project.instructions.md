@@ -44,12 +44,12 @@ TypeScript, strict ESM (`NodeNext`); `tsc` builds `src/` into `dist/`. The runti
 | Path | Purpose |
 |------|---------|
 | `bin/cli.mjs` | npm `bin` entry; imports `dist/cli/index.js`, so build first |
-| `src/cli/` | CLI: `index.ts` dispatch, `args.ts` flags + `USAGE`, `prompts.ts`, `create.ts` pipeline, `setupDb.ts` (`--setup-db`), `check.ts` (its parts in `check/`), `unit.ts`, `types.ts`, `versions.ts` |
+| `src/cli/` | CLI: `index.ts` dispatch, `args.ts` flags + `USAGE`, `prompts.ts`, `create.ts` pipeline, `setupDb.ts` (`--setup-db`), `check.ts` (its parts in `check/`), `unit.ts`, `light.ts`, `types.ts`, `versions.ts` |
 | `src/cli/generators/` | One generator per stack choice, plus `github-actions`, `docs`, `env-setup`, `shared-libs` and `readme` |
 | `src/index.ts` | Interactive-only entry (package `exports`); `bin` uses `src/cli/index.ts` |
 | `src/specs/` | Specs that several apps share, each with its contract and acceptance tests, exported as `@monkilabs/backbone/specs/<name>`. `.cts`, so the build loads with `require` too. Whoever writes the tests reads only the `SPEC.md` and `contract.cts` |
 | `src/__tests__/` | Vitest suites; `specs/` runs each shared spec against the template that follows it and against deliberately wrong code; `generators/` mirrors `src/cli/generators/` against memfs; `templates.test.ts` reads the real `templates/` |
-| `templates/` | Files copied into generated repos: `nx/`, `apps/`, `packages/`, `backend/`, `preset/`, `ci/`, `docs/`, `static-export/` (laid over `apps/web` for GitHub Pages); `unit/` is for `backbone unit` |
+| `templates/` | Files copied into generated repos: `nx/`, `apps/`, `packages/`, `backend/`, `preset/`, `ci/`, `docs/`, `static-export/` (laid over `apps/web` for GitHub Pages); `unit/` is for `backbone unit`, `light/` for `backbone light` |
 | `scripts/` | `verify-workflow-shells.mjs` (piped `run:` steps need `shell: bash`), `packages.mjs` (what `packages.yml` checks and publishes) |
 | `packages/` | Other npm packages, `@monkilabs/<directory>`, listed in its `README.md`. Each has its own `package.json`, lockfile, tests and version; nothing in backbone imports them, and `@monkilabs/backbone` does not ship them |
 | `docs/` | Maintainer docs: the scaffold smoke test |
@@ -90,7 +90,7 @@ Setup and the done check are in *Agent contract*. Every script is in `package.js
 
 <!-- Application routes and their descriptions -->
 
-No HTTP routes. CLI commands: `backbone <name> [flags]` scaffolds; `backbone check [path] [--app] [--profile <list>] [--json] [--fix-commands]` audits; `backbone unit <path>` adds a unit; `--help` prints `USAGE` from `src/cli/args.ts`.
+No HTTP routes. CLI commands: `backbone <name> [flags]` scaffolds; `backbone check [path] [--app] [--profile <list>] [--json] [--fix-commands]` audits; `backbone unit <path>` adds a unit; `backbone light [path]` adds the baseline to a repo of one package; `--help` prints `USAGE` from `src/cli/args.ts`.
 
 ## Key Documentation
 
@@ -109,7 +109,7 @@ No HTTP routes. CLI commands: `backbone <name> [flags]` scaffolds; `backbone che
 
 | Domain | Skill | Key Paths |
 |--------|-------|-----------|
-| CLI flags, prompts, pipeline, `check`, `unit` | typescript-best-practices | `src/cli/index.ts`, `args.ts`, `prompts.ts`, `create.ts`, `check.ts`, `unit.ts` |
+| CLI flags, prompts, pipeline, `check`, `unit`, `light` | typescript-best-practices | `src/cli/index.ts`, `args.ts`, `prompts.ts`, `create.ts`, `check.ts`, `unit.ts`, `light.ts` |
 | Unit tests | vitest-testing, testing-workflow | `src/__tests__/`, `vitest.config.ts` |
 | Nx workspace + shared libs templates | nx-workspace | `templates/nx/`, `templates/packages/`, `src/cli/generators/nx.ts`, `shared-libs.ts` |
 | Next.js web template | nextjs-framework | `templates/apps/web/`, `templates/preset/web/`, `src/cli/generators/nextjs.ts` |

@@ -17,14 +17,16 @@ const read = (rel: string) => readFileSync(join(TEMPLATES, rel), 'utf8');
 /** The version comment beside a pinned SHA: a release tag, or the monkilabs/.github pull request that made the commit. */
 const PIN_COMMENT = String.raw`v[0-9]+(\.[0-9]+)*|monkilabs/\.github#[0-9]+`;
 
-/** Every `.yml` under templates/ci, as a path relative to templates/. */
-function ciYamlFiles(dir = 'ci'): string[] {
+function yamlFilesIn(dir: string): string[] {
   return readdirSync(join(TEMPLATES, dir), { withFileTypes: true }).flatMap((entry) => {
     const rel = `${dir}/${entry.name}`;
-    if (entry.isDirectory()) return ciYamlFiles(rel);
+    if (entry.isDirectory()) return yamlFilesIn(rel);
     return entry.name.endsWith('.yml') ? [rel] : [];
   });
 }
+
+/** Every `.yml` under templates/ci and templates/light, as a path relative to templates/. */
+const ciYamlFiles = (): string[] => ['ci', 'light'].flatMap(yamlFilesIn);
 
 describe('the web app and the instructions for agents', () => {
   // `next dev` writes an AGENTS.md of its own unless both are off, and the
@@ -36,10 +38,12 @@ describe('the web app and the instructions for agents', () => {
   });
 });
 
-const ciWorkflows = () =>
-  readdirSync(join(TEMPLATES, 'ci/workflows'))
+const ciWorkflows = () => [
+  ...readdirSync(join(TEMPLATES, 'ci/workflows'))
     .filter((f) => f.endsWith('.yml'))
-    .map((f) => `ci/workflows/${f}`);
+    .map((f) => `ci/workflows/${f}`),
+  'light/ci.yml',
+];
 
 /**
  * The single `deploy.yml` the generator writes for every stack off the rich
@@ -280,9 +284,12 @@ describe('templates/ci deploy seam', () => {
   });
 
   it('runs every Dependabot entry monthly on the project day, with a 5-day cooldown', () => {
-    const entries = read('ci/dependabot.yml').split(/^ {2}- package-ecosystem: /m).slice(1);
-    expect(entries.map((e) => e.split('\n')[0])).toEqual(['npm', 'github-actions', 'docker']);
-    for (const entry of entries) {
+    const entriesOf = (file: string) => read(file).split(/^ {2}- package-ecosystem: /m).slice(1);
+    const full = entriesOf('ci/dependabot.yml');
+    const light = entriesOf('light/dependabot.yml');
+    expect(full.map((e) => e.split('\n')[0])).toEqual(['npm', 'github-actions', 'docker']);
+    expect(light.map((e) => e.split('\n')[0])).toEqual(['npm', 'github-actions']);
+    for (const entry of [...full, ...light]) {
       const name = entry.split('\n')[0];
       expect(entry, name).toMatch(/^ {6}interval: cron\n {6}cronjob: '0 6 \{\{dependabotDay\}\} \* \*'$/m);
       expect(entry, name).toMatch(/^ {4}cooldown:\n {6}default-days: 5$/m);
@@ -591,7 +598,8 @@ describe('templates/ci workflow defaults', () => {
       for (const [id, block] of jobs(content)) {
         // Skipped with the job it waits on.
         if (/^ {4}needs: /m.test(block)) continue;
-        expect(block, `${wf} job '${id}' runs on drafts`).toMatch(/^ {4}if: .*\bdraft\b/m);
+        // On the line of the `if:`, or in the folded block under it.
+        expect(block, `${wf} job '${id}' runs on drafts`).toMatch(/^ {4}if: (?:>-\n(?: {6}.*\n)*? {6})?.*\bdraft\b/m);
         checked++;
       }
     }
